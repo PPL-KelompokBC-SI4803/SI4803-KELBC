@@ -1,0 +1,43 @@
+Issue Type,Summary,Description,Epic Link,Priority,Original Estimate,Sprint,Assignee
+Story,"[VAX-1] Manajemen Pengguna & Akses Multi-Peran","Sebagai pengguna sistem (Dinkes, Gudang, Puskesmas, Produsen), saya ingin masuk aplikasi sesuai kredensial & peran agar dapat mengakses modul kerja sesuai wewenang.
+
+*Acceptance Criteria:*
+1. Login form terenkripsi bcrypt & session token JWT valid.
+2. Redireksi dashboard otomatis sesuai hak role.
+3. Proteksi route middleware & mekanisme logout aman.","Manajemen Pengguna & Akses",Highest,40h,"Sprint 1",Galih
+Story,"[VAX-2] Pengelolaan Hak Akses Dinamis (RBAC Matrix)","Sebagai Administrator Sistem, saya ingin mengelola hak akses dan konfigurasi peran secara dinamis (RBAC matrix) agar batasan wewenang pengguna di tiap wilayah kerja terkontrol.
+
+*Acceptance Criteria:*
+1. Antarmuka matriks permission (CRUD) per role.
+2. Data isolation per wilayah gudang & puskesmas.
+3. Perubahan hak akses terefleksi otomatis tanpa restart server.","Manajemen Pengguna & Akses",High,24h,"Sprint 1",Hanafi
+Story,"[VAX-3] Formulir Permohonan Pasokan Vaksin Puskesmas Online","Sebagai Petugas Puskesmas/Klinik, saya ingin mengajukan formulir permohonan pasokan vaksin secara online agar stok imunisasi faskes tetap aman dan tepat waktu.
+
+*Acceptance Criteria:*
+1. Form mencakup jenis vaksin, kuota dosis, tanggal butuh, & justifikasi.
+2. Validasi input cegah permohonan nol atau melebihi limit faskes.
+3. Status permohonan otomatis 'Menunggu Review Dinkes'.","Manajemen Permintaan & Distribusi",Highest,32h,"Sprint 1",Ardian
+Story,"[VAX-4] Review & Persetujuan Kuota Alokasi Vaksin Regional","Sebagai Admin Dinkes/Pusat, saya ingin meninjau dan menyetujui kuota alokasi vaksin regional agar distribusi stok antar-wilayah tetap proporsional dan terencana.
+
+*Acceptance Criteria:*
+1. Dashboard Dinkes menampilkan feed permohonan faskes terpusat.
+2. Aksi Approve / Reject (dengan catatan) / Sesuaikan Kuota.
+3. Trigger status real-time ke akun puskesmas terkait.","Manajemen Permintaan & Distribusi",High,24h,"Sprint 1",Maulana
+Story,"[VAX-5] Pencatatan Penerimaan Batch Vaksin Baru (Inbound) Gudang","Sebagai Pengelola Gudang Farmasi, saya ingin mencatat penerimaan batch vaksin baru (inbound) agar data inventaris, nomor batch, dan masa kedaluwarsa tercatat akurat di sistem.
+
+*Acceptance Criteria:*
+1. Form catat nomor batch/lot, pabrik produsen, expired date, & suhu tiba.
+2. Stok fisik otomatis bertambah pada master inventory gudang.
+3. Riwayat tercatat pada log audit penerimaan barang masuk.","Manajemen Stok dan Inventaris",Highest,32h,"Sprint 1",Aron
+Story,"[VAX-6] Pemindaian Barcode Kemasan Vaksin Cepat & Valid","Sebagai Pengelola Gudang atau Petugas Puskesmas, saya ingin memindai barcode kemasan vaksin agar validasi penerimaan dan pengeluaran barang fisik berlangsung cepat dan bebas typo.
+
+*Acceptance Criteria:*
+1. Input barcode kamera/scanner membaca format GS1 / standard vaksin.
+2. Autofill otomatis lot number & deskripsi vaksin saat scan sukses.
+3. Notifikasi visual jika barcode tidak terdaftar atau rusak.","Manajemen Stok dan Inventaris",High,24h,"Sprint 1",Dania
+Story,"[VAX-7] Pairing ID Sensor Telemetri IoT dengan Thermo-Box","Sebagai Pengelola Gudang Farmasi, saya ingin menghubungkan (pairing) ID sensor IoT dengan thermo-box pengiriman agar histori telemetri suhu terikat langsung dengan muatan vaksin.
+
+*Acceptance Criteria:*
+1. Antarmuka pairing mendeteksi ID sensor aktif (BLE / Telemetri).
+2. Binding ID sensor dengan ID thermo-box & kode batch muatan.
+3. Status sensor berubah menjadi 'Active Tracking' dengan suhu baseline.","Pemantauan Suhu & IoT",High,24h,"Sprint 1",Zafir

@@ -1,0 +1,1517 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VaxChain ID - Sistem Manajemen Logistik & Rantai Pendingin Vaksin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* ========================================================
+       DESIGN TOKENS: Clinical Emerald & Minimalist Neutral
+       ======================================================== */
+    :root {
+      /* Primary Emerald Palette */
+      --primary: #0d9488;
+      --primary-hover: #0f766e;
+      --primary-dark: #115e59;
+      --primary-light: #ccfbf1;
+      --primary-subtle: #f0fdfa;
+      --accent: #14b8a6;
+      --accent-glow: rgba(13, 148, 136, 0.12);
+
+      /* Neutral & Canvas */
+      --bg-page: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border-color: #e2e8f0;
+      --border-light: #f1f5f9;
+      --border-focus: #0d9488;
+
+      /* Typography */
+      --text-main: #0f172a;
+      --text-body: #334155;
+      --text-muted: #64748b;
+      --text-soft: #94a3b8;
+
+      /* Sidebar (Deep Botanical Charcoal) */
+      --sidebar-bg: #0c1e1c;
+      --sidebar-hover: #132d2a;
+      --sidebar-active: #0d9488;
+      --sidebar-text: #f0fdfa;
+      --sidebar-muted: #80aba6;
+      --sidebar-border: rgba(255, 255, 255, 0.07);
+
+      /* Cold Chain Status Tokens */
+      --temp-safe: #059669;
+      --temp-safe-bg: #ecfdf5;
+      --temp-safe-border: #a7f3d0;
+      
+      --temp-warning: #d97706;
+      --temp-warning-bg: #fffbeb;
+      --temp-warning-border: #fde68a;
+      
+      --temp-danger: #dc2626;
+      --temp-danger-bg: #fef2f2;
+      --temp-danger-border: #fecaca;
+
+      /* Radii & Shadows */
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+      --shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.02);
+      --shadow-dropdown: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    /* ========================================================
+       SIDEBAR NAVIGATION (Clean & Compact)
+       ======================================================== */
+    .sidebar {
+      width: 250px;
+      background-color: var(--sidebar-bg);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      color: var(--sidebar-text);
+      border-right: 1px solid var(--sidebar-border);
+      z-index: 20;
+    }
+
+    .brand {
+      padding: 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid var(--sidebar-border);
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius-sm);
+      background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 15px;
+      box-shadow: 0 2px 6px rgba(13, 148, 136, 0.3);
+    }
+
+    .brand-meta h1 {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      color: #ffffff;
+      line-height: 1.2;
+    }
+
+    .brand-meta p {
+      font-size: 11px;
+      color: var(--sidebar-muted);
+      margin-top: 2px;
+    }
+
+    .nav-container {
+      flex: 1;
+      padding: 16px 10px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .nav-group-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--sidebar-muted);
+      padding: 0 12px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .nav-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      color: var(--sidebar-muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      background: transparent;
+      border: none;
+      width: 100%;
+      text-align: left;
+      transition: all 0.15s ease;
+    }
+
+    .nav-btn:hover {
+      background-color: var(--sidebar-hover);
+      color: #ffffff;
+    }
+
+    .nav-btn.active {
+      background-color: var(--sidebar-active);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .nav-btn svg {
+      width: 17px;
+      height: 17px;
+      stroke-width: 2;
+      flex-shrink: 0;
+    }
+
+    .sidebar-footer {
+      padding: 14px 16px;
+      border-top: 1px solid var(--sidebar-border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(0, 0, 0, 0.15);
+    }
+
+    .user-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      color: #ffffff;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    .user-meta {
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .user-name {
+      font-weight: 600;
+      font-size: 12.5px;
+      color: #ffffff;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+
+    .user-role {
+      font-size: 10.5px;
+      color: var(--sidebar-muted);
+    }
+
+    /* ========================================================
+       MAIN APP CANVAS
+       ======================================================== */
+    .main-canvas {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* TOPBAR (Crisp & Minimal) */
+    .topbar {
+      height: 60px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-color);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .context-crumb {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .context-crumb span.active {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    .topbar-search {
+      position: relative;
+      width: 280px;
+    }
+
+    .topbar-search svg {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 15px;
+      height: 15px;
+      stroke: var(--text-soft);
+    }
+
+    .topbar-search input {
+      width: 100%;
+      padding: 7px 12px 7px 32px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      background: var(--bg-page);
+      font-size: 12.5px;
+      color: var(--text-main);
+      outline: none;
+      transition: all 0.15s ease;
+    }
+
+    .topbar-search input:focus {
+      border-color: var(--primary);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 20px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--temp-safe-bg);
+      color: var(--temp-safe);
+      border: 1px solid var(--temp-safe-border);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+    }
+
+    .btn-secondary {
+      background: #ffffff;
+      border-color: var(--border-color);
+      color: var(--text-main);
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-subtle);
+      border-color: #cbd5e1;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 1px 2px rgba(13, 148, 136, 0.2);
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    /* ========================================================
+       CONTENT VIEWPORT & TABS
+       ======================================================== */
+    .view-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Segmented Subnav (Minimal Tabs) */
+    .view-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .view-title-wrap h2 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: var(--text-main);
+    }
+
+    .view-title-wrap p {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .tab-pills {
+      display: inline-flex;
+      background: #e2e8f0;
+      padding: 3px;
+      border-radius: var(--radius-sm);
+      gap: 2px;
+    }
+
+    .tab-btn {
+      padding: 6px 12px;
+      border-radius: 4px;
+      border: none;
+      background: transparent;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-main);
+    }
+
+    .tab-btn.active {
+      background: #ffffff;
+      color: var(--primary-dark);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* ========================================================
+       METRICS CARDS (Streamlined, Minimal Whitespace)
+       ======================================================== */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .metric-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.15s ease;
+    }
+
+    .metric-card:hover {
+      border-color: #cbd5e1;
+    }
+
+    .metric-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .metric-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .metric-icon {
+      color: var(--primary);
+      width: 16px;
+      height: 16px;
+    }
+
+    .metric-number {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      color: var(--text-main);
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+    }
+
+    .metric-unit {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .metric-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .text-safe { color: var(--temp-safe); font-weight: 600; }
+    .text-warning { color: var(--temp-warning); font-weight: 600; }
+
+    /* ========================================================
+       CARDS & PANELS (Clean Minimal Borders)
+       ======================================================== */
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #ffffff;
+    }
+
+    .panel-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-action-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .panel-action-link:hover {
+      text-decoration: underline;
+    }
+
+    /* TELEMETRY SENSOR GRID */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      padding: 18px;
+    }
+
+    .sensor-item {
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: all 0.15s ease;
+    }
+
+    .sensor-item:hover {
+      border-color: #cbd5e1;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .sensor-item.is-warning {
+      border-color: var(--temp-warning-border);
+      background: #fffdfa;
+    }
+
+    .sensor-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+    }
+
+    .sensor-id {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-main);
+      font-mono: monospace;
+    }
+
+    .sensor-target {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    .sensor-readout {
+      text-align: right;
+    }
+
+    .sensor-temp {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      font-feature-settings: "tnum";
+    }
+
+    .sensor-temp.safe { color: var(--temp-safe); }
+    .sensor-temp.warning { color: var(--temp-warning); }
+
+    .sensor-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 3px;
+      margin-top: 2px;
+    }
+
+    .badge-safe {
+      background: var(--temp-safe-bg);
+      color: var(--temp-safe);
+      border: 1px solid var(--temp-safe-border);
+    }
+
+    .badge-warning {
+      background: var(--temp-warning-bg);
+      color: var(--temp-warning);
+      border: 1px solid var(--temp-warning-border);
+    }
+
+    .sensor-route {
+      font-size: 11px;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+      padding: 4px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sensor-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-soft);
+      padding-top: 8px;
+      border-top: 1px solid var(--border-light);
+    }
+
+    /* SPLIT 2-COLUMN SECTION */
+    .workflow-split {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+    }
+
+    /* DATA TABLES */
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 12.5px;
+    }
+
+    .data-table th {
+      padding: 10px 16px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--bg-page);
+      border-bottom: 1px solid var(--border-color);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    .data-table td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-color);
+      color: var(--text-body);
+      vertical-align: middle;
+    }
+
+    .data-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .data-table tr:hover td {
+      background-color: #fafbfc;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+    }
+
+    .tag-neutral {
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      border: 1px solid #cbd5e1;
+    }
+
+    .tag-success {
+      background: var(--temp-safe-bg);
+      color: var(--temp-safe);
+      border: 1px solid var(--temp-safe-border);
+    }
+
+    .tag-warning {
+      background: var(--temp-warning-bg);
+      color: var(--temp-warning);
+      border: 1px solid var(--temp-warning-border);
+    }
+
+    .tag-teal {
+      background: var(--primary-subtle);
+      color: var(--primary-dark);
+      border: 1px solid var(--primary-light);
+    }
+
+    .tag-fefo-1 {
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+      font-weight: 700;
+    }
+
+    .batch-code {
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+      background: var(--bg-subtle);
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+
+    /* ACTION BUTTONS IN TABLES */
+    .btn-table-action {
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border-color);
+      background: #ffffff;
+      color: var(--text-body);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-table-action:hover {
+      background: var(--primary-subtle);
+      border-color: var(--primary);
+      color: var(--primary-dark);
+    }
+
+    /* ========================================================
+       MODAL & TOAST NOTIFICATION
+       ======================================================== */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .modal-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-box {
+      background: #ffffff;
+      width: 100%;
+      max-width: 480px;
+      border-radius: var(--radius-md);
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+      border: 1px solid var(--border-color);
+      overflow: hidden;
+      transform: scale(0.98);
+      transition: transform 0.2s ease;
+    }
+
+    .modal-overlay.active .modal-box {
+      transform: scale(1);
+    }
+
+    .modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-head h3 {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .modal-body {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      font-size: 13px;
+      color: var(--text-body);
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .form-input, .form-select {
+      padding: 8px 12px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .form-input:focus, .form-select:focus {
+      border-color: var(--primary);
+    }
+
+    .modal-foot {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border-color);
+      background: var(--bg-page);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    /* Minimalist Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 12px 18px;
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: var(--shadow-dropdown);
+      z-index: 1100;
+      transform: translateY(60px);
+      opacity: 0;
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      font-size: 12.5px;
+    }
+
+    .toast.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .toast-icon {
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* RESPONSIVE BREAKPOINTS */
+    @media (max-width: 1200px) {
+      .metrics-row { grid-template-columns: repeat(2, 1fr); }
+      .telemetry-grid { grid-template-columns: repeat(2, 1fr); }
+      .workflow-split { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- SIDEBAR NAVIGATION -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">VC</div>
+      <div class="brand-meta">
+        <h1>VaxChain ID</h1>
+        <p>Cold Chain & Logistics Hub</p>
+      </div>
+    </div>
+
+    <div class="nav-container">
+      <div>
+        <div class="nav-group-title">Operasional</div>
+        <ul class="nav-list">
+          <li>
+            <button class="nav-btn active" onclick="switchTab('overview')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+              <span>Dashboard Utama</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" onclick="switchTab('telemetry')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>
+              <span>Telemetri IoT</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" onclick="switchTab('fefo')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              <span>Inventaris FEFO</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="nav-group-title">Rantai Distribusi</div>
+        <ul class="nav-list">
+          <li>
+            <button class="nav-btn" onclick="switchTab('faskes')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>Permintaan Puskesmas</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" onclick="switchTab('procurement')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+              <span>Pengadaan Produsen</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" onclick="openGpsModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+              <span>Pelacakan Armada GPS</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-avatar">KG</div>
+      <div class="user-meta">
+        <div class="user-name">Kadek Galih</div>
+        <div class="user-role">Project Manager / Dinkes</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN CANVAS -->
+  <main class="main-canvas">
+    
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="context-crumb">
+          <span>Portal</span>
+          <span>/</span>
+          <span class="active" id="currentSectionTitle">Ringkasan Operasional</span>
+        </div>
+        <div class="topbar-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="text" id="globalSearch" placeholder="Cari batch, faskes, atau sensor..." oninput="handleSearch(this.value)">
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="status-pill">
+          <span class="status-dot"></span>
+          <span>Cold Chain Stabil (+2°C s.d +8°C)</span>
+        </div>
+        <button class="btn btn-secondary" onclick="simulateDispatchNotice()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+          <span>Notifikasi Produsen</span>
+        </button>
+        <button class="btn btn-primary" onclick="openAgregasiModal()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          <span>Terbitkan PO Agregasi</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- CONTENT VIEWPORT -->
+    <div class="view-container">
+
+      <!-- SECTION HEADER & TABS -->
+      <div class="view-header">
+        <div class="view-title-wrap">
+          <h2 id="viewHeading">Pusat Kendali Distribusi & Telemetri Suhu Vaksin</h2>
+          <p id="viewSubheading">Monitoring Terintegrasi Dinkes Jatim, 4 Gudang Farmasi, 42 Faskes, dan Produsen Bio Farma</p>
+        </div>
+
+        <div class="tab-pills">
+          <button class="tab-btn active" id="tab-all" onclick="filterModule('all')">Semua Modul</button>
+          <button class="tab-btn" id="tab-telemetry" onclick="filterModule('telemetry')">Suhu IoT</button>
+          <button class="tab-btn" id="tab-faskes" onclick="filterModule('faskes')">Permintaan Faskes</button>
+          <button class="tab-btn" id="tab-fefo" onclick="filterModule('fefo')">Stok FEFO</button>
+        </div>
+      </div>
+
+      <!-- METRIC CARDS -->
+      <section class="metrics-row" id="section-metrics">
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Total Stok Vaksin Aktif</span>
+            <svg class="metric-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          </div>
+          <div class="metric-number">
+            184.250 <span class="metric-unit">Dosis</span>
+          </div>
+          <div class="metric-sub">
+            <span class="text-safe">● 4 Gudang Regional</span> (SBY, MLG, JBR, KDR)
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Status Suhu Cold Chain</span>
+            <svg class="metric-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>
+          </div>
+          <div class="metric-number">
+            4.2°C <span class="metric-unit">Rata-rata</span>
+          </div>
+          <div class="metric-sub">
+            <span class="text-safe">15 Normal</span> &bull; <span class="text-warning">1 Waspada (7.8°C)</span>
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Permintaan Faskes Pending</span>
+            <svg class="metric-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+          </div>
+          <div class="metric-number">
+            14 <span class="metric-unit">Puskesmas</span>
+          </div>
+          <div class="metric-sub">
+            Total 32.500 dosis menunggu agregasi
+          </div>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-top">
+            <span class="metric-label">Pengadaan Produsen (PO Aktif)</span>
+            <svg class="metric-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/></svg>
+          </div>
+          <div class="metric-number">
+            2 <span class="metric-unit">Batch Pabrik</span>
+          </div>
+          <div class="metric-sub">
+            <span class="text-safe">Bio Farma</span> &bull; 50.000 dosis dalam proses
+          </div>
+        </div>
+      </section>
+
+      <!-- TELEMETRY SENSORS (Cold Chain Monitoring) -->
+      <section class="panel" id="section-telemetry">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px; height:16px; color:var(--primary)"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>
+            <span>Pemantauan Suhu Sensor IoT Real-Time (Thermo-Box & Cold Room)</span>
+          </div>
+          <span class="panel-action-link" onclick="simulateTempPing()">Refresh Telemetri</span>
+        </div>
+
+        <div class="telemetry-grid">
+          <!-- Sensor 1 -->
+          <div class="sensor-item">
+            <div class="sensor-header">
+              <div>
+                <div class="sensor-id">BOX-SBY-01</div>
+                <div class="sensor-target">Vaksin BCG (1.200 vial)</div>
+              </div>
+              <div class="sensor-readout">
+                <div class="sensor-temp safe">3.6°C</div>
+                <span class="sensor-badge badge-safe">Aman</span>
+              </div>
+            </div>
+            <div class="sensor-route">Gudang Barat &rarr; Puskesmas Wonokromo</div>
+            <div class="sensor-footer">
+              <span>Baterai 94%</span>
+              <span>Update: 12 dtk lalu</span>
+            </div>
+          </div>
+
+          <!-- Sensor 2 -->
+          <div class="sensor-item">
+            <div class="sensor-header">
+              <div>
+                <div class="sensor-id">BOX-MLG-04</div>
+                <div class="sensor-target">Campak-Rubella (3.500 vial)</div>
+              </div>
+              <div class="sensor-readout">
+                <div class="sensor-temp safe">4.8°C</div>
+                <span class="sensor-badge badge-safe">Aman</span>
+              </div>
+            </div>
+            <div class="sensor-route">Gudang Malang &rarr; Puskesmas Singosari</div>
+            <div class="sensor-footer">
+              <span>Baterai 88%</span>
+              <span>Update: 25 dtk lalu</span>
+            </div>
+          </div>
+
+          <!-- Sensor 3 (Near Limit Warning) -->
+          <div class="sensor-item is-warning">
+            <div class="sensor-header">
+              <div>
+                <div class="sensor-id">BOX-JBR-02</div>
+                <div class="sensor-target">Polio Oral nOPV2 (2.000 vial)</div>
+              </div>
+              <div class="sensor-readout">
+                <div class="sensor-temp warning">7.8°C</div>
+                <span class="sensor-badge badge-warning">Waspada &lt;8°C</span>
+              </div>
+            </div>
+            <div class="sensor-route">Gudang Jember &rarr; Puskesmas Ambulu</div>
+            <div class="sensor-footer">
+              <span style="color:var(--temp-warning); font-weight:600">Baterai 76%</span>
+              <span>Update: 5 dtk lalu</span>
+            </div>
+          </div>
+
+          <!-- Sensor 4 -->
+          <div class="sensor-item">
+            <div class="sensor-header">
+              <div>
+                <div class="sensor-id">COLD-ROOM-SBY</div>
+                <div class="sensor-target">Kapasitas 80.000 Dosis</div>
+              </div>
+              <div class="sensor-readout">
+                <div class="sensor-temp safe">4.1°C</div>
+                <span class="sensor-badge badge-safe">Optimal</span>
+              </div>
+            </div>
+            <div class="sensor-route">Gudang Regional Surabaya (Chamber 1)</div>
+            <div class="sensor-footer">
+              <span>Main Power OK</span>
+              <span>Sensor Permanen</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TWO COLUMN WORKFLOW SPLIT -->
+      <section class="workflow-split" id="section-distribution">
+        
+        <!-- PANEL: REQUISITION PUSKESMAS -->
+        <div class="panel" id="panel-puskesmas">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px; height:16px; color:var(--primary)"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+              <span>Permintaan Pasokan Faskes</span>
+            </div>
+            <span class="tag tag-teal">Puskesmas Regional</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="puskesmasTable">
+              <thead>
+                <tr>
+                  <th>Faskes Pemohon</th>
+                  <th>Vaksin</th>
+                  <th>Jumlah</th>
+                  <th>Status Alokasi</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Puskesmas Tambaksari</strong></td>
+                  <td>Polio nOPV2</td>
+                  <td>3.000 Dosis</td>
+                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Tambaksari')">Setujui</button></td>
+                </tr>
+                <tr>
+                  <td><strong>Puskesmas Wonokromo</strong></td>
+                  <td>BCG Freeze-Dried</td>
+                  <td>1.500 Dosis</td>
+                  <td><span class="tag tag-success">Disetujui Dinkes</span></td>
+                  <td><button class="btn-table-action" disabled style="opacity:0.6">Siap Kirim</button></td>
+                </tr>
+                <tr>
+                  <td><strong>Puskesmas Singosari</strong></td>
+                  <td>Campak-Rubella (MR)</td>
+                  <td>2.000 Dosis</td>
+                  <td><span class="tag tag-teal">Diagregasi ke PO</span></td>
+                  <td><button class="btn-table-action" disabled style="opacity:0.6">PO Terbit</button></td>
+                </tr>
+                <tr>
+                  <td><strong>Puskesmas Kepanjen</strong></td>
+                  <td>Rotavirus</td>
+                  <td>1.200 Dosis</td>
+                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Kepanjen')">Setujui</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- PANEL: PRODUSEN FARMASI PO -->
+        <div class="panel" id="panel-procurement">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px; height:16px; color:var(--primary)"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/></svg>
+              <span>Pengadaan Produsen (PO)</span>
+            </div>
+            <span class="tag tag-teal">Siklus Pabrik</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="produsenTable">
+              <thead>
+                <tr>
+                  <th>No. PO & Pabrik</th>
+                  <th>Volume</th>
+                  <th>Status Produksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <strong>PO-2026-VK-088</strong><br>
+                    <span style="font-size:11px; color:var(--text-muted)">PT Bio Farma</span>
+                  </td>
+                  <td>50.000 Polio</td>
+                  <td><span class="tag tag-teal">Dalam Produksi</span></td>
+                </tr>
+                <tr>
+                  <td>
+                    <strong>PO-2026-VK-089</strong><br>
+                    <span style="font-size:11px; color:var(--text-muted)">PT Kimia Farma</span>
+                  </td>
+                  <td>25.000 BCG</td>
+                  <td><span class="tag tag-success">Jadwal Tiba Terkonfirmasi</span></td>
+                </tr>
+                <tr>
+                  <td>
+                    <strong>PO-2026-VK-090</strong><br>
+                    <span style="font-size:11px; color:var(--text-muted)">PT Sanofi ID</span>
+                  </td>
+                  <td>15.000 Pentabio</td>
+                  <td><span class="tag tag-warning">PO Terkirim</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- FEFO INVENTORY (First-Expired, First-Out) -->
+      <section class="panel" id="section-fefo">
+        <div class="panel-header">
+          <div class="panel-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px; height:16px; color:var(--primary)"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+            <span>Manajemen Inventaris & Alokasi Keluar FEFO (First-Expired, First-Out)</span>
+          </div>
+          <span class="tag tag-neutral">Urutan Otomatis Masa Kedaluwarsa</span>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table" id="fefoTable">
+            <thead>
+              <tr>
+                <th>Batch Code</th>
+                <th>Nama Produk Vaksin</th>
+                <th>Lokasi Gudang</th>
+                <th>Masa Kedaluwarsa</th>
+                <th>Stok</th>
+                <th>Prioritas Alokasi FEFO</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="batch-code">LOT-BCG-2401-A</span></td>
+                <td><strong>BCG (Bacillus Calmette-Guérin)</strong></td>
+                <td>Gudang Regional Surabaya (Chamber 1)</td>
+                <td><span style="color:#b91c1c; font-weight:600">15 Nov 2026</span></td>
+                <td>3.450 Vial</td>
+                <td><span class="tag tag-fefo-1">Urutan 1 &bull; Alokasi Utama</span></td>
+              </tr>
+              <tr>
+                <td><span class="batch-code">LOT-POL-2403-B</span></td>
+                <td><strong>Polio Oral nOPV2</strong></td>
+                <td>Gudang Regional Surabaya (Chamber 2)</td>
+                <td>28 Jan 2027</td>
+                <td>12.800 Vial</td>
+                <td><span class="tag tag-neutral">Urutan 2</span></td>
+              </tr>
+              <tr>
+                <td><span class="batch-code">LOT-MR-2408-C</span></td>
+                <td><strong>Measles-Rubella (MR)</strong></td>
+                <td>Gudang Regional Malang (Chamber 1)</td>
+                <td>14 Jul 2027</td>
+                <td>8.200 Vial</td>
+                <td><span class="tag tag-neutral">Urutan 3</span></td>
+              </tr>
+              <tr>
+                <td><span class="batch-code">LOT-PNT-2410-D</span></td>
+                <td><strong>Pentavalen DPT-HB-Hib</strong></td>
+                <td>Gudang Regional Jember (Chamber 3)</td>
+                <td>19 Des 2027</td>
+                <td>15.100 Vial</td>
+                <td><span class="tag tag-neutral">Urutan 4</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- MODAL: AGREGASI & PO -->
+  <div class="modal-overlay" id="agregasiModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Terbitkan PO Agregasi Kebutuhan Vaksin</h3>
+        <button class="btn-table-action" onclick="closeAgregasiModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p>Agregasikan 14 permohonan puskesmas yang telah disetujui Dinkes menjadi satu Purchase Order resmi ke Produsen Farmasi.</p>
+        <div class="form-group">
+          <label class="form-label">Produsen Farmasi Tujuan</label>
+          <select class="form-select" id="poProdusen">
+            <option value="PT Bio Farma (Persero)">PT Bio Farma (Persero)</option>
+            <option value="PT Kimia Farma Tbk">PT Kimia Farma Tbk</option>
+            <option value="PT Sanofi Indonesia">PT Sanofi Indonesia</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Total Volume Dosis yang Diagregasi</label>
+          <input type="text" class="form-input" value="32.500 Dosis (Polio, BCG, MR)" readonly style="background:#f8fafc">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Target Cold Storage Penampung</label>
+          <select class="form-select" id="poGudang">
+            <option value="Gudang Regional Surabaya">Gudang Regional Surabaya</option>
+            <option value="Gudang Regional Malang">Gudang Regional Malang</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeAgregasiModal()">Batal</button>
+        <button class="btn btn-primary" onclick="confirmAgregasiPO()">Kirim Email & Terbitkan PO</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div class="toast" id="toastNotification">
+    <svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px; height:18px"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
+    <div>
+      <div style="font-weight:700" id="toastTitle">Berhasil</div>
+      <div style="opacity:0.8" id="toastMsg">Operasi berhasil dijalankan.</div>
+    </div>
+  </div>
+
+  <script>
+    // Tab switching & filter logic
+    function switchTab(view) {
+      document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+      const activeBtn = event ? event.currentTarget : null;
+      if (activeBtn) activeBtn.classList.add('active');
+
+      const crumb = document.getElementById('currentSectionTitle');
+      if (view === 'overview') {
+        filterModule('all');
+        crumb.innerText = 'Ringkasan Operasional';
+      } else if (view === 'telemetry') {
+        filterModule('telemetry');
+        crumb.innerText = 'Pemantauan Telemetri IoT';
+      } else if (view === 'fefo') {
+        filterModule('fefo');
+        crumb.innerText = 'Manajemen Stok & FEFO';
+      } else if (view === 'faskes') {
+        filterModule('faskes');
+        crumb.innerText = 'Permintaan & Distribusi Faskes';
+      } else if (view === 'procurement') {
+        filterModule('faskes');
+        crumb.innerText = 'Pengadaan Produsen (PO)';
+      }
+    }
+
+    function filterModule(target) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      const btn = document.getElementById('tab-' + target);
+      if (btn) btn.classList.add('active');
+
+      const secMetrics = document.getElementById('section-metrics');
+      const secTelemetry = document.getElementById('section-telemetry');
+      const secDistribution = document.getElementById('section-distribution');
+      const secFefo = document.getElementById('section-fefo');
+
+      if (target === 'all') {
+        secMetrics.style.display = 'grid';
+        secTelemetry.style.display = 'block';
+        secDistribution.style.display = 'grid';
+        secFefo.style.display = 'block';
+      } else if (target === 'telemetry') {
+        secMetrics.style.display = 'none';
+        secTelemetry.style.display = 'block';
+        secDistribution.style.display = 'none';
+        secFefo.style.display = 'none';
+      } else if (target === 'faskes') {
+        secMetrics.style.display = 'none';
+        secTelemetry.style.display = 'none';
+        secDistribution.style.display = 'grid';
+        secFefo.style.display = 'none';
+      } else if (target === 'fefo') {
+        secMetrics.style.display = 'none';
+        secTelemetry.style.display = 'none';
+        secDistribution.style.display = 'none';
+        secFefo.style.display = 'block';
+      }
+    }
+
+    // Modal controls
+    function openAgregasiModal() {
+      document.getElementById('agregasiModal').classList.add('active');
+    }
+
+    function closeAgregasiModal() {
+      document.getElementById('agregasiModal').classList.remove('active');
+    }
+
+    function confirmAgregasiPO() {
+      const produsen = document.getElementById('poProdusen').value;
+      closeAgregasiModal();
+      showToast("PO Berhasil Diterbitkan", `Email resmi agregasi kebutuhan dikirim ke ${produsen}.`);
+    }
+
+    function simulateDispatchNotice() {
+      showToast("Surat Jalan Diterima", "PT Bio Farma mengirim Dispatch Notice: Vaksin Polio siap kirim ke Gudang SBY.");
+    }
+
+    function simulateTempPing() {
+      showToast("Sinkronisasi Selesai", "Data telemetri 16 sensor IoT berhasil diperbarui dari gateway.");
+    }
+
+    function openGpsModal() {
+      showToast("Pelacakan Armada", "Armada TRK-01 (Surabaya) dan TRK-02 (Malang) terpantau di jalur distribusi.");
+    }
+
+    function approveRequisition(btn, name) {
+      btn.innerText = "Disetujui";
+      btn.disabled = true;
+      btn.style.opacity = "0.6";
+      const row = btn.closest('tr');
+      const statusCell = row.cells[3];
+      statusCell.innerHTML = '<span class="tag tag-success">Disetujui Dinkes</span>';
+      showToast("Permintaan Disetujui", `Alokasi kuota untuk ${name} telah diverifikasi oleh Dinkes.`);
+    }
+
+    function handleSearch(query) {
+      const q = query.toLowerCase().trim();
+      const tables = ['puskesmasTable', 'produsenTable', 'fefoTable'];
+      
+      tables.forEach(tableId => {
+        const table = document.getElementById(tableId);
+        if (!table) return;
+        const rows = table.querySelectorAll('tbody tr');
+        rows.forEach(r => {
+          const text = r.innerText.toLowerCase();
+          r.style.display = text.includes(q) ? '' : 'none';
+        });
+      });
+    }
+
+    // Minimal Toast Function
+    let toastTimeout;
+    function showToast(title, msg) {
+      const toast = document.getElementById('toastNotification');
+      document.getElementById('toastTitle').innerText = title;
+      document.getElementById('toastMsg').innerText = msg;
+      toast.classList.add('show');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.remove('show');
+      }, 3500);
+    }
+  </script>
+</body>
+</html>

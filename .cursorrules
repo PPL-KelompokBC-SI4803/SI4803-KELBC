@@ -1,0 +1,15 @@
+# VaxChain ID Cursor AI Assistant Rules
+# Always read and strictly adhere to the project rules in .agents/
+
+- Architecture & System Rules: .agents/rules/system_rules.md
+- Design System & Color Tokens: .agents/rules/design_system.md
+- Anti AI Slop Guidelines: .agents/rules/anti_ai_slop_guide.md
+- Product Backlog Items: .agents/context/pbi_master_catalog.md
+- Team Assignments: .agents/context/team_roster_matrix.md
+
+Key Design Directives:
+1. Palette: Clinical Emerald (Primary: #0d9488, Dark: #115e59, Sidebar: #0c1e1c, Page: #f8fafc, Surface: #ffffff).
+2. Layout: Minimalist, clean, uncluttered (Linear/Stripe style).
+3. Anti-AI Slop: NEVER use random emojis as icons (use clean inline SVGs). Do not add noisy badges or looping pulsing dots.
+4. Cold Chain range: +2.0°C to +8.0°C.
+5. Stock allocation: Always follow FEFO (First-Expired, First-Out).

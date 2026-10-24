@@ -1,0 +1,26 @@
+# Dependencies & Environment
+node_modules/
+.env
+.env.local
+
+# OS Artifacts
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# Office / Excel Temporary Lock Files
+~$*.xlsx
+~$*.xls
+*.tmp
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Explicitly ensure .agents directory is tracked in Git
+!.agents/
+!.agents/**
