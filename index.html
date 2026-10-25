@@ -2773,7 +2773,7 @@
       } catch (err) {
         console.warn('Bcrypt error:', err);
       }
-      return plainPassword === 'Password123!';
+      return false;
     }
 
     /* ========================================================
@@ -2845,7 +2845,7 @@
       }
       const parts = token.split('.');
       if (parts.length !== 3) {
-        return { valid: false, reason: 'Format token tidak valid (harus 3 segmen JWT).' };
+        return { valid: false, reason: 'Format token tidak valid (harus 3 segmen JWT RFC 7519).' };
       }
 
       const [encHeader, encPayload, encSig] = parts;
@@ -2858,10 +2858,24 @@
         return { valid: false, reason: 'Gagal mendekode struktur JSON Header/Payload JWT.' };
       }
 
+      if (!header || header.alg !== 'HS256' || header.typ !== 'JWT') {
+        return { valid: false, reason: 'Header JOSE tidak valid (algoritma wajib HS256, tipe JWT).' };
+      }
+
+      if (!payload || !payload.sub || !payload.role || !payload.exp) {
+        return { valid: false, reason: 'Klaim payload JWT tidak lengkap (sub, role, exp wajib ada).' };
+      }
+
+      if (!ROLE_PERMISSIONS[payload.role]) {
+        return { valid: false, reason: 'Role dalam payload JWT tidak sah (' + payload.role + ').' };
+      }
+
       const now = Math.floor(Date.now() / 1000);
-      if (payload.exp && payload.exp < now) {
+      if (payload.exp < now) {
         return { valid: false, reason: 'Sesi token JWT telah kedaluwarsa (Expired).', expired: true, payload };
       }
+
+      const unsigned = encHeader + '.' + encPayload;
 
       try {
         if (window.crypto && window.crypto.subtle) {
@@ -2873,15 +2887,22 @@
             false,
             ['verify']
           );
-          const unsigned = encHeader + '.' + encPayload;
           const sigBytes = base64UrlDecodeBytes(encSig);
           const isOk = await window.crypto.subtle.verify('HMAC', key, sigBytes, enc.encode(unsigned));
           if (!isOk) {
             return { valid: false, reason: 'Tanda tangan kriptografi JWT tidak valid.' };
           }
+          return { valid: true, payload, header };
         }
       } catch (e) {
-        console.warn('WebCrypto subtle verify error/fallback:', e);
+        console.error('WebCrypto subtle verify error:', e);
+        return { valid: false, reason: 'Verifikasi tanda tangan kriptografis gagal: ' + (e.message || 'Signature korup.') };
+      }
+
+      // Fallback signature verification if subtle not available
+      const expectedFallbackSig = base64UrlEncode('sig_' + secret + '_' + payload.sub + '_' + payload.exp);
+      if (encSig !== expectedFallbackSig) {
+        return { valid: false, reason: 'Tanda tangan kriptografi JWT tidak valid.' };
       }
 
       return { valid: true, payload, header };
@@ -2998,7 +3019,7 @@
       const name = document.getElementById('sidebarUserName');
       const title = document.getElementById('sidebarUserRole');
 
-      if (avatar) avatar.innerText = user.avatar;
+      if (avatar) avatar.innerText = user.avatar || 'VC';
       if (name) name.innerText = user.name;
       if (title) title.innerText = user.roleTitle || user.role;
 
@@ -3008,6 +3029,9 @@
       }
 
       updateSidebarPermissions(user.role);
+
+      // Close any open modals to ensure clean interface transition
+      document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
 
       const authScreen = document.getElementById('authScreen');
       const appLayout = document.getElementById('appLayout');
@@ -3063,9 +3087,13 @@
       if (remember) {
         localStorage.setItem('vaxchain_jwt_token', token);
         localStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+        sessionStorage.removeItem('vaxchain_jwt_token');
+        sessionStorage.removeItem('vaxchain_session_user');
       } else {
         sessionStorage.setItem('vaxchain_jwt_token', token);
         sessionStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+        localStorage.removeItem('vaxchain_jwt_token');
+        localStorage.removeItem('vaxchain_session_user');
       }
 
       applySessionToUI(user, token);
@@ -3128,6 +3156,9 @@
       state.currentUser = null;
       state.jwtToken = null;
 
+      // Close any open modals on logout
+      document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
+
       showAuthScreen();
       showToast("Logout Berhasil", "Sesi " + userName + " telah ditutup dengan aman. Token JWT telah dihapus.");
     }
@@ -3143,6 +3174,11 @@
        ROLE SWITCHER INTERAKTIF
        ======================================================== */
     async function switchUserRole(role) {
+      if (!state.currentUser && !state.jwtToken) {
+        showToast("Perhatian", "Silakan login terlebih dahulu untuk mengakses sistem.");
+        return;
+      }
+
       let targetEmail = 'dinkes@vaxchain.go.id';
       if (role === 'gudang') targetEmail = 'gudang@vaxchain.go.id';
       else if (role === 'puskesmas') targetEmail = 'puskesmas@vaxchain.go.id';
@@ -3168,8 +3204,14 @@
       };
 
       const token = await signJwtToken(payload);
-      localStorage.setItem('vaxchain_jwt_token', token);
-      localStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+      
+      if (localStorage.getItem('vaxchain_jwt_token')) {
+        localStorage.setItem('vaxchain_jwt_token', token);
+        localStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+      } else {
+        sessionStorage.setItem('vaxchain_jwt_token', token);
+        sessionStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+      }
 
       applySessionToUI(user, token);
 
@@ -3186,7 +3228,7 @@
        JWT INSPECTOR MODAL & CRYPTO AUDIT
        ======================================================== */
     async function openJwtInspectorModal() {
-      const token = state.jwtToken || localStorage.getItem('vaxchain_jwt_token') || sessionStorage.getItem('vaxchain_jwt_token');
+      const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
       if (!token) {
         showToast("Perhatian", "Tidak ada token JWT aktif. Silakan login terlebih dahulu.");
         return;
@@ -3231,7 +3273,7 @@
     }
 
     function copyJwtTokenToClipboard() {
-      const token = state.jwtToken || localStorage.getItem('vaxchain_jwt_token') || sessionStorage.getItem('vaxchain_jwt_token');
+      const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
       if (token && navigator.clipboard) {
         navigator.clipboard.writeText(token).then(() => {
           showToast("Tersalin", "Token JWT berhasil disalin ke clipboard.");
@@ -3245,16 +3287,23 @@
         sub: state.currentUser.id,
         name: state.currentUser.name,
         email: state.currentUser.email,
+        username: state.currentUser.username,
         role: state.currentUser.role,
         roleTitle: state.currentUser.roleTitle,
         facility: state.currentUser.facility,
         avatar: state.currentUser.avatar,
         iat: Math.floor(Date.now() / 1000) - 7200,
-        exp: Math.floor(Date.now() / 1000) - 3600
+        exp: Math.floor(Date.now() / 1000) - 3600,
+        iss: 'vaxchain-auth-service',
+        aud: 'vaxchain-client-app'
       };
       const expiredToken = await signJwtToken(expiredPayload);
-      localStorage.setItem('vaxchain_jwt_token', expiredToken);
-      sessionStorage.setItem('vaxchain_jwt_token', expiredToken);
+      if (localStorage.getItem('vaxchain_jwt_token')) {
+        localStorage.setItem('vaxchain_jwt_token', expiredToken);
+      }
+      if (sessionStorage.getItem('vaxchain_jwt_token')) {
+        sessionStorage.setItem('vaxchain_jwt_token', expiredToken);
+      }
       state.jwtToken = expiredToken;
 
       closeModal('jwtInspectorModal');
@@ -3265,21 +3314,37 @@
        SESSION INITIALIZATION ON LOAD
        ======================================================== */
     async function initAuthSession() {
-      const token = localStorage.getItem('vaxchain_jwt_token') || sessionStorage.getItem('vaxchain_jwt_token');
-      const userJson = localStorage.getItem('vaxchain_session_user') || sessionStorage.getItem('vaxchain_session_user');
+      let token = sessionStorage.getItem('vaxchain_jwt_token');
+      if (!token) {
+        token = localStorage.getItem('vaxchain_jwt_token');
+      }
 
-      if (token && userJson) {
+      if (token) {
         const verification = await verifyJwtToken(token);
         if (verification.valid) {
-          try {
-            const user = JSON.parse(userJson);
-            applySessionToUI(user, token);
-            const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
-            executeNavigate(targetView);
-            return;
-          } catch (e) {
-            console.error('Error parsing stored session user:', e);
-          }
+          const p = verification.payload;
+          const user = USER_DATABASE[p.email] || {
+            id: p.sub,
+            name: p.name,
+            email: p.email,
+            username: p.username,
+            role: p.role,
+            roleTitle: p.roleTitle,
+            facility: p.facility,
+            avatar: p.avatar,
+            defaultView: ROLE_DEFAULT_VIEW[p.role] || 'overview',
+            allowedViews: ROLE_PERMISSIONS[p.role] || ['overview']
+          };
+          applySessionToUI(user, token);
+          const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
+          executeNavigate(targetView);
+          return;
+        } else {
+          // Token is invalid/expired - purge stale data
+          localStorage.removeItem('vaxchain_jwt_token');
+          localStorage.removeItem('vaxchain_session_user');
+          sessionStorage.removeItem('vaxchain_jwt_token');
+          sessionStorage.removeItem('vaxchain_session_user');
         }
       }
 

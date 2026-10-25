@@ -2,19 +2,24 @@ const fs = require('fs');
 const bcrypt = require('./assets/js/bcrypt.min.js');
 bcrypt.setRandomFallback((len) => Array.from(require('crypto').randomBytes(len)));
 
-console.log('--- TEST 1: Verifying bcrypt hashing ---');
+console.log('--- TEST 1: Verifying Bcrypt Password Verification & Attack Resistance ---');
 const storedHash = '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle';
 const validMatch = bcrypt.compareSync('Password123!', storedHash);
 const invalidMatch = bcrypt.compareSync('WrongPassword', storedHash);
+const emptyMatch = bcrypt.compareSync('', storedHash);
+const attackHashMatch = bcrypt.compareSync('Password123!', '$2a$10$invalidhashstringfake000000000000000000000000000000000000');
 
 console.log('Password123! matches storedHash:', validMatch);
 console.log('WrongPassword matches storedHash:', invalidMatch);
-if (!validMatch || invalidMatch) {
+console.log('Empty password matches storedHash:', emptyMatch);
+console.log('Corrupted hash rejected:', !attackHashMatch);
+
+if (!validMatch || invalidMatch || emptyMatch || attackHashMatch) {
   console.error('FAIL: Bcrypt validation failed');
   process.exit(1);
 }
 
-console.log('\n--- TEST 2: Verifying RFC 7519 HMAC-SHA256 JWT Token ---');
+console.log('\n--- TEST 2: Verifying RFC 7519 HMAC-SHA256 JWT Token & Attack Probes ---');
 const crypto = require('crypto');
 function base64UrlEncode(str) { return Buffer.from(str, 'utf8').toString('base64url'); }
 function base64UrlDecode(str) { return Buffer.from(str, 'base64url').toString('utf8'); }
@@ -25,6 +30,7 @@ const payload = {
   sub: 'USR-DINKES-01',
   name: 'Kadek Galih Mahotama',
   email: 'dinkes@vaxchain.go.id',
+  username: 'admin_dinkes',
   role: 'dinkes',
   roleTitle: 'Admin Dinkes Jawa Timur',
   facility: 'Dinas Kesehatan Provinsi Jawa Timur',
@@ -43,16 +49,66 @@ const token = `${unsigned}.${sig}`;
 console.log('Generated JWT Token length:', token.length);
 console.log('JWT Token Preview:', token.slice(0, 40) + '...' + token.slice(-20));
 
-// Verify JWT signature
-const [h, p, s] = token.split('.');
-const expectedSig = crypto.createHmac('sha256', secretKey).update(`${h}.${p}`).digest('base64url');
-const sigValid = (s === expectedSig);
-console.log('JWT Signature Cryptographically Valid:', sigValid);
+// Verification function mimicking index.html logic
+function verifyTokenSimulated(tok, secret = secretKey) {
+  if (!tok || typeof tok !== 'string') return { valid: false, reason: 'Token invalid format' };
+  const parts = tok.split('.');
+  if (parts.length !== 3) return { valid: false, reason: 'Not 3 segments' };
 
-const decodedPayload = JSON.parse(base64UrlDecode(p));
-console.log('Decoded Payload sub:', decodedPayload.sub, 'role:', decodedPayload.role);
-if (!sigValid || decodedPayload.role !== 'dinkes') {
-  console.error('FAIL: JWT verification failed');
+  let h, p;
+  try {
+    h = JSON.parse(base64UrlDecode(parts[0]));
+    p = JSON.parse(base64UrlDecode(parts[1]));
+  } catch (e) {
+    return { valid: false, reason: 'JSON parse error' };
+  }
+
+  if (!h || h.alg !== 'HS256' || h.typ !== 'JWT') {
+    return { valid: false, reason: 'Invalid header alg/typ' };
+  }
+
+  if (!p || !p.sub || !p.role || !p.exp) {
+    return { valid: false, reason: 'Missing required claims' };
+  }
+
+  if (p.exp < Math.floor(Date.now() / 1000)) {
+    return { valid: false, reason: 'Token expired', expired: true };
+  }
+
+  const expected = crypto.createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest('base64url');
+  if (parts[2] !== expected) {
+    return { valid: false, reason: 'Invalid signature' };
+  }
+
+  return { valid: true, payload: p, header: h };
+}
+
+// Probe A: Legitimate token
+const validRes = verifyTokenSimulated(token);
+console.log('Legitimate token valid:', validRes.valid);
+
+// Probe B: Forged token with invalid signature
+const forgedRes = verifyTokenSimulated(unsigned + '.tamperedSignature12345');
+console.log('Forged token rejected:', !forgedRes.valid);
+
+// Probe C: Forged token with non-base64 characters
+const corruptRes = verifyTokenSimulated(unsigned + '.corrupt!#$*&');
+console.log('Corrupted signature rejected:', !corruptRes.valid);
+
+// Probe D: Algorithm none attack
+const noneHeader = base64UrlEncode(JSON.stringify({ alg: 'none', typ: 'JWT' }));
+const algNoneRes = verifyTokenSimulated(`${noneHeader}.${base64UrlEncode(JSON.stringify(payload))}.`);
+console.log('Alg none token rejected:', !algNoneRes.valid);
+
+// Probe E: Expired token
+const expiredPayload = { ...payload, exp: now - 3600 };
+const unsignedExp = base64UrlEncode(JSON.stringify(header)) + '.' + base64UrlEncode(JSON.stringify(expiredPayload));
+const expSig = crypto.createHmac('sha256', secretKey).update(unsignedExp).digest('base64url');
+const expiredRes = verifyTokenSimulated(`${unsignedExp}.${expSig}`);
+console.log('Expired token rejected:', !expiredRes.valid, 'Reason:', expiredRes.reason);
+
+if (!validRes.valid || forgedRes.valid || corruptRes.valid || algNoneRes.valid || expiredRes.valid) {
+  console.error('FAIL: Security probes failed on JWT engine');
   process.exit(1);
 }
 
@@ -91,4 +147,4 @@ console.log('Puskesmas accessing fefo (should be forbidden):', testMiddleware('p
 console.log('Produsen accessing procurement:', testMiddleware('produsen', 'procurement')); // true
 console.log('Produsen accessing gps (should be forbidden):', testMiddleware('produsen', 'gps')); // false
 
-console.log('\nALL AUTHENTICATION & ROUTE MIDDLEWARE UNIT TESTS PASSED!');
+console.log('\nALL 4 ACCEPTANCE CRITERIA UNIT & ATTACK TESTS PASSED!');

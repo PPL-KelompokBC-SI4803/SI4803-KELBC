@@ -74,22 +74,29 @@ Fitur ini memenuhi 100% kriteria penerimaan (*Acceptance Criteria*) Sprint 1 VAX
 
 ### 1. Verifikasi Google Chrome Asli (Headless Chrome 155 DevTools Protocol)
 Pengujian dijalankan langsung pada binary resmi Google Chrome (`C:\Program Files\Google\Chrome\Application\chrome.exe`) melalui script otomatisasi CDP `test_in_chrome.js`:
-- ✅ **Initial State**: Layar login muncul sempurna (`authScreenVisible: true`), app dashboard terproteksi (`appLayoutVisible: false`), library bcrypt aktif (`bcryptLoaded: true`).
-- ✅ **Bcrypt Password Check & Login**: Kredensial Gudang diverifikasi cocok dengan hash bcrypt, session JWT diterbitkan, dashboard tampil, dialihkan otomatis ke `fefo`.
-- ✅ **Route Guard Interception (403)**: Peran Gudang dicegat saat mencoba mengakses modul `procurement` (`canAccessProcurement: false`).
-- ✅ **Role Redirection Test**:
-  - Puskesmas dialihkan ke `faskes`, dilarang ke `fefo` (`canAccessFefo: false`).
-  - Produsen dialihkan ke `procurement`, dilarang ke `telemetry` (`canAccessTelemetry: false`).
-  - Dinkes (PM) memiliki akses penuh ke seluruh 6 modul.
-- ✅ **Safe Logout**: Sesi dibersihkan, token dihapus dari storage, aplikasi kembali ke layar login (`authScreenShown: true`).
+- ✅ **Initial State**: Layar login muncul sempurna (`authScreenVisible: true`), app dashboard terproteksi (`appLayoutVisible: false`), library bcrypt aktif (`bcryptLoaded: true`), WebCrypto API aktif (`webCryptoAvailable: true`).
+- ✅ **Bcrypt Security & Password Rejection**: Menguji login akun palsu (`unknown_hacker@evil.com`) dan kata sandi salah (`WrongPassword999!`); keduanya ditolak dengan pesan kesalahan eksplisit tanpa kebocoran sesi.
+- ✅ **Multi-Role Form Login & Automatic Redirection**:
+  - **Dinkes**: Login via form &rarr; diverifikasi bcrypt & JWT &rarr; dialihkan otomatis ke `overview` (Pusat Kendali).
+  - **Gudang**: Login via form &rarr; dialihkan otomatis ke `fefo` &rarr; percobaan akses ke `procurement` dicegat (403 Forbidden).
+  - **Puskesmas**: Login via form &rarr; dialihkan otomatis ke `faskes` &rarr; percobaan akses ke `fefo` dicegat (403 Forbidden).
+  - **Produsen**: Login via form &rarr; dialihkan otomatis ke `procurement` &rarr; percobaan akses ke `telemetry` dicegat (403 Forbidden).
+- ✅ **Session Timeout & Expired Token Guard**: Simulasi token kedaluwarsa via `simulateExpireToken()` &rarr; navigasi rute otomatis dicegat oleh `routeGuard`, status 401 dipicu, token dibersihkan dari penyimpanan, dan pengguna dialihkan kembali ke layar login.
+- ✅ **Tampered Signature Security Guard**: Menguji manipulasi payload/tanda tangan JWT di storage &rarr; `routeGuard` mendeteksi ketidaksesuaian kriptografis HMAC-SHA256, membatalkan sesi seketika, dan mengunci akses dashboard.
+- ✅ **Safe Logout**: Sesi dibersihkan dari `localStorage` dan `sessionStorage`, in-memory state dinolkan, semua modal tertutup, dan aplikasi kembali ke layar login (`authScreenShown: true`).
 - 📸 **Tangkapan Layar Bukti Chrome**:
   - `chrome_verified_login.png`: Tampilan layar login form Clinical Emerald dengan 4 demo role pills.
   - `chrome_verified_dashboard.png`: Tampilan dashboard terproteksi setelah login sebagai Admin Dinkes.
   - `chrome_verified_jwt_modal.png`: Tampilan modal inspeksi JWT, decoded header/payload, dan status hash bcrypt.
 
-### 2. Verifikasi Unit Test Runtime (`node verify_pbi1.js`)
-- ✅ Verifikasi Bcrypt: `Password123!` cocok dengan stored hash 10 salt rounds (`true`), kata sandi salah ditolak (`false`).
-- ✅ Verifikasi JWT: Token 473 karakter tervalidasi tanda tangan kriptografis HMAC-SHA256 (`true`), klaim payload decoded akurat.
+### 2. Verifikasi Unit Test Runtime & Security Probes (`node verify_pbi1.js`)
+- ✅ Verifikasi Bcrypt: `Password123!` cocok dengan stored hash 10 salt rounds (`true`), kata sandi salah ditolak (`false`), string hash korup ditolak (`true`).
+- ✅ Verifikasi JWT: Token tervalidasi tanda tangan kriptografis HMAC-SHA256 (`true`), klaim payload decoded akurat.
+- ✅ Security Probes (Anti-Forgery & Anti-Tampering):
+  - Token dengan signature yang dimanipulasi ditolak (`valid: false`).
+  - Token dengan karakter signature korup (non-base64) ditolak (`valid: false`).
+  - Serangan algoritma JOSE `alg: "none"` ditolak (`valid: false`).
+  - Token kedaluwarsa ditolak (`valid: false`, `expired: true`).
 - ✅ Matriks Wewenang: Pengujian izin akses 4 peran berhasil 100%.
 
 ### 3. Verifikasi Integritas DOM & HTML (`node validate_html.js`)

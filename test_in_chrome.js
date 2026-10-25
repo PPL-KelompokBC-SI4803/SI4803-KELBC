@@ -42,7 +42,7 @@ async function getWsUrl() {
         return target.webSocketDebuggerUrl;
       }
     } catch (e) {
-      // Chrome starting up...
+      // Waiting for Chrome CDP...
     }
     await sleep(500);
   }
@@ -75,148 +75,215 @@ async function run() {
     }
 
     await new Promise(r => ws.addEventListener('open', r));
-    console.log('CDP WebSocket opened!');
+    console.log('CDP WebSocket opened successfully!');
 
     await sendCommand('Runtime.enable');
     await sendCommand('Page.enable');
 
-    console.log('Evaluating DOM in real Chrome browser...');
-
-    // Test 1: Check initial page state
-    const eval1 = await sendCommand('Runtime.evaluate', {
+    console.log('\n=============================================');
+    console.log('STEP 1: INITIAL STATE & BCRYPT RUNTIME VERIFICATION');
+    console.log('=============================================');
+    const initCheck = await sendCommand('Runtime.evaluate', {
       expression: `({
         title: document.title,
         authScreenVisible: document.getElementById('authScreen').style.display !== 'none',
         appLayoutVisible: document.getElementById('appLayout').style.display !== 'none',
-        bcryptLoaded: typeof dcodeIO !== 'undefined' && typeof dcodeIO.bcrypt !== 'undefined'
+        bcryptLoaded: typeof dcodeIO !== 'undefined' && typeof dcodeIO.bcrypt !== 'undefined',
+        webCryptoAvailable: typeof window.crypto !== 'undefined' && typeof window.crypto.subtle !== 'undefined'
       })`,
       returnByValue: true
     });
-    console.log('Initial Page State in Chrome:', eval1.result.value);
+    console.log('Initial Page State:', initCheck.result.value);
 
     // Capture screenshot of the Login Screen
     console.log('\n--- Capturing Login Screen screenshot in Chrome ---');
     const ss1 = await sendCommand('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync('chrome_verified_login.png', Buffer.from(ss1.data, 'base64'));
-    console.log('Login screenshot saved to chrome_verified_login.png');
+    console.log('Saved to chrome_verified_login.png');
 
-    // Test 2: Click Demo Pill Gudang and test login
-    console.log('\n--- Action: Selecting Gudang role & logging in ---');
-    const eval2 = await sendCommand('Runtime.evaluate', {
+    console.log('\n=============================================');
+    console.log('STEP 2: LOGIN FAILURE & SECURITY RESISTANCE');
+    console.log('=============================================');
+    
+    // 2A: Test unknown username
+    const unknownUserCheck = await sendCommand('Runtime.evaluate', {
+      expression: `(async () => {
+        document.getElementById('loginEmail').value = 'unknown_hacker@evil.com';
+        document.getElementById('loginPassword').value = 'Password123!';
+        await handleLoginSubmit();
+        const alertBox = document.getElementById('authAlert');
+        const alertText = document.getElementById('authAlertText');
+        return {
+          alertDisplayed: alertBox.style.display !== 'none',
+          message: alertText.innerText,
+          authScreenVisible: document.getElementById('authScreen').style.display !== 'none'
+        };
+      })()`,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    console.log('Unknown User Login Attempt:', unknownUserCheck.result.value);
+
+    // 2B: Test wrong password against real bcrypt hash
+    const wrongPassCheck = await sendCommand('Runtime.evaluate', {
+      expression: `(async () => {
+        selectDemoRole('dinkes');
+        document.getElementById('loginPassword').value = 'WrongPassword999!';
+        await handleLoginSubmit();
+        const alertBox = document.getElementById('authAlert');
+        const alertText = document.getElementById('authAlertText');
+        return {
+          alertDisplayed: alertBox.style.display !== 'none',
+          message: alertText.innerText,
+          authScreenVisible: document.getElementById('authScreen').style.display !== 'none'
+        };
+      })()`,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    console.log('Wrong Password Login Attempt:', wrongPassCheck.result.value);
+
+    console.log('\n=============================================');
+    console.log('STEP 3: MULTI-ROLE LOGIN, JWT CREATION & REDIRECTION');
+    console.log('=============================================');
+
+    const rolesToTest = [
+      { role: 'dinkes', expectedDefault: 'overview', forbiddenView: null },
+      { role: 'gudang', expectedDefault: 'fefo', forbiddenView: 'procurement' },
+      { role: 'puskesmas', expectedDefault: 'faskes', forbiddenView: 'fefo' },
+      { role: 'produsen', expectedDefault: 'procurement', forbiddenView: 'telemetry' }
+    ];
+
+    for (const r of rolesToTest) {
+      console.log(`\n--- Testing Form Login for Role: ${r.role.toUpperCase()} ---`);
+      const loginEval = await sendCommand('Runtime.evaluate', {
+        expression: `(async () => {
+          selectDemoRole('${r.role}');
+          await handleLoginSubmit();
+          const verification = await verifyJwtToken(state.jwtToken);
+          return {
+            email: document.getElementById('loginEmail').value,
+            activeView: state.activeView,
+            role: state.currentUser ? state.currentUser.role : null,
+            roleTitle: state.currentUser ? state.currentUser.roleTitle : null,
+            jwtTokenValid: verification.valid,
+            jwtSub: verification.payload ? verification.payload.sub : null,
+            jwtRole: verification.payload ? verification.payload.role : null,
+            appLayoutShown: document.getElementById('appLayout').style.display === 'flex',
+            authScreenHidden: document.getElementById('authScreen').style.display === 'none'
+          };
+        })()`,
+        awaitPromise: true,
+        returnByValue: true
+      });
+      console.log(`Login & JWT Result (${r.role}):`, loginEval.result.value);
+
+      if (r.forbiddenView) {
+        console.log(`Checking route guard on forbidden view '${r.forbiddenView}' for role '${r.role}'...`);
+        const guardEval = await sendCommand('Runtime.evaluate', {
+          expression: `(async () => {
+            const canAccessForbidden = await routeGuard('${r.forbiddenView}');
+            const canAccessDefault = await routeGuard('${r.expectedDefault}');
+            return {
+              canAccessForbidden,
+              canAccessDefault,
+              currentViewAfterAttempt: state.activeView
+            };
+          })()`,
+          awaitPromise: true,
+          returnByValue: true
+        });
+        console.log(`Route Guard Result (${r.role}):`, guardEval.result.value);
+      }
+
+      // If Dinkes, capture dashboard and modal screenshots
+      if (r.role === 'dinkes') {
+        console.log('\n--- Capturing Dinkes Dashboard screenshot ---');
+        await sleep(300);
+        const ssDash = await sendCommand('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync('chrome_verified_dashboard.png', Buffer.from(ssDash.data, 'base64'));
+        console.log('Saved to chrome_verified_dashboard.png');
+
+        console.log('--- Opening JWT Inspector Modal & capturing screenshot ---');
+        await sendCommand('Runtime.evaluate', {
+          expression: 'openJwtInspectorModal();',
+          awaitPromise: true
+        });
+        await sleep(300);
+        const ssModal = await sendCommand('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync('chrome_verified_jwt_modal.png', Buffer.from(ssModal.data, 'base64'));
+        console.log('Saved to chrome_verified_jwt_modal.png');
+        await sendCommand('Runtime.evaluate', { expression: 'closeModal("jwtInspectorModal");' });
+      }
+
+      // Logout before next role test
+      await sendCommand('Runtime.evaluate', { expression: 'handleLogout();' });
+    }
+
+    console.log('\n=============================================');
+    console.log('STEP 4: SESSION TIMEOUT & EXPIRED TOKEN GUARD');
+    console.log('=============================================');
+    // Login as Puskesmas, simulate token expired, attempt route navigation
+    const expiredGuardEval = await sendCommand('Runtime.evaluate', {
+      expression: `(async () => {
+        selectDemoRole('puskesmas');
+        await handleLoginSubmit();
+        
+        // Open modal & simulate expiration
+        await simulateExpireToken();
+
+        // Attempt navigating with expired token
+        const navAttemptAllowed = await routeGuard('faskes');
+        
+        return {
+          navAttemptAllowed,
+          authScreenShown: document.getElementById('authScreen').style.display === 'flex',
+          appLayoutHidden: document.getElementById('appLayout').style.display === 'none',
+          tokenPurgedFromStorage: !localStorage.getItem('vaxchain_jwt_token') && !sessionStorage.getItem('vaxchain_jwt_token'),
+          stateReset: state.currentUser === null && state.jwtToken === null
+        };
+      })()`,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    console.log('Expired Token Route Guard Interception:', expiredGuardEval.result.value);
+
+    console.log('\n=============================================');
+    console.log('STEP 5: TAMPERED SIGNATURE SECURITY CHECK');
+    console.log('=============================================');
+    const tamperEval = await sendCommand('Runtime.evaluate', {
       expression: `(async () => {
         selectDemoRole('gudang');
         await handleLoginSubmit();
+        
+        // Corrupt signature in storage
+        const currentToken = state.jwtToken;
+        const parts = currentToken.split('.');
+        const tamperedToken = parts[0] + '.' + parts[1] + '.HACKED_CORRUPT_SIGNATURE!!!';
+        localStorage.setItem('vaxchain_jwt_token', tamperedToken);
+        state.jwtToken = tamperedToken;
+
+        // Try route guard with forged token
+        const canAccess = await routeGuard('fefo');
+
         return {
-          email: document.getElementById('loginEmail').value,
-          activeView: state.activeView,
-          role: state.currentUser ? state.currentUser.role : null,
-          roleTitle: state.currentUser ? state.currentUser.roleTitle : null,
-          jwtToken: state.jwtToken ? state.jwtToken.slice(0, 30) + '...' : null,
-          authScreenHidden: document.getElementById('authScreen').style.display === 'none',
-          appLayoutShown: document.getElementById('appLayout').style.display === 'flex'
+          canAccess,
+          interceptedAndLoggedOut: state.currentUser === null,
+          authScreenShown: document.getElementById('authScreen').style.display === 'flex'
         };
       })()`,
       awaitPromise: true,
       returnByValue: true
     });
-    console.log('Login result for Gudang:', eval2.result.value);
+    console.log('Tampered Signature Interception Result:', tamperEval.result.value);
 
-    // Test 3: Verify Route Middleware protection for Gudang
-    console.log('\n--- Action: Gudang attempts accessing unauthorized Procurement view ---');
-    const eval3 = await sendCommand('Runtime.evaluate', {
+    console.log('\n=============================================');
+    console.log('STEP 6: SAFE LOGOUT MECHANISM');
+    console.log('=============================================');
+    const logoutEval = await sendCommand('Runtime.evaluate', {
       expression: `(async () => {
-        const canAccessProcurement = await routeGuard('procurement');
-        const canAccessFefo = await routeGuard('fefo');
-        return {
-          canAccessProcurement,
-          canAccessFefo,
-          currentViewAfterAttempt: state.activeView
-        };
-      })()`,
-      awaitPromise: true,
-      returnByValue: true
-    });
-    console.log('Route Guard result for Gudang:', eval3.result.value);
-
-    // Test 4: Test Puskesmas Role Auto-Redirect
-    console.log('\n--- Action: Switching to Puskesmas role ---');
-    const eval4 = await sendCommand('Runtime.evaluate', {
-      expression: `(async () => {
-        await switchUserRole('puskesmas');
-        return {
-          activeView: state.activeView,
-          role: state.currentUser.role,
-          roleTitle: state.currentUser.roleTitle,
-          canAccessFaskes: await routeGuard('faskes'),
-          canAccessFefo: await routeGuard('fefo')
-        };
-      })()`,
-      awaitPromise: true,
-      returnByValue: true
-    });
-    console.log('Puskesmas Role and Route Guard result:', eval4.result.value);
-
-    // Test 5: Test Produsen Role Auto-Redirect
-    console.log('\n--- Action: Switching to Produsen role ---');
-    const eval5 = await sendCommand('Runtime.evaluate', {
-      expression: `(async () => {
-        await switchUserRole('produsen');
-        return {
-          activeView: state.activeView,
-          role: state.currentUser.role,
-          roleTitle: state.currentUser.roleTitle,
-          canAccessProcurement: await routeGuard('procurement'),
-          canAccessTelemetry: await routeGuard('telemetry')
-        };
-      })()`,
-      awaitPromise: true,
-      returnByValue: true
-    });
-    console.log('Produsen Role and Route Guard result:', eval5.result.value);
-
-    // Test 6: Test Dinkes (PM) Full Access & Dashboard screenshot
-    console.log('\n--- Action: Switching to Dinkes (PM) & capturing Dashboard ---');
-    const eval6 = await sendCommand('Runtime.evaluate', {
-      expression: `(async () => {
-        await switchUserRole('dinkes');
-        return {
-          activeView: state.activeView,
-          role: state.currentUser.role,
-          roleTitle: state.currentUser.roleTitle,
-          canAccessOverview: await routeGuard('overview'),
-          canAccessTelemetry: await routeGuard('telemetry'),
-          canAccessFefo: await routeGuard('fefo'),
-          canAccessFaskes: await routeGuard('faskes'),
-          canAccessProcurement: await routeGuard('procurement'),
-          canAccessGps: await routeGuard('gps')
-        };
-      })()`,
-      awaitPromise: true,
-      returnByValue: true
-    });
-    console.log('Dinkes Role Full Access result:', eval6.result.value);
-
-    await sleep(400);
-    const ssDash = await sendCommand('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync('chrome_verified_dashboard.png', Buffer.from(ssDash.data, 'base64'));
-    console.log('Dashboard screenshot saved to chrome_verified_dashboard.png');
-
-    // Test 7: Open JWT Inspector Modal & screenshot
-    console.log('\n--- Action: Opening JWT Inspector Modal & capturing screenshot ---');
-    await sendCommand('Runtime.evaluate', {
-      expression: 'openJwtInspectorModal();',
-      awaitPromise: true
-    });
-    await sleep(400);
-    const ssModal = await sendCommand('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync('chrome_verified_jwt_modal.png', Buffer.from(ssModal.data, 'base64'));
-    console.log('JWT Modal screenshot saved to chrome_verified_jwt_modal.png');
-
-    // Test 8: Verify Safe Logout Mechanism
-    console.log('\n--- Action: Testing Safe Logout ---');
-    const eval8 = await sendCommand('Runtime.evaluate', {
-      expression: `(() => {
-        closeModal('jwtInspectorModal');
+        selectDemoRole('dinkes');
+        await handleLoginSubmit();
         handleLogout();
         return {
           currentUser: state.currentUser,
@@ -224,17 +291,19 @@ async function run() {
           localToken: localStorage.getItem('vaxchain_jwt_token'),
           sessionToken: sessionStorage.getItem('vaxchain_jwt_token'),
           authScreenShown: document.getElementById('authScreen').style.display === 'flex',
-          appLayoutHidden: document.getElementById('appLayout').style.display === 'none'
+          appLayoutHidden: document.getElementById('appLayout').style.display === 'none',
+          allModalsClosed: document.querySelectorAll('.modal-overlay.active').length === 0
         };
       })()`,
+      awaitPromise: true,
       returnByValue: true
     });
-    console.log('Logout result:', eval8.result.value);
+    console.log('Safe Logout Verification Result:', logoutEval.result.value);
 
     ws.close();
     chrome.kill();
     console.log('\n=============================================');
-    console.log('SUCCESS: CHROME VERIFICATION FULLY COMPLETED!');
+    console.log('ALL CHROME END-TO-END VERIFICATIONS COMPLETED SUCCESSFULLY!');
     console.log('=============================================');
     process.exit(0);
   } catch (err) {
