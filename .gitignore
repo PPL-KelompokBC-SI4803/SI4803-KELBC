@@ -3,6 +3,7 @@ node_modules/
 .env
 .env.local
 .chrome_test_profile/
+.chrome_test_profile*/
 
 # OS Artifacts
 Thumbs.db

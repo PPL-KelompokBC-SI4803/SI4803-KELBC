@@ -1,8 +1,8 @@
 # 🔍 Pull Review: Inisialisasi Repositori, Implementasi PBI 1 (VAX-1 Auth Bcrypt & JWT), Redesain UI Minimalis SaaS HealthTech, & Framework AI Agent (.agents)
 
-**Target Branch**: `main` &larr; **Source Branch**: `galih`  
-**Author**: Kadek Galih Mahotama (Project Manager / Kelompok B-C SI4803)  
-**Status**: Ready for PM Review & Merge to `main`
+**Target Branch**: `main` &larr; **Source Branches**: `galih` & `ardian` (PR #1)  
+**Author / Reviewer**: Kadek Galih Mahotama (Project Manager / Kelompok B-C SI4803) & Ardian Nugroho Jati  
+**Status**: Successfully Merged into `main` with Conflict Resolution & Chrome E2E Verified
 
 ---
 
@@ -70,6 +70,20 @@ Fitur ini memenuhi 100% kriteria penerimaan (*Acceptance Criteria*) Sprint 1 VAX
 
 ---
 
+### 4. Review & Merge Pull Request Ardian Nugroho Jati (VAX-3: Form e-Requisition Puskesmas)
+- **Source Branch / PR**: `origin/ardian` (`refs/pull/1/head`, commit `a22ad95`)
+- **Fitur VAX-3 yang Diintegrasikan**:
+  - **Form Modal e-Requisition (`#faskesReqModal`)**: Pilihan dropdown 6 faskes, dropdown jenis vaksin, input kuota dosis bertingkat, pemilih tanggal dibutuhkan, dan area teks justifikasi permohonan.
+  - **Validasi Kuota Faskes**: Pemetaan batas kuota dinamis (`FASKES_LIMITS`) untuk Puskesmas Sukolilo (5.000 dosis), Tambaksari (4.000), Kepanjen (3.000), Ambulu (2.500), Wonokromo (3.500), Singosari (3.000). Mencegah penginputan nol, bilangan negatif, nilai non-integer, serta alokasi melebihi batas kuota faskes.
+  - **Validasi Tanggal & Justifikasi**: Tanggal minimal hari ini (tidak boleh tanggal lampau), justifikasi wajib diisi minimal 10 karakter.
+  - **Status Review Dinkes**: Mengubah status awal permohonan menjadi `Menunggu Review Dinkes` dengan tag visual kuning standar, serta menyediakan alur persetujuan Dinkes (`approveRequisition`).
+  - **Keamanan XSS**: Mengimplementasikan `escapeHtml` untuk sanitasi nama faskes dan jenis vaksin sebelum disuntikkan ke DOM.
+- **Resolusi Konflik Merge**:
+  - Konflik terjadi pada pembentukan baris tabel `tbody.prepend(tr)` dan format pesan toast.
+  - Konflik diselesaikan dengan mengadopsi implementasi Ardian yang lebih aman (`escapeHtml`, metadata `data-needed-date`, `data-justification`, status `Menunggu Review Dinkes`, dan pesan toast informatif).
+
+---
+
 ## 🧪 Catatan Pengujian & Verifikasi Mendalam
 
 ### 1. Verifikasi Google Chrome Asli (Headless Chrome 155 DevTools Protocol)
@@ -100,21 +114,27 @@ Pengujian dijalankan langsung pada binary resmi Google Chrome (`C:\Program Files
 - ✅ Matriks Wewenang: Pengujian izin akses 4 peran berhasil 100%.
 
 ### 3. Verifikasi Integritas DOM & HTML (`node validate_html.js`)
-- ✅ Tag HTML berpasangan 100%: 273 `div`, 6 `section`, 1 `aside`, 1 `main`, 59 `button`, 6 `table`, 1 `form`.
-- ✅ 54 pemanggilan `getElementById` pada JavaScript terbukti memiliki elemen DOM pasangannya di HTML tanpa pengecualian (*zero runtime exceptions*).
+- ✅ Tag HTML berpasangan 100%: 279 `div`, 6 `section`, 1 `aside`, 1 `main`, 59 `button`, 6 `table`, 1 `form`.
+- ✅ 57 pemanggilan `getElementById` pada JavaScript terbukti memiliki elemen DOM pasangannya di HTML tanpa pengecualian (*zero runtime exceptions*).
+
+### 4. Verifikasi Chrome E2E Fitur VAX-3 (`node test_vax3_chrome.js`)
+Pengujian end-to-end otomatis menggunakan Chrome CDP asli:
+- ✅ **Inisialisasi Modal**: Membuka modal `#faskesReqModal`, mereset input, menetapkan tanggal minimum hari ini (`dateInput.min = todayISO()`), dan menampilkan batas kuota faskes awal.
+- ✅ **Validasi Kuota Kosong & Negatif**: Menguji pengiriman form kosong & dosis negatif &rarr; input ditandai invalid, pesan kesalahan muncul (`Kuota dosis wajib diisi.`), modal tetap terbuka.
+- ✅ **Validasi Melebihi Kuota Faskes**: Memilih Puskesmas Sukolilo (kuota 5.000 dosis) dan memasukkan 6.000 dosis &rarr; sistem mencegat dengan pesan `Melebihi limit kuota faskes (maks. 5.000 dosis).`.
+- ✅ **Validasi Tanggal Lampau & Justifikasi Kurang**: Mengisi tanggal 2020-01-01 dan justifikasi "Pendek" (< 10 karakter) &rarr; dicegat dengan pesan `Tanggal tidak boleh sebelum hari ini.` dan `Justifikasi wajib diisi (minimal 10 karakter).`.
+- ✅ **Pengiriman Sukses & Pembentukan Antrean**: Memasukkan 3.500 dosis vaksin Polio dengan justifikasi valid &rarr; modal tertutup, baris baru masuk di baris pertama `#puskesmasTableBody` dengan tag `Menunggu Review Dinkes`, KPI bertambah menjadi 15 Puskesmas, toast notifikasi sukses muncul.
+- ✅ **Persetujuan Dinkes**: Tombol `Setujui Kuota` diklik &rarr; status berubah menjadi `Disetujui Dinkes`, tombol berubah menjadi `Disetujui` (disabled), dan KPI antrean berkurang kembali secara sinkron.
+- ✅ **Sanitasi Kriptografis / XSS Injection**: Menguji input nama faskes dengan payload `<script>alert("pwned")</script>&"'` &rarr; seluruh karakter berbahaya tersanitasi menjadi `&lt;script&gt;` tanpa eksekusi skrip liar.
 
 ---
 
-## 🚀 Langkah Selanjutnya (Untuk PM / Galih)
+## 🚀 Status Merge & Langkah Publikasi
 
-1. Branch `galih` telah diverifikasi dan siap di-merge ke `main`.
-2. Untuk mempublikasikan perubahan ke remote:
+1. Branch `galih` telah di-merge ke branch `main`.
+2. Pull Request dari Ardian Nugroho Jati (`origin/ardian`, PR #1) telah di-compare, di-merge ke `main`, dan konflik pada `index.html` telah diselesaikan secara bersih.
+3. Seluruh unit test (`verify_pbi1.js`), DOM integrity (`validate_html.js`), Chrome E2E PBI 1 (`test_in_chrome.js`), dan Chrome E2E VAX-3 (`test_vax3_chrome.js`) lulus 100%.
+4. Untuk mempublikasikan branch `main` yang telah digabung ke remote repository:
    ```bash
-   git push origin galih
-   ```
-3. Merge ke branch utama:
-   ```bash
-   git checkout main
-   git merge galih
    git push origin main
    ```
