@@ -1823,7 +1823,7 @@
                     <th>Aksi</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody id="overviewRequisitionTableBody">
                   <tr>
                     <td><strong>Puskesmas Tambaksari</strong></td>
                     <td>Polio nOPV2</td>
@@ -2141,7 +2141,7 @@
                   <td>Polio nOPV2</td>
                   <td>3.000 Dosis</td>
                   <td>24 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Tambaksari')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -2149,7 +2149,7 @@
                   <td>Rotavirus</td>
                   <td>1.200 Dosis</td>
                   <td>23 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Kepanjen')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -2157,7 +2157,7 @@
                   <td>BCG Freeze-Dried</td>
                   <td>1.000 Dosis</td>
                   <td>23 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Ambulu')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -2588,18 +2588,18 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="reqDoses">Kuota Dosis</label>
-          <input type="number" class="form-input" id="reqDoses" min="1" step="1" placeholder="contoh: 2500">
+          <input type="number" class="form-input" id="reqDoses" min="1" step="1" placeholder="contoh: 2500" oninput="setFieldError('reqDoses', '')">
           <div class="form-hint" id="reqLimitHint"></div>
           <div class="form-error" id="err-reqDoses"></div>
         </div>
         <div class="form-group">
           <label class="form-label" for="reqNeededDate">Tanggal Dibutuhkan</label>
-          <input type="date" class="form-input" id="reqNeededDate">
+          <input type="date" class="form-input" id="reqNeededDate" oninput="setFieldError('reqNeededDate', '')">
           <div class="form-error" id="err-reqNeededDate"></div>
         </div>
         <div class="form-group">
           <label class="form-label" for="reqJustification">Justifikasi Permohonan</label>
-          <textarea class="form-input" id="reqJustification" rows="3" placeholder="contoh: stok menipis, jadwal imunisasi massal sekolah minggu depan"></textarea>
+          <textarea class="form-input" id="reqJustification" rows="3" placeholder="contoh: stok menipis, jadwal imunisasi massal sekolah minggu depan" oninput="setFieldError('reqJustification', '')"></textarea>
           <div class="form-error" id="err-reqJustification"></div>
         </div>
       </div>
@@ -3410,15 +3410,56 @@
 
     // Requisition Approval
     function approveRequisition(btn, name) {
-      btn.innerText = "Disetujui";
-      btn.disabled = true;
-      btn.style.opacity = "0.6";
+      const row = btn ? btn.closest('tr') : null;
+      const faskesName = name || (row && row.querySelector('strong') ? row.querySelector('strong').innerText.trim() : '');
 
-      const row = btn.closest('tr');
+      if (btn) {
+        btn.innerText = "Disetujui";
+        btn.disabled = true;
+        btn.style.opacity = "0.6";
+      }
+
       if (row) {
         const cells = row.querySelectorAll('td');
         if (cells.length >= 5) {
           cells[cells.length - 2].innerHTML = '<span class="tag tag-success">Disetujui Dinkes</span>';
+        }
+      }
+
+      // Synchronize with Overview table if approved from Faskes table, and vice versa
+      if (faskesName) {
+        const ovBody = document.getElementById('overviewRequisitionTableBody');
+        if (ovBody) {
+          Array.from(ovBody.querySelectorAll('tr')).forEach(tr => {
+            const strong = tr.querySelector('strong');
+            if (strong && strong.innerText.trim() === faskesName) {
+              const b = tr.querySelector('.btn-table-action');
+              if (b && !b.disabled) {
+                b.innerText = "Disetujui";
+                b.disabled = true;
+                b.style.opacity = "0.6";
+              }
+            }
+          });
+        }
+
+        const faskesBody = document.getElementById('puskesmasTableBody');
+        if (faskesBody) {
+          Array.from(faskesBody.querySelectorAll('tr')).forEach(tr => {
+            const strong = tr.querySelector('strong');
+            if (strong && strong.innerText.trim() === faskesName) {
+              const b = tr.querySelector('.btn-table-action');
+              if (b && !b.disabled) {
+                b.innerText = "Disetujui";
+                b.disabled = true;
+                b.style.opacity = "0.6";
+              }
+              const c = tr.querySelectorAll('td');
+              if (c.length >= 5) {
+                c[c.length - 2].innerHTML = '<span class="tag tag-success">Disetujui Dinkes</span>';
+              }
+            }
+          });
         }
       }
 
@@ -3428,7 +3469,7 @@
         if (kpi) kpi.innerHTML = state.pendingRequests + ' <span class="metric-unit">Puskesmas</span>';
       }
 
-      showToast("Permohonan Disetujui", "Alokasi kuota imunisasi untuk " + name + " berhasil diverifikasi Dinkes.");
+      showToast("Permohonan Disetujui", "Alokasi kuota imunisasi untuk " + (faskesName || name) + " berhasil diverifikasi Dinkes.");
     }
 
     // Confirm PO Agregasi
@@ -3568,6 +3609,12 @@
       const limit = FASKES_LIMITS[name] || 0;
       document.getElementById('reqLimitHint').textContent =
         'Limit kuota ' + name + ': ' + limit.toLocaleString('id-ID') + ' dosis per permohonan';
+      const dosesRaw = (document.getElementById('reqDoses').value || '').trim();
+      if (dosesRaw && Number(dosesRaw) > limit) {
+        setFieldError('reqDoses', 'Melebihi limit kuota faskes (maks. ' + limit.toLocaleString('id-ID') + ' dosis).');
+      } else if (dosesRaw && Number(dosesRaw) <= limit && Number(dosesRaw) > 0) {
+        setFieldError('reqDoses', '');
+      }
     }
 
     function openFaskesReqModal() {
@@ -3617,20 +3664,35 @@
 
       closeModal('faskesReqModal');
 
+      const safePuskesmas = escapeHtml(puskesmas);
+      const safeVaccine = escapeHtml(vaccine);
+      const jsEscapedPuskesmas = safePuskesmas.replace(/'/g, "\\'");
+      const tglPermohonan = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+
       const tbody = document.getElementById('puskesmasTableBody');
       if (tbody) {
         const tr = document.createElement('tr');
         tr.dataset.neededDate = neededDate;
         tr.dataset.justification = justification;
-        const tglPermohonan = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
         tr.innerHTML =
-          '<td><strong>' + escapeHtml(puskesmas) + '</strong></td>' +
-          '<td>' + escapeHtml(vaccine) + '</td>' +
+          '<td><strong>' + safePuskesmas + '</strong><div class="cell-subtext" style="font-size:11px;color:var(--text-muted);margin-top:2px;" title="Justifikasi: ' + escapeHtml(justification) + '">Butuh: ' + escapeHtml(neededDate) + ' &bull; ' + escapeHtml(justification.length > 32 ? justification.slice(0, 32) + '...' : justification) + '</div></td>' +
+          '<td>' + safeVaccine + '</td>' +
           '<td>' + doses.toLocaleString('id-ID') + ' Dosis</td>' +
           '<td>' + tglPermohonan + '</td>' +
           '<td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>' +
-          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + escapeHtml(puskesmas) + '\')">Setujui Kuota</button></td>';
+          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + jsEscapedPuskesmas + '\')">Setujui Kuota</button></td>';
         tbody.prepend(tr);
+      }
+
+      const ovBody = document.getElementById('overviewRequisitionTableBody');
+      if (ovBody) {
+        const ovTr = document.createElement('tr');
+        ovTr.innerHTML =
+          '<td><strong>' + safePuskesmas + '</strong></td>' +
+          '<td>' + safeVaccine + '</td>' +
+          '<td>' + doses.toLocaleString('id-ID') + ' Dosis</td>' +
+          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + jsEscapedPuskesmas + '\')">Setujui</button></td>';
+        ovBody.prepend(ovTr);
       }
 
       state.pendingRequests += 1;

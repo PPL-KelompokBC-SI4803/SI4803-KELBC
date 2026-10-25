@@ -127,13 +127,34 @@ Pengujian end-to-end otomatis menggunakan Chrome CDP asli:
 - ✅ **Persetujuan Dinkes**: Tombol `Setujui Kuota` diklik &rarr; status berubah menjadi `Disetujui Dinkes`, tombol berubah menjadi `Disetujui` (disabled), dan KPI antrean berkurang kembali secara sinkron.
 - ✅ **Sanitasi Kriptografis / XSS Injection**: Menguji input nama faskes dengan payload `<script>alert("pwned")</script>&"'` &rarr; seluruh karakter berbahaya tersanitasi menjadi `&lt;script&gt;` tanpa eksekusi skrip liar.
 
+### 5. Review & Penyempurnaan Lanjutan Pasca-Merge (Edge Cases & Resilience)
+Pada review mendalam terhadap kode hasil merge VAX-1 & VAX-3, ditemukan dan diperbaiki 5 kelemahan:
+1. **Sinkronisasi Lintas-Tabel (Overview & Faskes)**:
+   - *Masalah*: Tabel antrean permohonan pada Dashboard Overview (`#overviewRequisitionTableBody`) tidak tersinkronisasi saat ada permohonan baru dari modal Faskes, dan aksi persetujuan di satu tabel tidak menonaktifkan tombol di tabel lainnya (berisiko double-decrement KPI).
+   - *Solusi*: Mengintegrasikan `approveRequisition()` agar melakukan sinkronisasi dua arah secara otomatis antara tabel Faskes dan tabel Overview, serta mem-prepend permohonan baru ke kedua tabel.
+2. **Konsistensi Status Badge (VAX-3 AC 3)**:
+   - *Masalah*: Baris tabel bawaan masih bertuliskan `Menunggu Review`, sedangkan AC 3 mewajibkan `Menunggu Review Dinkes`.
+   - *Solusi*: Menyelaraskan seluruh status badge permohonan aktif menjadi `Menunggu Review Dinkes`.
+3. **Resiliensi Karakter Kutip Tunggal (`'`) pada Aksi Tombol**:
+   - *Masalah*: Nama faskes dengan kutip tunggal (misal `Puskesmas O'Connor`) dapat memicu syntax error pada inline handler `onclick="approveRequisition(this, '...')"` karena dekode entitas HTML oleh browser.
+   - *Solusi*: Menggunakan escaping literal JavaScript `safePuskesmas.replace(/'/g, "\\'")` dan fallback pembacaan elemen baris `row.querySelector('strong')`.
+4. **Pembersihan Status Error Real-Time (`oninput`)**:
+   - *Masalah*: Kotak input bertanda merah dan pesan error tetap bertahan saat pengguna mulai mengetik ulang perbaikan sebelum tombol kirim ditekan kembali.
+   - *Solusi*: Menambahkan listener `oninput="setFieldError('...', '')"` pada `reqDoses`, `reqNeededDate`, dan `reqJustification`.
+5. **Visibilitas Tanggal Butuh & Justifikasi di UI**:
+   - *Masalah*: Data `neededDate` dan `justification` hanya tersimpan di `dataset` baris tabel tanpa dapat dilihat oleh Admin Dinkes yang memeriksa.
+   - *Solusi*: Menampilkan subtext ringkas di bawah nama faskes dengan tooltip lengkap (`Butuh: YYYY-MM-DD • <justifikasi>`).
+- ✅ **Pengujian Otomatis Tambahan**:
+  - `node test_edge_cases_vax.js`: Lulus 100% untuk 6 kategori batas logika (ID DOM, batas kuota faskes, batas tanggal, batas justifikasi, 8 kasus uji kuota dosis, resiliensi string kutip tunggal).
+  - `node test_edge_cases_chrome.js`: Lulus 100% di browser Chrome asli via CDP (live oninput clearing, cross-table prepend, dan cross-table approval sync).
+
 ---
 
 ## 🚀 Status Merge & Langkah Publikasi
 
 1. Branch `galih` telah di-merge ke branch `main`.
 2. Pull Request dari Ardian Nugroho Jati (`origin/ardian`, PR #1) telah di-compare, di-merge ke `main`, dan konflik pada `index.html` telah diselesaikan secara bersih.
-3. Seluruh unit test (`verify_pbi1.js`), DOM integrity (`validate_html.js`), Chrome E2E PBI 1 (`test_in_chrome.js`), dan Chrome E2E VAX-3 (`test_vax3_chrome.js`) lulus 100%.
+3. Seluruh unit test (`verify_pbi1.js`), DOM integrity (`validate_html.js`), Chrome E2E PBI 1 (`test_in_chrome.js`), Chrome E2E VAX-3 (`test_vax3_chrome.js`), serta edge case test suites (`test_edge_cases_vax.js` dan `test_edge_cases_chrome.js`) lulus 100%.
 4. Untuk mempublikasikan branch `main` yang telah digabung ke remote repository:
    ```bash
    git push origin main
