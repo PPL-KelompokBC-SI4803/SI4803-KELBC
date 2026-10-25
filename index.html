@@ -980,6 +980,53 @@
       .gps-grid { grid-template-columns: 1fr; }
       .grid-two-panels { grid-template-columns: 1fr; }
     }
+        /* PBI 12 / VAX-4: REVIEW & ALOKASI KUOTA DINKES */
+    .tag-danger {
+      background: var(--temp-danger-bg);
+      color: var(--temp-danger);
+      border: 1px solid var(--temp-danger-border);
+    }
+    .btn-danger {
+      background: #ffffff;
+      color: var(--temp-danger);
+      border-color: var(--temp-danger-border);
+    }
+    .btn-danger:hover { background: var(--temp-danger-bg); }
+    .form-textarea {
+      padding: 7px 10px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+      color: var(--text-main);
+      resize: vertical;
+      min-height: 64px;
+    }
+    .form-textarea:focus { border-color: var(--primary); }
+    .alloc-note { font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
+    .review-info {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+    }
+    .review-info small { display: block; font-size: 11px; color: var(--text-muted); font-weight: 600; }
+    .review-info strong { font-size: 13px; color: var(--text-main); }
+    .form-hint { font-size: 11px; color: var(--text-muted); }
+    .form-error { font-size: 11.5px; font-weight: 600; color: var(--temp-danger); min-height: 14px; }
+    .notif-list { display: flex; flex-direction: column; }
+    .notif-item {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 10px 16px; border-top: 1px solid var(--border-light);
+      font-size: 12px; color: var(--text-body);
+    }
+    .notif-item:first-child { border-top: none; }
+    .notif-time { font-size: 11px; color: var(--text-muted); white-space: nowrap; min-width: 52px; }
+    .notif-empty { padding: 16px; font-size: 12px; color: var(--text-muted); }
   </style>
 </head>
 <body>
@@ -1236,32 +1283,7 @@
                     <th>Aksi</th>
                   </tr>
                 </thead>
-                <tbody>
-                  <tr>
-                    <td><strong>Puskesmas Tambaksari</strong></td>
-                    <td>Polio nOPV2</td>
-                    <td>3.000 Dosis</td>
-                    <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Tambaksari')">Setujui</button></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Puskesmas Kepanjen</strong></td>
-                    <td>Rotavirus</td>
-                    <td>1.200 Dosis</td>
-                    <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Kepanjen')">Setujui</button></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Puskesmas Ambulu</strong></td>
-                    <td>BCG Freeze-Dried</td>
-                    <td>1.000 Dosis</td>
-                    <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Ambulu')">Setujui</button></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Puskesmas Singosari</strong></td>
-                    <td>Campak-Rubella</td>
-                    <td>2.000 Dosis</td>
-                    <td><span class="tag tag-teal">Diagregasi ke PO</span></td>
-                  </tr>
-                </tbody>
+                <tbody id="overviewQueueBody"></tbody>
               </table>
             </div>
           </div>
@@ -1527,13 +1549,45 @@
           </div>
         </div>
 
+        <!-- PBI 12: ringkasan feed -->
+        <div class="metrics-row">
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Menunggu Review</span></div>
+            <div class="metric-number" id="alokMenunggu">0</div>
+            <div class="metric-sub" id="alokMenungguSub">0 dosis diminta</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Disetujui / Disesuaikan</span></div>
+            <div class="metric-number" id="alokDisetujui">0</div>
+            <div class="metric-sub" id="alokDisetujuiSub">0 dosis dialokasikan</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Ditolak</span></div>
+            <div class="metric-number" id="alokDitolak">0</div>
+            <div class="metric-sub">Dengan catatan Dinkes</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Total Permohonan</span></div>
+            <div class="metric-number" id="alokTotal">0</div>
+            <div class="metric-sub">Seluruh faskes</div>
+          </div>
+        </div>
+
         <div class="panel">
           <div class="panel-header">
             <div class="panel-title">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-              <span>Daftar Permohonan Pasokan Vaksin Aktif</span>
+              <span>Feed Permohonan Pasokan Vaksin (Terpusat)</span>
             </div>
-            <span class="tag tag-teal">Puskesmas se-Jawa Timur</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <select class="form-select" id="filterStatusAlokasi" onchange="renderAlokasi()" title="Filter status">
+                <option value="semua">Semua status</option>
+                <option value="menunggu">Menunggu Review</option>
+                <option value="disetujui">Disetujui / Disesuaikan</option>
+                <option value="ditolak">Ditolak</option>
+              </select>
+              <span class="tag tag-teal">Puskesmas se-Jawa Timur</span>
+            </div>
           </div>
 
           <div class="table-wrap">
@@ -1548,50 +1602,31 @@
                   <th>Tindakan Dinkes</th>
                 </tr>
               </thead>
-              <tbody id="puskesmasTableBody">
-                <tr>
-                  <td><strong>Puskesmas Tambaksari</strong></td>
-                  <td>Polio nOPV2</td>
-                  <td>3.000 Dosis</td>
-                  <td>24 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
-                  <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Tambaksari')">Setujui Kuota</button></td>
-                </tr>
-                <tr>
-                  <td><strong>Puskesmas Kepanjen</strong></td>
-                  <td>Rotavirus</td>
-                  <td>1.200 Dosis</td>
-                  <td>23 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
-                  <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Kepanjen')">Setujui Kuota</button></td>
-                </tr>
-                <tr>
-                  <td><strong>Puskesmas Ambulu</strong></td>
-                  <td>BCG Freeze-Dried</td>
-                  <td>1.000 Dosis</td>
-                  <td>23 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
-                  <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Ambulu')">Setujui Kuota</button></td>
-                </tr>
-                <tr>
-                  <td><strong>Puskesmas Wonokromo</strong></td>
-                  <td>BCG Freeze-Dried</td>
-                  <td>1.500 Dosis</td>
-                  <td>22 Okt 2026</td>
-                  <td><span class="tag tag-success">Disetujui Dinkes</span></td>
-                  <td><button class="btn-table-action" disabled style="opacity:0.6">Siap Kirim</button></td>
-                </tr>
-                <tr>
-                  <td><strong>Puskesmas Singosari</strong></td>
-                  <td>Campak-Rubella (MR)</td>
-                  <td>2.000 Dosis</td>
-                  <td>21 Okt 2026</td>
-                  <td><span class="tag tag-teal">Diagregasi ke PO</span></td>
-                  <td><button class="btn-table-action" disabled style="opacity:0.6">PO Terbit</button></td>
-                </tr>
-              </tbody>
+              <tbody id="puskesmasTableBody"></tbody>
             </table>
           </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><span>Stok Pusat vs Permintaan Menunggu</span></div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Jenis Vaksin</th><th>Stok Pusat Tersedia</th><th>Permintaan Menunggu</th><th>Kondisi</th></tr>
+              </thead>
+              <tbody id="stokPusatBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><span>Notifikasi Status ke Puskesmas (Real-time)</span></div>
+            <span class="tag tag-neutral">Tersinkron antar tab</span>
+          </div>
+          <div class="notif-list" id="notifList"></div>
         </div>
       </section>
 
@@ -2003,6 +2038,39 @@
     </div>
   </div>
 
+  <!-- MODAL: REVIEW & ALOKASI KUOTA DINKES (PBI 12) -->
+  <div class="modal-overlay" id="reviewModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Review Permohonan &amp; Alokasi Kuota</h3>
+        <button class="btn-table-action" onclick="closeModal('reviewModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="review-info">
+          <div><small>Faskes Pemohon</small><strong id="rvFaskes">-</strong></div>
+          <div><small>Jenis Vaksin</small><strong id="rvVaksin">-</strong></div>
+          <div><small>Dosis Diminta</small><strong id="rvDiminta">-</strong></div>
+          <div><small>Stok Pusat Tersedia</small><strong id="rvStok">-</strong></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Jumlah Dosis Disetujui</label>
+          <input type="number" class="form-input" id="rvQty" min="1" oninput="updateReviewButton()">
+          <span class="form-hint">Kurangi dari jumlah diminta untuk menyesuaikan kuota (catatan wajib diisi).</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Catatan Dinkes</label>
+          <textarea class="form-textarea" id="rvNote" placeholder="Wajib diisi jika menolak atau menyesuaikan kuota"></textarea>
+        </div>
+        <div class="form-error" id="rvError"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('reviewModal')">Batal</button>
+        <button class="btn btn-danger" onclick="submitReview('tolak')">Tolak</button>
+        <button class="btn btn-primary" id="rvApproveBtn" onclick="submitReview('setuju')">Setujui Kuota</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST NOTIFICATION -->
   <div class="toast" id="toastNotification">
     <svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
@@ -2070,6 +2138,8 @@
 
     // Role Switcher
     function switchUserRole(role) {
+      state.role = role;
+      if (typeof renderAlokasi === "function") renderAlokasi();
       const avatar = document.getElementById('sidebarAvatar');
       const name = document.getElementById('sidebarUserName');
       const title = document.getElementById('sidebarUserRole');
@@ -2272,19 +2342,7 @@
 
       closeModal('faskesReqModal');
 
-      const tbody = document.getElementById('puskesmasTableBody');
-      if (tbody) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td><strong>${puskesmas}</strong></td>
-          <td>${vaccine}</td>
-          <td>${parseInt(doses, 10).toLocaleString('id-ID')} Dosis</td>
-          <td>Hari ini</td>
-          <td><span class="tag tag-warning">Menunggu Review</span></td>
-          <td><button class="btn-table-action" onclick="approveRequisition(this, '${puskesmas}')">Setujui Kuota</button></td>
-        `;
-        tbody.prepend(tr);
-      }
+      addPermohonanBaru(puskesmas, vaccine, parseInt(doses, 10));
 
       state.pendingRequests += 1;
       const kpi = document.getElementById('kpiPendingReq');
@@ -2363,6 +2421,243 @@
         toast.classList.remove('show');
       }, 3500);
     }
+
+        // ==========================================================
+    // PBI 12 / VAX-4: REVIEW & ALOKASI KUOTA DINKES
+    // ==========================================================
+    const ALOKASI_KEY = 'vaxchain_alokasi_v1';
+    const fmt = n => Number(n).toLocaleString('id-ID');
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    function defaultAlokasi() {
+      return {
+        stokPusat: {
+          'BCG Freeze-Dried': 8000,
+          'Polio Oral nOPV2': 12800,
+          'Rotavirus': 4000,
+          'Campak-Rubella (MR)': 8200,
+          'Pentavalen DPT-HB-Hib': 6000
+        },
+        requests: [
+          { id: 'REQ-01', faskes: 'Puskesmas Tambaksari', vaksin: 'Polio Oral nOPV2', dosis: 3000, tanggal: '24 Okt 2026', status: 'menunggu' },
+          { id: 'REQ-02', faskes: 'Puskesmas Kepanjen', vaksin: 'Rotavirus', dosis: 1200, tanggal: '23 Okt 2026', status: 'menunggu' },
+          { id: 'REQ-03', faskes: 'Puskesmas Ambulu', vaksin: 'BCG Freeze-Dried', dosis: 1000, tanggal: '23 Okt 2026', status: 'menunggu' },
+          { id: 'REQ-04', faskes: 'Puskesmas Wonokromo', vaksin: 'BCG Freeze-Dried', dosis: 1500, tanggal: '22 Okt 2026', status: 'disetujui', disetujui: 1500, catatan: '' },
+          { id: 'REQ-05', faskes: 'Puskesmas Singosari', vaksin: 'Campak-Rubella (MR)', dosis: 2000, tanggal: '21 Okt 2026', status: 'agregasi', disetujui: 2000, catatan: '' }
+        ],
+        notifications: []
+      };
+    }
+
+    function loadAlokasi() {
+      try {
+        const raw = localStorage.getItem(ALOKASI_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) { /* storage tidak tersedia / rusak: pakai data awal */ }
+      return defaultAlokasi();
+    }
+
+    function saveAlokasi() {
+      try {
+        localStorage.setItem(ALOKASI_KEY, JSON.stringify({
+          stokPusat: state.stokPusat, requests: state.requests, notifications: state.notifications
+        }));
+      } catch (e) { /* abaikan */ }
+    }
+
+    function applyAlokasiData(d) {
+      state.stokPusat = d.stokPusat;
+      state.requests = d.requests;
+      state.notifications = d.notifications || [];
+    }
+
+    state.role = 'dinkes';
+    applyAlokasiData(loadAlokasi());
+    let reviewingId = null;
+
+    function updatePendingKpi(delta) {
+      state.pendingRequests = Math.max(0, state.pendingRequests + delta);
+      const kpi = document.getElementById('kpiPendingReq');
+      if (kpi) kpi.innerHTML = `${state.pendingRequests} <span class="metric-unit">Puskesmas</span>`;
+    }
+
+    function statusTag(r) {
+      if (r.status === 'menunggu') return '<span class="tag tag-warning">Menunggu Review</span>';
+      if (r.status === 'ditolak') return '<span class="tag tag-danger">Ditolak Dinkes</span>';
+      if (r.status === 'agregasi') return '<span class="tag tag-teal">Diagregasi ke PO</span>';
+      if (r.status === 'disesuaikan') return '<span class="tag tag-warning">Disetujui Sebagian</span>';
+      return '<span class="tag tag-success">Disetujui Dinkes</span>';
+    }
+
+    function statusNote(r) {
+      let n = '';
+      if (r.status === 'disesuaikan') n = `${fmt(r.disetujui)} dari ${fmt(r.dosis)} dosis`;
+      if (r.catatan) n += (n ? ' &middot; ' : '') + 'Catatan: ' + esc(r.catatan);
+      return n ? `<div class="alloc-note">${n}</div>` : '';
+    }
+
+    function actionCell(r) {
+      if (r.status === 'menunggu') {
+        if (state.role !== 'dinkes') {
+          return '<button class="btn-table-action" disabled style="opacity:0.6" title="Hanya Admin Dinkes yang dapat meninjau">Hanya Dinkes</button>';
+        }
+        return `<button class="btn-table-action" onclick="openReviewModal('${r.id}')">Tinjau</button>`;
+      }
+      if (r.status === 'agregasi') return '<button class="btn-table-action" disabled style="opacity:0.6">PO Terbit</button>';
+      if (r.status === 'ditolak') return '<button class="btn-table-action" disabled style="opacity:0.6">Selesai</button>';
+      return '<button class="btn-table-action" disabled style="opacity:0.6">Siap Kirim</button>';
+    }
+
+    function renderAlokasi() {
+      const rq = state.requests;
+      const filter = (document.getElementById('filterStatusAlokasi') || {}).value || 'semua';
+      const match = r => filter === 'semua'
+        || (filter === 'menunggu' && r.status === 'menunggu')
+        || (filter === 'ditolak' && r.status === 'ditolak')
+        || (filter === 'disetujui' && ['disetujui', 'disesuaikan', 'agregasi'].includes(r.status));
+
+      // Feed
+      const body = document.getElementById('puskesmasTableBody');
+      if (body) {
+        const rows = rq.filter(match);
+        body.innerHTML = rows.length ? rows.map(r => `
+          <tr>
+            <td><strong>${esc(r.faskes)}</strong></td>
+            <td>${esc(r.vaksin)}</td>
+            <td>${fmt(r.dosis)} Dosis</td>
+            <td>${esc(r.tanggal)}</td>
+            <td>${statusTag(r)}${statusNote(r)}</td>
+            <td>${actionCell(r)}</td>
+          </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">Tidak ada permohonan pada filter ini.</td></tr>';
+      }
+
+      // Ringkasan
+      const pending = rq.filter(r => r.status === 'menunggu');
+      const approved = rq.filter(r => ['disetujui', 'disesuaikan', 'agregasi'].includes(r.status));
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+      set('alokMenunggu', pending.length);
+      set('alokMenungguSub', fmt(pending.reduce((a, r) => a + r.dosis, 0)) + ' dosis diminta');
+      set('alokDisetujui', approved.length);
+      set('alokDisetujuiSub', fmt(approved.reduce((a, r) => a + (r.disetujui || r.dosis), 0)) + ' dosis dialokasikan');
+      set('alokDitolak', rq.filter(r => r.status === 'ditolak').length);
+      set('alokTotal', rq.length);
+
+      // Stok pusat vs permintaan menunggu
+      set('stokPusatBody', Object.keys(state.stokPusat).map(v => {
+        const minta = pending.filter(r => r.vaksin === v).reduce((a, r) => a + r.dosis, 0);
+        const kurang = minta > state.stokPusat[v];
+        return `<tr><td><strong>${esc(v)}</strong></td><td>${fmt(state.stokPusat[v])} Dosis</td><td>${fmt(minta)} Dosis</td>
+          <td>${kurang ? '<span class="tag tag-danger">Stok tidak cukup</span>' : '<span class="tag tag-success">Mencukupi</span>'}</td></tr>`;
+      }).join(''));
+
+      // Notifikasi
+      set('notifList', state.notifications.length
+        ? state.notifications.slice(0, 8).map(n => `<div class="notif-item"><span class="notif-time">${esc(n.waktu)}</span><span>${n.html}</span></div>`).join('')
+        : '<div class="notif-empty">Belum ada pembaruan status. Keputusan Dinkes akan muncul di sini dan di akun Puskesmas terkait.</div>');
+
+      // Antrean ringkas di Dashboard Utama
+      set('overviewQueueBody', rq.slice(0, 4).map(r => `
+        <tr><td><strong>${esc(r.faskes)}</strong></td><td>${esc(r.vaksin)}</td><td>${fmt(r.dosis)} Dosis</td>
+        <td>${r.status === 'menunggu' && state.role === 'dinkes'
+            ? `<button class="btn-table-action" onclick="openReviewModal('${r.id}')">Tinjau</button>`
+            : statusTag(r)}</td></tr>`).join(''));
+
+      // pertahankan hasil pencarian global
+      const q = document.getElementById('globalSearch');
+      if (q && q.value) handleSearch(q.value);
+    }
+
+    function openReviewModal(id) {
+      const r = state.requests.find(x => x.id === id);
+      if (!r || r.status !== 'menunggu') return;
+      reviewingId = id;
+      document.getElementById('rvFaskes').innerText = r.faskes;
+      document.getElementById('rvVaksin').innerText = r.vaksin;
+      document.getElementById('rvDiminta').innerText = fmt(r.dosis) + ' dosis';
+      document.getElementById('rvStok').innerText = fmt(state.stokPusat[r.vaksin] || 0) + ' dosis';
+      document.getElementById('rvQty').value = r.dosis;
+      document.getElementById('rvNote').value = '';
+      document.getElementById('rvError').innerText = '';
+      updateReviewButton();
+      openModal('reviewModal');
+    }
+
+    function updateReviewButton() {
+      const r = state.requests.find(x => x.id === reviewingId);
+      const btn = document.getElementById('rvApproveBtn');
+      if (!r || !btn) return;
+      const qty = parseInt(document.getElementById('rvQty').value, 10);
+      btn.innerText = (qty && qty < r.dosis) ? 'Setujui dengan Penyesuaian' : 'Setujui Kuota';
+    }
+
+    function pushNotif(r, html) {
+      const waktu = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      state.notifications.unshift({ waktu, html });
+      state.notifications = state.notifications.slice(0, 20);
+    }
+
+    function submitReview(action) {
+      const r = state.requests.find(x => x.id === reviewingId);
+      if (!r || r.status !== 'menunggu') return;
+      const err = msg => { document.getElementById('rvError').innerText = msg; };
+      const note = document.getElementById('rvNote').value.trim();
+
+      if (action === 'tolak') {
+        if (!note) return err('Catatan wajib diisi saat menolak permohonan.');
+        r.status = 'ditolak';
+        r.catatan = note;
+        pushNotif(r, `<strong>${esc(r.faskes)}</strong>: permohonan ${fmt(r.dosis)} dosis ${esc(r.vaksin)} <strong>ditolak</strong>. Catatan: ${esc(note)}`);
+        showToast('Permohonan Ditolak', `Status ${r.faskes} diperbarui dan dikirim ke akun Puskesmas.`);
+      } else {
+        const qty = parseInt(document.getElementById('rvQty').value, 10);
+        const stok = state.stokPusat[r.vaksin] || 0;
+        if (!qty || qty < 1) return err('Jumlah dosis disetujui harus lebih dari 0.');
+        if (qty > r.dosis) return err('Jumlah disetujui tidak boleh melebihi jumlah yang diminta.');
+        if (qty > stok) return err(`Melebihi stok pusat (${fmt(stok)} dosis tersedia).`);
+        if (qty < r.dosis && !note) return err('Catatan wajib diisi saat menyesuaikan kuota.');
+        state.stokPusat[r.vaksin] = stok - qty;
+        r.disetujui = qty;
+        r.catatan = note;
+        r.status = qty < r.dosis ? 'disesuaikan' : 'disetujui';
+        const teks = qty < r.dosis ? `disetujui sebagian (${fmt(qty)} dari ${fmt(r.dosis)} dosis)` : `<strong>disetujui</strong> penuh (${fmt(qty)} dosis)`;
+        pushNotif(r, `<strong>${esc(r.faskes)}</strong>: permohonan ${esc(r.vaksin)} ${teks}.${note ? ' Catatan: ' + esc(note) : ''}`);
+        showToast('Kuota Disetujui', `Alokasi ${fmt(qty)} dosis untuk ${r.faskes} dikirim ke akun Puskesmas.`);
+      }
+
+      updatePendingKpi(-1);
+      saveAlokasi();
+      closeModal('reviewModal');
+      renderAlokasi();
+    }
+
+    // Dipanggil dari formulir permohonan Puskesmas (PBI 11)
+    function addPermohonanBaru(faskes, vaksin, dosis) {
+      const nomor = String(state.requests.length + 1).padStart(2, '0');
+      state.requests.unshift({
+        id: 'REQ-' + nomor + '-' + Date.now().toString(36),
+        faskes, vaksin, dosis,
+        tanggal: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
+        status: 'menunggu'
+      });
+      if (!(vaksin in state.stokPusat)) state.stokPusat[vaksin] = 0;
+      saveAlokasi();
+      renderAlokasi();
+    }
+
+    // Sinkronisasi real-time antar tab (mis. tab Dinkes -> tab Puskesmas)
+    window.addEventListener('storage', e => {
+      if (e.key !== ALOKASI_KEY || !e.newValue) return;
+      const before = Object.fromEntries(state.requests.map(r => [r.id, r.status]));
+      applyAlokasiData(JSON.parse(e.newValue));
+      renderAlokasi();
+      state.requests.forEach(r => {
+        if (before[r.id] && before[r.id] !== r.status) {
+          showToast('Status Permohonan Diperbarui', `${r.faskes}: ${statusTag(r).replace(/<[^>]+>/g, '')}`);
+        }
+      });
+    });
+
+    renderAlokasi();
   </script>
 </body>
 </html>
