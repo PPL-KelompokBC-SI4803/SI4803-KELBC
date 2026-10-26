@@ -980,6 +980,72 @@
       height: 16px;
     }
 
+    /* PBI 2: RBAC Matrix Checkbox Customization */
+    .rbac-checkbox {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border: 1.5px solid var(--border-color);
+      border-radius: 4px;
+      cursor: pointer;
+      position: relative;
+      display: inline-block;
+      vertical-align: middle;
+      background-color: var(--bg-surface);
+      transition: all 0.2s ease;
+    }
+    .rbac-checkbox:checked {
+      background-color: var(--primary);
+      border-color: var(--primary);
+    }
+    .rbac-checkbox:checked::after {
+      content: '';
+      position: absolute;
+      left: 4px;
+      top: 1px;
+      width: 4px;
+      height: 8px;
+      border: solid white;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    .rbac-checkbox:focus {
+      outline: none;
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+    .rbac-matrix-table th, .rbac-matrix-table td {
+      text-align: center;
+    }
+    .rbac-matrix-table th:first-child, .rbac-matrix-table td:first-child {
+      text-align: left;
+    }
+
+    /* PBI 17: Official PO Document Styling */
+    .po-document {
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .po-header-doc {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 2px solid var(--primary-light);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+    .po-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .po-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary-dark);
+    }
+
 
     /* ========================================================
        AUTH SCREEN & LOGIN PORTAL (SPRINT 1 - VAX-1)
@@ -1652,6 +1718,11 @@
           <span class="status-dot"></span>
           <span>Cold Chain: +2.0°C s.d +8.0°C</span>
         </div>
+
+      <button class="btn btn-secondary" onclick="openRbacModal()" title="Konfigurasi Matrix Hak Akses">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>RBAC Matrix</span>
+      </button>
         
         <!-- Role Switcher -->
         <select class="role-switcher-select" id="roleSelector" onchange="switchUserRole(this.value)" title="Ganti Peran Pengguna untuk Peninjauan">
@@ -2193,7 +2264,7 @@
             <p>Manajemen pemesanan batch resmi ke Bio Farma, Kimia Farma, dan Sanofi</p>
           </div>
           <div class="page-actions">
-            <button class="btn btn-secondary" onclick="simulateDispatchNotice()">
+            <button class="btn btn-secondary" onclick="openDispatchModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
               <span>Terima Surat Jalan (Dispatch)</span>
             </button>
@@ -2232,7 +2303,11 @@
                   <td>50.000 Dosis Polio nOPV2</td>
                   <td>Gudang Regional Surabaya</td>
                   <td><span class="tag tag-teal" id="po-status-088">Dalam Produksi</span></td>
-                  <td><button class="btn-table-action" onclick="dispatchPO('po-status-088', 'PT Bio Farma')">Terbitkan Surat Jalan</button></td>
+                  <td>
+                    <!-- Tombol Detail PO untuk PBI 17 -->
+                    <button class="btn-table-action" onclick="openPoDetailModal()" style="margin-right: 4px;">Detail PO</button>
+                    <button class="btn-table-action" onclick="dispatchPO('po-status-088', 'PT Bio Farma')">Surat Jalan</button>
+                  </td>
                 </tr>
                 <tr id="po-row-089">
                   <td><strong>PO-2026-VK-089</strong></td>
@@ -2661,6 +2736,230 @@
       <div class="modal-foot">
         <button class="btn btn-secondary" onclick="simulateExpireToken()">Simulasi Token Expired (Uji Guard)</button>
         <button class="btn btn-primary" onclick="closeModal('jwtInspectorModal')">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==============================================
+       PBI 2: MODAL MATRIKS HAK AKSES & PERAN (RBAC)
+       ============================================== -->
+  <div class="modal-overlay" id="rbacModal">
+    <div class="modal-box" style="max-width: 700px;">
+      <div class="modal-head">
+        <h3>Manajemen Hak Akses & Peran (RBAC Matrix)</h3>
+        <button class="btn-table-action" onclick="closeModal('rbacModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="page-header" style="margin-bottom: 12px; padding:0;">
+           <p style="font-size:12px; color:var(--text-muted)">Konfigurasi dinamis batas wewenang pengguna per wilayah kerja.</p>
+        </div>
+        
+        <div class="form-group" style="margin-bottom: 16px;">
+          <label class="form-label">Filter Wilayah Kerja</label>
+          <select class="form-select" id="rbacRegionSelect">
+            <option value="all">Semua Regional (Superadmin)</option>
+            <option value="sby">Regional Surabaya</option>
+            <option value="mlg">Regional Malang</option>
+            <option value="jbr">Regional Jember</option>
+            <option value="kdr">Regional Kediri</option>
+          </select>
+        </div>
+
+        <div class="table-wrap" style="border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+          <table class="data-table rbac-matrix-table">
+            <thead>
+              <tr>
+                <th>Modul / Fitur</th>
+                <th>Admin Dinkes</th>
+                <th>Pengelola Gudang</th>
+                <th>Petugas Puskesmas</th>
+                <th>Produsen Farmasi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Alokasi Kuota</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>Inbound Gudang</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>Outbound FEFO</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>Telemetri Suhu</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>BAST Digital</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>PO Produsen</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('rbacModal')">Batal</button>
+        <button class="btn btn-primary" onclick="saveRbacMatrix()">Simpan Konfigurasi</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ==============================================
+       PBI 17: MODAL SURAT PESANAN (PO) PRODUSEN
+       ============================================== -->
+  <div class="modal-overlay" id="poDetailModal">
+    <div class="modal-box" style="max-width: 600px;">
+      <div class="modal-head">
+        <h3>Pratinjau Surat Pesanan (PO) Agregasi</h3>
+        <button class="btn-table-action" onclick="closeModal('poDetailModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        
+        <div class="po-document">
+           <div class="po-header-doc">
+              <div>
+                 <div class="po-title">PURCHASE ORDER</div>
+                 <div style="font-family: monospace; font-weight:700; font-size:13px; margin-top:4px;">PO-2026-VK-091</div>
+              </div>
+              <div style="text-align: right;" class="po-meta">
+                 <div><strong>Dinas Kesehatan Prov. Jatim</strong></div>
+                 <div>Tanggal: 26 Okt 2026</div>
+              </div>
+           </div>
+           
+           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-bottom: 16px;">
+              <div>
+                 <div class="po-meta">Kepada Yth:</div>
+                 <div style="font-weight:600; font-size:12.5px;">PT Bio Farma (Persero)</div>
+                 <div class="po-meta">Bandung, Jawa Barat</div>
+              </div>
+              <div>
+                 <div class="po-meta">Target Gudang Penerima:</div>
+                 <div style="font-weight:600; font-size:12.5px;">Gudang Regional Surabaya</div>
+                 <div class="po-meta">Kapasitas Tersedia: <span class="text-safe">Tercukupi</span></div>
+              </div>
+           </div>
+
+           <table class="data-table" style="font-size:11.5px;">
+              <thead>
+                 <tr>
+                    <th>Deskripsi Pesanan</th>
+                    <th>Volume Agregasi</th>
+                    <th>Target Tiba</th>
+                 </tr>
+              </thead>
+              <tbody>
+                 <tr>
+                    <td><strong>Polio Oral nOPV2</strong><br><span style="font-size:10px; color:var(--text-muted)">Agregasi dari 14 Puskesmas (Prioritas Tinggi)</span></td>
+                    <td>30.000 Dosis</td>
+                    <td>10 Nov 2026</td>
+                 </tr>
+              </tbody>
+           </table>
+        </div>
+
+        <!-- Bagian Aksi Produsen -->
+        <div class="form-group" id="produsenActionArea">
+          <label class="form-label">Estimasi Tanggal Batch Selesai (Input Produsen)</label>
+          <input type="date" class="form-input" id="poEstimatedCompletion" value="2026-11-05">
+        </div>
+
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('poDetailModal')">Tutup</button>
+        <button class="btn btn-primary" id="btnValidasiPO" onclick="validatePurchaseOrder('PO-2026-VK-091')">
+           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><path d="M20 6 9 17l-5-5"/></svg>
+           Validasi & Terima Pesanan
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ==============================================
+       PBI 18: MODAL DISPATCH NOTICE (SURAT JALAN)
+       ============================================== -->
+  <div class="modal-overlay" id="dispatchModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Kirim Surat Jalan Pengiriman (Dispatch Notice)</h3>
+        <button class="btn-table-action" onclick="closeModal('dispatchModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">Notifikasi ini akan memicu reservasi kapasitas <em>cold storage</em> di gudang tujuan agar suhu tetap terjaga saat bongkar muat.</p>
+        
+        <div class="form-group">
+          <label class="form-label">Pilih Nomor PO Selesai</label>
+          <select class="form-select" id="dispatchPoSelect">
+            <option value="PO-2026-VK-088">PO-2026-VK-088 (PT Bio Farma - Polio nOPV2)</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label">Nomor Surat Jalan (DO/ID Pengiriman)</label>
+          <input type="text" class="form-input" id="dispatchDoNumber" placeholder="Contoh: DO-BF-2610-001">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Armada Logistik Pendingin (Truk Thermo)</label>
+          <select class="form-select" id="dispatchFleetSelect">
+            <option value="B-9912-UXY">Plat B-9912-UXY (Driver: Agus M - 0812xxx)</option>
+            <option value="D-8821-VZA">Plat D-8821-VZA (Driver: Budi S - 0813xxx)</option>
+          </select>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+           <div class="form-group">
+             <label class="form-label">Estimasi Tanggal Tiba (ETA)</label>
+             <input type="date" class="form-input" id="dispatchEtaDate">
+           </div>
+           <div class="form-group">
+             <label class="form-label">Jam Tiba (WIB)</label>
+             <input type="time" class="form-input" id="dispatchEtaTime">
+           </div>
+        </div>
+
+        <div class="info-banner" style="margin-top: 8px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <div>
+            <strong>Kesiapan Gudang SBY Chamber 1:</strong> Kapasitas Tersedia 45.000 Dosis. Suhu saat ini stabil di 4.1°C.
+          </div>
+        </div>
+
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('dispatchModal')">Batal</button>
+        <button class="btn btn-primary" onclick="sendDispatchNotice()">
+           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+           Kirim Notif & Reservasi Gudang
+        </button>
       </div>
     </div>
   </div>
@@ -3774,10 +4073,113 @@
       }, 3500);
     }
 
+    // ==============================================
+    // PBI 2: Logika Manajemen RBAC Matrix
+    // ==============================================
+    
+    // Fungsi untuk membuka modal RBAC
+    function openRbacModal() {
+      openModal('rbacModal');
+    }
+
+    function saveRbacMatrix() {
+      const region = document.getElementById('rbacRegionSelect').value;
+      
+      closeModal('rbacModal');
+      
+      let regionText = "Semua Regional";
+      if(region === 'sby') regionText = "Regional Surabaya";
+      else if(region === 'mlg') regionText = "Regional Malang";
+      else if(region === 'jbr') regionText = "Regional Jember";
+      
+      showToast("RBAC Diperbarui", `Matriks hak akses untuk ${regionText} berhasil disimpan ke state aplikasi.`);
+    }
+
+    // ==============================================
+    // PBI 17: Logika Notifikasi Email & Validasi PO
+    // ==============================================
+    
+    // Dipanggil untuk melihat detail PO (Pratinjau)
+    function openPoDetailModal() {
+      const actionArea = document.getElementById('produsenActionArea');
+      const btnValidasi = document.getElementById('btnValidasiPO');
+      
+      // Ambil role pengguna dari UI (contoh: Produsen)
+      const currentRole = document.getElementById('sidebarUserRole').innerText;
+      
+      // Jika yang login Produsen, tampilkan tombol Terima Pesanan
+      if(currentRole.includes("Produsen") || currentRole.includes("Pabrik")) {
+         actionArea.style.display = 'flex';
+         btnValidasi.style.display = 'inline-flex';
+      } else {
+         actionArea.style.display = 'none';
+         btnValidasi.style.display = 'none';
+      }
+      
+      openModal('poDetailModal');
+    }
+
+    function validatePurchaseOrder(poNumber) {
+      const estDate = document.getElementById('poEstimatedCompletion').value;
+      
+      closeModal('poDetailModal');
+      
+      // Update badge status UI di Tabel PO (Asumsi ID ada)
+      const statusBadge = document.getElementById('po-status-088');
+      if(statusBadge) {
+         statusBadge.className = 'tag tag-teal';
+         statusBadge.innerText = 'Dalam Antrean Produksi';
+      }
+      
+      showToast("PO Tervalidasi", `PO ${poNumber} masuk antrean pabrik. Estimasi Selesai: ${estDate}`);
+    }
+
+    // ==============================================
+    // PBI 18: Logika Dispatch Notice & Surat Jalan
+    // ==============================================
+    
+    // Buka form surat jalan
+    function openDispatchModal() {
+       const today = new Date().toISOString().split('T')[0];
+       const dateInput = document.getElementById('dispatchEtaDate');
+       if(dateInput) dateInput.value = today;
+       
+       openModal('dispatchModal');
+    }
+
+    function sendDispatchNotice() {
+      const doNum = document.getElementById('dispatchDoNumber').value;
+      const etaDate = document.getElementById('dispatchEtaDate').value;
+      
+      if(!doNum) {
+          showToast("Validasi Gagal", "Mohon masukkan Nomor Surat Jalan (DO) terlebih dahulu!");
+          return;
+      }
+
+      closeModal('dispatchModal');
+      
+      // Ubah status dan nonaktifkan tombol di tabel
+      const statusBadge = document.getElementById('po-status-088');
+      if(statusBadge) {
+         statusBadge.className = 'tag tag-success';
+         statusBadge.innerText = `Sedang Dikirim (DO: ${doNum})`;
+         
+         const btn = statusBadge.closest('tr').querySelector('.btn-table-action');
+         if(btn) {
+             btn.disabled = true;
+             btn.innerText = "Dalam Perjalanan";
+             btn.style.opacity = "0.6";
+         }
+      }
+      
+      showToast("Dispatch Notice Terkirim", `Surat Jalan ${doNum} terkirim. Kapasitas Gudang SBY otomatis direservasi.`);
+    }
+
     // Bootstrap Auth on Load
     document.addEventListener('DOMContentLoaded', () => {
       initAuthSession();
     });
   </script>
+
 </body>
 </html>

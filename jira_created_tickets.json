@@ -1,0 +1,35 @@
+{
+  "sprint": {
+    "id": 7,
+    "name": "Sprint 1",
+    "state": "active"
+  },
+  "epics": {
+    "Manajemen Pengguna dan Akses": "PPLBC-2",
+    "Manajemen Stok dan Inventaris": "PPLBC-4",
+    "Pemantauan Suhu & IoT (Cold Chain)": "PPLBC-5",
+    "Manajemen Permintaan & Distribusi": "PPLBC-6",
+    "Pencatatan dan Pelaporan Faskes": "PPLBC-7",
+    "Manajemen Pengadaan & Distribusi": "PPLBC-8"
+  },
+  "tickets": {
+    "PBI_1": "PPLBC-3",
+    "PBI_2": "PPLBC-9",
+    "PBI_3": "PPLBC-10",
+    "PBI_4": "PPLBC-11",
+    "PBI_5": "PPLBC-12",
+    "PBI_6": "PPLBC-13",
+    "PBI_7": "PPLBC-14",
+    "PBI_8": "PPLBC-15",
+    "PBI_9": "PPLBC-16",
+    "PBI_10": "PPLBC-17",
+    "PBI_11": "PPLBC-18",
+    "PBI_12": "PPLBC-19",
+    "PBI_13": "PPLBC-20",
+    "PBI_14": "PPLBC-21",
+    "PBI_15": "PPLBC-22",
+    "PBI_16": "PPLBC-23",
+    "PBI_17": "PPLBC-24",
+    "PBI_18": "PPLBC-25"
+  }
+}
