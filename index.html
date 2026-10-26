@@ -348,6 +348,35 @@
       border-color: var(--primary);
     }
 
+    .user-role-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      font-size: 11.5px;
+      background: var(--bg-surface);
+      color: var(--text-body);
+      font-weight: 600;
+      user-select: none;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: background var(--transition-fast), border-color var(--transition-fast);
+    }
+
+    .user-role-badge:hover {
+      background: var(--bg-surface-elevated);
+      border-color: var(--primary);
+    }
+
+    .user-role-badge svg {
+      width: 13px;
+      height: 13px;
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+
     /* BUTTONS */
     .btn {
       display: inline-flex;
@@ -980,6 +1009,72 @@
       height: 16px;
     }
 
+    /* PBI 2: RBAC Matrix Checkbox Customization */
+    .rbac-checkbox {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border: 1.5px solid var(--border-color);
+      border-radius: 4px;
+      cursor: pointer;
+      position: relative;
+      display: inline-block;
+      vertical-align: middle;
+      background-color: var(--bg-surface);
+      transition: all 0.2s ease;
+    }
+    .rbac-checkbox:checked {
+      background-color: var(--primary);
+      border-color: var(--primary);
+    }
+    .rbac-checkbox:checked::after {
+      content: '';
+      position: absolute;
+      left: 4px;
+      top: 1px;
+      width: 4px;
+      height: 8px;
+      border: solid white;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    .rbac-checkbox:focus {
+      outline: none;
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+    .rbac-matrix-table th, .rbac-matrix-table td {
+      text-align: center;
+    }
+    .rbac-matrix-table th:first-child, .rbac-matrix-table td:first-child {
+      text-align: left;
+    }
+
+    /* PBI 17: Official PO Document Styling */
+    .po-document {
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .po-header-doc {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 2px solid var(--primary-light);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+    .po-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .po-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary-dark);
+    }
+
 
     /* ========================================================
        AUTH SCREEN & LOGIN PORTAL (SPRINT 1 - VAX-1)
@@ -1116,7 +1211,7 @@
 
     .auth-demo-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
     }
 
@@ -1124,7 +1219,7 @@
       background: #ffffff;
       border: 1px solid var(--border-color);
       border-radius: var(--radius-sm);
-      padding: 7px 10px;
+      padding: 9px 10px;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -1132,6 +1227,7 @@
       text-align: left;
       transition: all 0.15s ease;
       font-family: inherit;
+      min-width: 0;
     }
 
     .auth-role-pill:hover {
@@ -1146,8 +1242,8 @@
     }
 
     .role-pill-icon {
-      width: 14px;
-      height: 14px;
+      width: 15px;
+      height: 15px;
       color: var(--primary);
       flex-shrink: 0;
     }
@@ -1156,10 +1252,12 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      min-width: 0;
+      flex: 1;
     }
 
     .role-pill-name {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--text-main);
       white-space: nowrap;
@@ -1639,6 +1737,36 @@
       .gps-grid { grid-template-columns: 1fr; }
       .grid-two-panels { grid-template-columns: 1fr; }
     }
+
+    @media (max-width: 480px) {
+      .auth-screen {
+        padding: 16px 12px;
+      }
+      .auth-card {
+        padding: 20px 14px;
+        gap: 14px;
+      }
+      .auth-demo-section {
+        padding: 10px;
+      }
+      .auth-role-pill {
+        padding: 8px 8px;
+        gap: 6px;
+      }
+      .role-pill-icon {
+        width: 14px;
+        height: 14px;
+      }
+      .role-pill-name {
+        font-size: 11px;
+      }
+    }
+
+    @media (max-width: 330px) {
+      .auth-demo-grid {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1671,7 +1799,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 10v11M19 10v11M9 10v11M15 10v11M12 2L2 7h20L12 2z"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Admin Dinkes</span>
-                <span class="role-pill-sub">Kadek Galih (PM)</span>
               </span>
             </button>
 
@@ -1679,7 +1806,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Gudang Farmasi</span>
-                <span class="role-pill-sub">Aron Ernesto (SBY)</span>
               </span>
             </button>
 
@@ -1687,7 +1813,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Puskesmas</span>
-                <span class="role-pill-sub">Ardian (Wonokromo)</span>
               </span>
             </button>
 
@@ -1695,7 +1820,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Produsen Pabrik</span>
-                <span class="role-pill-sub">Saladin Hanafi (Bio Farma)</span>
               </span>
             </button>
           </div>
@@ -1713,7 +1837,7 @@
             <label class="form-label" for="loginEmail">Email atau Nama Pengguna</label>
             <div class="input-with-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              <input type="text" id="loginEmail" class="form-input" placeholder="contoh: dinkes@vaxchain.go.id" required autocomplete="username">
+              <input type="text" id="loginEmail" class="form-input" placeholder="contoh: dinkes@vaxchain.go.id" required autocomplete="username" oninput="syncLoginRolePill(this.value)">
             </div>
           </div>
 
@@ -1864,14 +1988,17 @@
           <span class="status-dot"></span>
           <span>Cold Chain: +2.0°C s.d +8.0°C</span>
         </div>
+
+      <button class="btn btn-secondary" onclick="openRbacModal()" title="Konfigurasi Matrix Hak Akses">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>RBAC Matrix</span>
+      </button>
         
-        <!-- Role Switcher -->
-        <select class="role-switcher-select" id="roleSelector" onchange="switchUserRole(this.value)" title="Ganti Peran Pengguna untuk Peninjauan">
-          <option value="dinkes">Role: Admin Dinkes / PM</option>
-          <option value="gudang">Role: Pengelola Gudang</option>
-          <option value="puskesmas">Role: Petugas Puskesmas</option>
-          <option value="produsen">Role: Produsen Bio Farma</option>
-        </select>
+        <!-- Peran Akun Login (Terkunci Sesuai Akun - Tidak Bisa Ganti Role Pasca-Login) -->
+        <div class="user-role-badge" id="userRoleBadge" onclick="showRoleLockedInfo()" title="Peran akun terkunci sesuai akun yang sedang aktif login. Untuk berganti peran, silakan keluar (logout) dan login dengan akun lain di halaman login.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span id="userRoleBadgeText">Peran: Admin Dinkes (PM)</span>
+        </div>
 
         <button class="btn btn-secondary" onclick="openJwtInspectorModal()" title="Inspeksi Session Token JWT & Kriptografi Bcrypt">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-1-1l-3 3m2 2l-3 3m2 2l-3 3M3 13a7 7 0 1 0 14 0 7 7 0 0 0-14 0z"/></svg>
@@ -2615,7 +2742,7 @@
             <p>Manajemen pemesanan batch resmi ke Bio Farma, Kimia Farma, dan Sanofi</p>
           </div>
           <div class="page-actions">
-            <button class="btn btn-secondary" onclick="simulateDispatchNotice()">
+            <button class="btn btn-secondary" onclick="openDispatchModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
               <span>Terima Surat Jalan (Dispatch)</span>
             </button>
@@ -2654,7 +2781,11 @@
                   <td>50.000 Dosis Polio nOPV2</td>
                   <td>Gudang Regional Surabaya</td>
                   <td><span class="tag tag-teal" id="po-status-088">Dalam Produksi</span></td>
-                  <td><button class="btn-table-action" onclick="dispatchPO('po-status-088', 'PT Bio Farma')">Terbitkan Surat Jalan</button></td>
+                  <td>
+                    <!-- Tombol Detail PO untuk PBI 17 -->
+                    <button class="btn-table-action" onclick="openPoDetailModal()" style="margin-right: 4px;">Detail PO</button>
+                    <button class="btn-table-action" onclick="dispatchPO('po-status-088', 'PT Bio Farma')">Surat Jalan</button>
+                  </td>
                 </tr>
                 <tr id="po-row-089">
                   <td><strong>PO-2026-VK-089</strong></td>
@@ -3385,6 +3516,230 @@
     </div>
   </div>
 
+  <!-- ==============================================
+       PBI 2: MODAL MATRIKS HAK AKSES & PERAN (RBAC)
+       ============================================== -->
+  <div class="modal-overlay" id="rbacModal">
+    <div class="modal-box" style="max-width: 700px;">
+      <div class="modal-head">
+        <h3>Manajemen Hak Akses & Peran (RBAC Matrix)</h3>
+        <button class="btn-table-action" onclick="closeModal('rbacModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="page-header" style="margin-bottom: 12px; padding:0;">
+           <p style="font-size:12px; color:var(--text-muted)">Konfigurasi dinamis batas wewenang pengguna per wilayah kerja.</p>
+        </div>
+        
+        <div class="form-group" style="margin-bottom: 16px;">
+          <label class="form-label">Filter Wilayah Kerja</label>
+          <select class="form-select" id="rbacRegionSelect">
+            <option value="all">Semua Regional (Superadmin)</option>
+            <option value="sby">Regional Surabaya</option>
+            <option value="mlg">Regional Malang</option>
+            <option value="jbr">Regional Jember</option>
+            <option value="kdr">Regional Kediri</option>
+          </select>
+        </div>
+
+        <div class="table-wrap" style="border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+          <table class="data-table rbac-matrix-table">
+            <thead>
+              <tr>
+                <th>Modul / Fitur</th>
+                <th>Admin Dinkes</th>
+                <th>Pengelola Gudang</th>
+                <th>Petugas Puskesmas</th>
+                <th>Produsen Farmasi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Alokasi Kuota</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>Inbound Gudang</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>Outbound FEFO</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>Telemetri Suhu</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>BAST Digital</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+              </tr>
+              <tr>
+                <td><strong>PO Produsen</strong></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox"></td>
+                <td><input type="checkbox" class="rbac-checkbox" checked></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('rbacModal')">Batal</button>
+        <button class="btn btn-primary" onclick="saveRbacMatrix()">Simpan Konfigurasi</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ==============================================
+       PBI 17: MODAL SURAT PESANAN (PO) PRODUSEN
+       ============================================== -->
+  <div class="modal-overlay" id="poDetailModal">
+    <div class="modal-box" style="max-width: 600px;">
+      <div class="modal-head">
+        <h3>Pratinjau Surat Pesanan (PO) Agregasi</h3>
+        <button class="btn-table-action" onclick="closeModal('poDetailModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        
+        <div class="po-document">
+           <div class="po-header-doc">
+              <div>
+                 <div class="po-title">PURCHASE ORDER</div>
+                 <div style="font-family: monospace; font-weight:700; font-size:13px; margin-top:4px;">PO-2026-VK-091</div>
+              </div>
+              <div style="text-align: right;" class="po-meta">
+                 <div><strong>Dinas Kesehatan Prov. Jatim</strong></div>
+                 <div>Tanggal: 26 Okt 2026</div>
+              </div>
+           </div>
+           
+           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-bottom: 16px;">
+              <div>
+                 <div class="po-meta">Kepada Yth:</div>
+                 <div style="font-weight:600; font-size:12.5px;">PT Bio Farma (Persero)</div>
+                 <div class="po-meta">Bandung, Jawa Barat</div>
+              </div>
+              <div>
+                 <div class="po-meta">Target Gudang Penerima:</div>
+                 <div style="font-weight:600; font-size:12.5px;">Gudang Regional Surabaya</div>
+                 <div class="po-meta">Kapasitas Tersedia: <span class="text-safe">Tercukupi</span></div>
+              </div>
+           </div>
+
+           <table class="data-table" style="font-size:11.5px;">
+              <thead>
+                 <tr>
+                    <th>Deskripsi Pesanan</th>
+                    <th>Volume Agregasi</th>
+                    <th>Target Tiba</th>
+                 </tr>
+              </thead>
+              <tbody>
+                 <tr>
+                    <td><strong>Polio Oral nOPV2</strong><br><span style="font-size:10px; color:var(--text-muted)">Agregasi dari 14 Puskesmas (Prioritas Tinggi)</span></td>
+                    <td>30.000 Dosis</td>
+                    <td>10 Nov 2026</td>
+                 </tr>
+              </tbody>
+           </table>
+        </div>
+
+        <!-- Bagian Aksi Produsen -->
+        <div class="form-group" id="produsenActionArea">
+          <label class="form-label">Estimasi Tanggal Batch Selesai (Input Produsen)</label>
+          <input type="date" class="form-input" id="poEstimatedCompletion" value="2026-11-05">
+        </div>
+
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('poDetailModal')">Tutup</button>
+        <button class="btn btn-primary" id="btnValidasiPO" onclick="validatePurchaseOrder('PO-2026-VK-091')">
+           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><path d="M20 6 9 17l-5-5"/></svg>
+           Validasi & Terima Pesanan
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ==============================================
+       PBI 18: MODAL DISPATCH NOTICE (SURAT JALAN)
+       ============================================== -->
+  <div class="modal-overlay" id="dispatchModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Kirim Surat Jalan Pengiriman (Dispatch Notice)</h3>
+        <button class="btn-table-action" onclick="closeModal('dispatchModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">Notifikasi ini akan memicu reservasi kapasitas <em>cold storage</em> di gudang tujuan agar suhu tetap terjaga saat bongkar muat.</p>
+        
+        <div class="form-group">
+          <label class="form-label">Pilih Nomor PO Selesai</label>
+          <select class="form-select" id="dispatchPoSelect">
+            <option value="PO-2026-VK-088">PO-2026-VK-088 (PT Bio Farma - Polio nOPV2)</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label">Nomor Surat Jalan (DO/ID Pengiriman)</label>
+          <input type="text" class="form-input" id="dispatchDoNumber" placeholder="Contoh: DO-BF-2610-001">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Armada Logistik Pendingin (Truk Thermo)</label>
+          <select class="form-select" id="dispatchFleetSelect">
+            <option value="B-9912-UXY">Plat B-9912-UXY (Driver: Agus M - 0812xxx)</option>
+            <option value="D-8821-VZA">Plat D-8821-VZA (Driver: Budi S - 0813xxx)</option>
+          </select>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+           <div class="form-group">
+             <label class="form-label">Estimasi Tanggal Tiba (ETA)</label>
+             <input type="date" class="form-input" id="dispatchEtaDate">
+           </div>
+           <div class="form-group">
+             <label class="form-label">Jam Tiba (WIB)</label>
+             <input type="time" class="form-input" id="dispatchEtaTime">
+           </div>
+        </div>
+
+        <div class="info-banner" style="margin-top: 8px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <div>
+            <strong>Kesiapan Gudang SBY Chamber 1:</strong> Kapasitas Tersedia 45.000 Dosis. Suhu saat ini stabil di 4.1°C.
+          </div>
+        </div>
+
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('dispatchModal')">Batal</button>
+        <button class="btn btn-primary" onclick="sendDispatchNotice()">
+           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+           Kirim Notif & Reservasi Gudang
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST NOTIFICATION -->
   <div class="toast" id="toastNotification">
     <svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
@@ -3487,6 +3842,14 @@
         allowedViews: ['procurement', 'overview']
       }
     };
+
+    // Immutability hardening for USER_DATABASE catalog
+    for (const key in USER_DATABASE) {
+      if (Object.prototype.hasOwnProperty.call(USER_DATABASE, key)) {
+        Object.freeze(USER_DATABASE[key]);
+      }
+    }
+    Object.freeze(USER_DATABASE);
 
     const ROLE_PERMISSIONS = {
       dinkes: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps'],
@@ -3655,9 +4018,16 @@
 
     function findUserByIdentifier(identifier) {
       const q = String(identifier || '').trim().toLowerCase();
+      if (!q) return null;
       for (const email in USER_DATABASE) {
         const u = USER_DATABASE[email];
-        if (u.email.toLowerCase() === q || u.username.toLowerCase() === q) {
+        const emailPrefix = u.email ? u.email.split('@')[0].toLowerCase() : '';
+        if (
+          (u.email && u.email.toLowerCase() === q) ||
+          (u.username && u.username.toLowerCase() === q) ||
+          (u.role && u.role.toLowerCase() === q) ||
+          emailPrefix === q
+        ) {
           return u;
         }
       }
@@ -3757,7 +4127,7 @@
     }
 
     function applySessionToUI(user, token) {
-      state.currentUser = user;
+      state.currentUser = Object.freeze({ ...user });
       state.jwtToken = token;
 
       const avatar = document.getElementById('sidebarAvatar');
@@ -3768,9 +4138,9 @@
       if (name) name.innerText = user.name;
       if (title) title.innerText = user.roleTitle || user.role;
 
-      const selector = document.getElementById('roleSelector');
-      if (selector && selector.value !== user.role) {
-        selector.value = user.role;
+      const roleBadgeText = document.getElementById('userRoleBadgeText');
+      if (roleBadgeText) {
+        roleBadgeText.innerText = 'Peran: ' + (user.roleTitle || user.role);
       }
 
       updateSidebarPermissions(user.role);
@@ -3789,6 +4159,23 @@
        ======================================================== */
     async function handleLoginSubmit(e) {
       if (e) e.preventDefault();
+
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
+      );
+
+      if (hasActiveSession) {
+        showToast(
+          "Sesi Aktif Terdeteksi",
+          "Anda masih dalam sesi akun aktif (" + (state.currentUser ? (state.currentUser.roleTitle || state.currentUser.role) : 'Login') + "). Silakan keluar (logout) terlebih dahulu untuk masuk dengan akun lain.",
+          "warning"
+        );
+        return false;
+      }
+
       const alertBox = document.getElementById('authAlert');
       const alertText = document.getElementById('authAlertText');
       if (alertBox) alertBox.style.display = 'none';
@@ -3854,6 +4241,18 @@
     }
 
     function selectDemoRole(role) {
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
+      );
+
+      if (hasActiveSession) {
+        console.warn("Pemilihan peran ditolak: Sesi akun sedang aktif. Harap logout terlebih dahulu.");
+        return false;
+      }
+
       document.querySelectorAll('.auth-role-pill').forEach(pill => {
         pill.classList.remove('active');
       });
@@ -3874,6 +4273,7 @@
         if (passEl) passEl.value = user.defaultPassword;
         if (alertEl) alertEl.style.display = 'none';
       }
+      return true;
     }
 
     function togglePasswordVisibility() {
@@ -3892,6 +4292,7 @@
     function handleLogout() {
       const user = state.currentUser;
       const userName = user ? user.name : 'Pengguna';
+      const userRole = user ? user.role : 'dinkes';
 
       localStorage.removeItem('vaxchain_jwt_token');
       localStorage.removeItem('vaxchain_session_user');
@@ -3904,7 +4305,13 @@
       // Close any open modals on logout
       document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
 
+      const alertBox = document.getElementById('authAlert');
+      if (alertBox) alertBox.style.display = 'none';
+
       showAuthScreen();
+      // On login screen, synchronize the demo role pill with the logged out user or default
+      selectDemoRole(userRole);
+
       showToast("Logout Berhasil", "Sesi " + userName + " telah ditutup dengan aman. Token JWT telah dihapus.");
     }
 
@@ -3916,57 +4323,56 @@
     }
 
     /* ========================================================
-       ROLE SWITCHER INTERAKTIF
+       ROLE SWITCHER GUARD
+       Peran akun terikat pada sesi login aktif; tidak dapat diubah setelah login.
+       Peran hanya dapat dipilih di halaman login sesuai akun yang digunakan.
        ======================================================== */
     async function switchUserRole(role) {
-      if (!state.currentUser && !state.jwtToken) {
-        showToast("Perhatian", "Silakan login terlebih dahulu untuk mengakses sistem.");
-        return;
-      }
-
-      let targetEmail = 'dinkes@vaxchain.go.id';
-      if (role === 'gudang') targetEmail = 'gudang@vaxchain.go.id';
-      else if (role === 'puskesmas') targetEmail = 'puskesmas@vaxchain.go.id';
-      else if (role === 'produsen') targetEmail = 'produsen@biofarma.co.id';
-
-      const user = USER_DATABASE[targetEmail];
-      if (!user) return;
-
-      const now = Math.floor(Date.now() / 1000);
-      const payload = {
-        sub: user.id,
-        name: user.name,
-        email: user.email,
-        username: user.username,
-        role: user.role,
-        roleTitle: user.roleTitle,
-        facility: user.facility,
-        avatar: user.avatar,
-        iat: now,
-        exp: now + 86400,
-        iss: 'vaxchain-auth-service',
-        aud: 'vaxchain-client-app'
-      };
-
-      const token = await signJwtToken(payload);
-      
-      if (localStorage.getItem('vaxchain_jwt_token')) {
-        localStorage.setItem('vaxchain_jwt_token', token);
-        localStorage.setItem('vaxchain_session_user', JSON.stringify(user));
-      } else {
-        sessionStorage.setItem('vaxchain_jwt_token', token);
-        sessionStorage.setItem('vaxchain_session_user', JSON.stringify(user));
-      }
-
-      applySessionToUI(user, token);
-
-      const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
-      executeNavigate(targetView);
-
-      showToast(
-        "Peran Diperbarui: " + user.roleTitle,
-        "Token JWT baru diterbitkan. Mengalihkan otomatis ke modul " + (viewTitles[targetView] || targetView) + "."
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
       );
+
+      if (hasActiveSession) {
+        showToast(
+          "Peran Terkunci",
+          "Peran tidak dapat diubah saat akun sedang aktif login. Silakan keluar (logout) terlebih dahulu untuk memilih peran/akun lain di halaman login.",
+          "warning"
+        );
+        console.warn("Ganti peran ditolak: Sesi akun " + (state.currentUser ? state.currentUser.email : '') + " sedang aktif. Logout diperlukan untuk berganti peran.");
+        return false;
+      }
+
+      // Jika di halaman login, pilih demo role terkait
+      if (typeof selectDemoRole === 'function') {
+        return selectDemoRole(role);
+      }
+
+      showToast("Perhatian", "Silakan login terlebih dahulu untuk mengakses sistem.");
+      return false;
+    }
+
+    function showRoleLockedInfo() {
+      const user = state.currentUser;
+      const roleTitle = user ? (user.roleTitle || user.role) : 'Pengguna';
+      showToast(
+        "Peran Akun Terkunci",
+        "Peran Anda terkunci sebagai " + roleTitle + " sesuai akun aktif. Untuk berganti peran, silakan klik tombol 'Keluar' (Logout) dan login dengan akun lain di halaman login.",
+        "info"
+      );
+    }
+
+    function syncLoginRolePill(val) {
+      const user = findUserByIdentifier(val);
+      document.querySelectorAll('.auth-role-pill').forEach(pill => {
+        pill.classList.remove('active');
+      });
+      if (user) {
+        const activePill = document.getElementById('demoPill-' + user.role);
+        if (activePill) activePill.classList.add('active');
+      }
     }
 
     /* ========================================================
@@ -5374,10 +5780,113 @@
       return true;
     }
 
+    // ==============================================
+    // PBI 2: Logika Manajemen RBAC Matrix
+    // ==============================================
+    
+    // Fungsi untuk membuka modal RBAC
+    function openRbacModal() {
+      openModal('rbacModal');
+    }
+
+    function saveRbacMatrix() {
+      const region = document.getElementById('rbacRegionSelect').value;
+      
+      closeModal('rbacModal');
+      
+      let regionText = "Semua Regional";
+      if(region === 'sby') regionText = "Regional Surabaya";
+      else if(region === 'mlg') regionText = "Regional Malang";
+      else if(region === 'jbr') regionText = "Regional Jember";
+      
+      showToast("RBAC Diperbarui", `Matriks hak akses untuk ${regionText} berhasil disimpan ke state aplikasi.`);
+    }
+
+    // ==============================================
+    // PBI 17: Logika Notifikasi Email & Validasi PO
+    // ==============================================
+    
+    // Dipanggil untuk melihat detail PO (Pratinjau)
+    function openPoDetailModal() {
+      const actionArea = document.getElementById('produsenActionArea');
+      const btnValidasi = document.getElementById('btnValidasiPO');
+      
+      // Ambil role pengguna dari UI (contoh: Produsen)
+      const currentRole = document.getElementById('sidebarUserRole').innerText;
+      
+      // Jika yang login Produsen, tampilkan tombol Terima Pesanan
+      if(currentRole.includes("Produsen") || currentRole.includes("Pabrik")) {
+         actionArea.style.display = 'flex';
+         btnValidasi.style.display = 'inline-flex';
+      } else {
+         actionArea.style.display = 'none';
+         btnValidasi.style.display = 'none';
+      }
+      
+      openModal('poDetailModal');
+    }
+
+    function validatePurchaseOrder(poNumber) {
+      const estDate = document.getElementById('poEstimatedCompletion').value;
+      
+      closeModal('poDetailModal');
+      
+      // Update badge status UI di Tabel PO (Asumsi ID ada)
+      const statusBadge = document.getElementById('po-status-088');
+      if(statusBadge) {
+         statusBadge.className = 'tag tag-teal';
+         statusBadge.innerText = 'Dalam Antrean Produksi';
+      }
+      
+      showToast("PO Tervalidasi", `PO ${poNumber} masuk antrean pabrik. Estimasi Selesai: ${estDate}`);
+    }
+
+    // ==============================================
+    // PBI 18: Logika Dispatch Notice & Surat Jalan
+    // ==============================================
+    
+    // Buka form surat jalan
+    function openDispatchModal() {
+       const today = new Date().toISOString().split('T')[0];
+       const dateInput = document.getElementById('dispatchEtaDate');
+       if(dateInput) dateInput.value = today;
+       
+       openModal('dispatchModal');
+    }
+
+    function sendDispatchNotice() {
+      const doNum = document.getElementById('dispatchDoNumber').value;
+      const etaDate = document.getElementById('dispatchEtaDate').value;
+      
+      if(!doNum) {
+          showToast("Validasi Gagal", "Mohon masukkan Nomor Surat Jalan (DO) terlebih dahulu!");
+          return;
+      }
+
+      closeModal('dispatchModal');
+      
+      // Ubah status dan nonaktifkan tombol di tabel
+      const statusBadge = document.getElementById('po-status-088');
+      if(statusBadge) {
+         statusBadge.className = 'tag tag-success';
+         statusBadge.innerText = `Sedang Dikirim (DO: ${doNum})`;
+         
+         const btn = statusBadge.closest('tr').querySelector('.btn-table-action');
+         if(btn) {
+             btn.disabled = true;
+             btn.innerText = "Dalam Perjalanan";
+             btn.style.opacity = "0.6";
+         }
+      }
+      
+      showToast("Dispatch Notice Terkirim", `Surat Jalan ${doNum} terkirim. Kapasitas Gudang SBY otomatis direservasi.`);
+    }
+
     // Bootstrap Auth on Load
     document.addEventListener('DOMContentLoaded', () => {
       initAuthSession();
     });
   </script>
+
 </body>
 </html>
