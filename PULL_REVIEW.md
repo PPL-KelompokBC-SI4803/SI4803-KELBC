@@ -186,17 +186,56 @@ Pada review mendalam terhadap kode hasil merge VAX-1 & VAX-3, ditemukan dan dipe
 
 ---
 
+### 7. Review Skeptis, Perbaikan Celah Fungsional & Hardening PBI 7, 9, 15
+Berdasarkan tinjauan kritis mendalam terhadap implementasi hasil merge PR #2, ditemukan beberapa kelemahan fungsional dan celah edge case yang telah diperbaiki secara tuntas:
+
+1. **PBI 15: Validasi Pencegahan Pengesahan BAST dengan Tanda Tangan Kosong**:
+   - *Celah*: Fungsi `confirmAndPrintBast()` sebelumnya tidak memvalidasi piksel kanvas tanda tangan, sehingga dokumen dapat disahkan secara sah meskipun kedua kanvas masih kosong melompong.
+   - *Perbaikan*: Menambahkan fungsi inspeksi piksel `isCanvasSigned(canvasId)` berbasis `getImageData`. Jika salah satu atau kedua tanda tangan belum dibubuhkan, pengesahan ditolak dan menampilkan peringatan *"Tanda Tangan Belum Lengkap"*.
+2. **PBI 15: Penambahan Tombol "Simpan Tanda Tangan" & Indikator Status Tersimpan**:
+   - *Celah*: Sesuai spesifikasi prompt PBI 15, setiap kanvas wajib memiliki tombol *"Bersihkan"* dan *"Simpan Tanda Tangan"*. Sebelumnya hanya ada tombol *"Bersihkan"*.
+   - *Perbaikan*: Ditambahkan tombol `#btnSaveSigPuskesmas` dan `#btnSaveSigDriver` serta badge visual `#puskSigSavedBadge` dan `#driverSigSavedBadge` ("Tersimpan ✓") dengan notifikasi toast konfirmasi verifikasi.
+3. **PBI 15: Fitur Cetak Dokumen Resmi BAST (PDF) & Media Print**:
+   - *Celah*: Tombol pengesahan bertuliskan "Cetak BAST Digital" namun sebelumnya hanya menutup modal tanpa memicu pencetakan dokumen fisik/PDF.
+   - *Perbaikan*: Ditambahkan tombol khusus `#btnPrintBast` ("Cetak BAST (PDF)") yang mengeksekusi `window.print()` dengan stylesheet `@media print` terisolasi sehingga hanya dokumen BAST resmi berstempel dan bertanda tangan yang dicetak bersih tanpa elemen navigasi dashboard.
+4. **PBI 15: Perbaikan Bug Konteks Faskes Dinamis (Dynamic Context Overwrite)**:
+   - *Celah*: Saat membuka BAST untuk faskes lain (misal Puskesmas Singosari via `openBastModalForSensor`), pemanggilan internal `openBastModal()` menimpa konteks kembali ke Puskesmas Wonokromo, sehingga toast pengesahan keliru menyebutkan Wonokromo.
+   - *Perbaikan*: Menambahkan parameter `customContext` pada `openBastModal()` dan meneruskannya dari `openBastModalForSensor()` sehingga seluruh rute dan nama faskes dinamis terpetakan presisi.
+5. **PBI 9: Penanganan Ekskursi Suhu Beku (< +2.0°C), Severity Badging & Dinamika Multi-Sensor**:
+   - *Celah*: Ekskursi sebelumnya hanya mengasumsikan suhu panas (> +8.0°C). Jika suhu jatuh di bawah +2.0°C (risiko fatal pembekuan vaksin freeze-sensitive seperti Polio/DPT), sistem salah melabelinya sebagai "Ekskursi Panas Kritis" dan mencetak `+-1.5°C`. Selain itu, alarm hanya menangani sensor `BOX-JBR-02`.
+   - *Perbaikan*: Logika `triggerTempExcursion()` kini membedakan *Ekskursi Panas Kritis* (> +8.0°C) dan *Ekskursi Beku Kritis* (< +2.0°C), menampilkan badge severity resmi (`#alarmSeverityBadge` SEVERITY: KRITIS vs WASPADA), serta memetakan nomor batch, muatan, GPS, dan kontak supir armada secara dinamis untuk sensor mana pun.
+6. **PBI 9: Logging Otomatis ke Tabel Log Riwayat Ekskursi Suhu (AC 2)**:
+   - *Celah*: Acceptance Criteria 2 mewajibkan pencatatan insiden deviasi suhu otomatis ke log cold chain audit trail, namun tabel log sebelumnya bersifat statis.
+   - *Perbaikan*: Setiap trigger ekskursi otomatis menambahkan baris insiden baru ke `#incidentLogTableBody`, dan aksi *"Karantina Muatan Vaksin"* otomatis memperbarui status insiden menjadi *"Terkarantina (PBI 10)"*.
+7. **PBI 7: Proteksi Duplikasi Thermo-Box & Pembaruan Telemetri Fluktuasi**:
+   - *Celah*: PBI 7 sebelumnya hanya memeriksa duplikasi ID sensor, namun tidak memblokir penugasan sensor baru ke unit thermo-box yang telah terpasang sensor aktif lain. Selain itu, sensor hasil pairing baru tidak ikut bergerak pada simulasi fluktuasi suhu.
+   - *Perbaikan*: Menambahkan validasi thermo-box in-use serta memperluas fungsi `simulateTempFluctuation()` agar turut menyinkronkan suhu acak sensor aktif baru di `state.sensors` dan DOM kartu telemetri.
+8. **Touchscreen Tablet & Mobile Resilience**:
+   - Menambahkan properti CSS `touch-action: none` pada elemen kanvas tanda tangan untuk mencegah geseran layar (page scrolling) saat pengguna menggambar tanda tangan menggunakan jari atau stylus.
+
+- **Hasil Uji Hardened Baru (`node test_pbi_review_hardened.js`)**:
+  - ✅ **PBI 7**: Pencegahan konflik thermo-box ganda teruji & pembaruan live telemetri sensor baru terverifikasi.
+  - ✅ **PBI 9**: Ekskursi beku (< +2.0°C) terdeteksi presisi & pencatatan audit trail log deviasi otomatis terisi.
+  - ✅ **PBI 15**: Penolakan pengesahan kanvas kosong teruji, aksi simpan tanda tangan terverifikasi, tombol cetak PDF terpasang, dan BAST dinamis faskes Singosari tersahkan akurat.
+
+---
+
 ## 🚀 Status Merge & Langkah Publikasi
 
 1. Branch `galih` telah di-merge ke branch `main`.
 2. Pull Request dari Ardian Nugroho Jati (`origin/ardian`, PR #1) telah di-merge ke `main`.
-3. Pull Request dari Aufaa Zhafir Wicaksana (`origin/Aufaa`, PR #2) telah diselesaikan konfliknya, di-merge ke `main`, dan seluruh fiturnya terintegrasi utuh.
+3. Pull Request dari Aufaa Zhafir Wicaksana (`origin/Aufaa`, PR #2) telah diselesaikan konfliknya, di-merge ke `main`, dan seluruh fiturnya terintegrasi utuh serta telah di-hardening.
 4. Seluruh rangkaian test suite lulus 100%:
    - `node test_edge_cases_vax.js` (Unit Logic & Boundary Tests) &mdash; **PASSED**
    - `node test_edge_cases_chrome.js` (Chrome CDP Cross-Table Sync) &mdash; **PASSED**
    - `node test_vax3_chrome.js` (Chrome CDP VAX-3 Integration) &mdash; **PASSED**
    - `node test_pr2_pbi7_9_15_chrome.js` (Chrome CDP PBI 7, 9, 15 & Regression E2E) &mdash; **PASSED**
+   - `node test_pbi_review_hardened.js` (Chrome CDP Hardened Review Verification) &mdash; **PASSED**
+   - `node test_in_chrome.js` (VAX-1 Bcrypt & JWT Security Guard) &mdash; **PASSED**
+   - `node verify_pbi1.js` (Cryptographic & RBAC Unit Tests) &mdash; **PASSED**
+   - `node validate_html.js` (HTML Structure & Script Syntax Integrity) &mdash; **PASSED**
 5. Untuk mempublikasikan branch `main` yang telah digabung ke remote repository:
    ```bash
    git push origin main
    ```
+

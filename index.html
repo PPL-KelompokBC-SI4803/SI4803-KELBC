@@ -1603,7 +1603,7 @@
       background: rgba(220, 38, 38, 0.05);
     }
 
-    /* Print styles for BAST Digital */
+    /* Print styles for BAST Digital (PBI 15) */
     @media print {
       body * {
         visibility: hidden;
@@ -1617,8 +1617,17 @@
         top: 0;
         width: 100%;
         background: #ffffff;
+        display: block !important;
+        opacity: 1 !important;
+        padding: 0 !important;
       }
-      .modal-foot, .modal-head button {
+      #bastDigitalModal .modal-box {
+        max-width: 100% !important;
+        box-shadow: none !important;
+        border: none !important;
+        padding: 24px !important;
+      }
+      .modal-foot, .modal-head button, .btn-table-action, .toast {
         display: none !important;
       }
     }
@@ -1884,11 +1893,14 @@
         <div class="alarm-banner-title">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="alarm-icon"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           <div>
-            <div style="font-size:13px; font-weight:700;">PERINGATAN DARURAT: Ekskursi Suhu Rantai Dingin Terdeteksi!</div>
-            <div style="font-size:11.5px; opacity:0.9;">Suhu thermo-box melampaui batas aman (+2.0°C s.d +8.0°C). Tindakan mitigasi segera diperlukan.</div>
+            <div style="font-size:13px; font-weight:700;" id="alarmBannerHeading">PERINGATAN DARURAT: Ekskursi Suhu Rantai Dingin Terdeteksi!</div>
+            <div style="font-size:11.5px; opacity:0.9;" id="alarmBannerSubheading">Suhu thermo-box melampaui batas aman (+2.0°C s.d +8.0°C). Tindakan mitigasi segera diperlukan.</div>
           </div>
         </div>
-        <button class="btn-table-action" onclick="dismissTempAlarmBanner()" style="color:#b91c1c; border-color:#fca5a5; background:#fff;" title="Acknowledge &amp; Sembunyikan Banner">&times;</button>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="tag tag-danger" id="alarmSeverityBadge" style="background:#dc2626; color:#fff; font-weight:700; font-size:11px; padding:3px 8px;">SEVERITY: KRITIS</span>
+          <button class="btn-table-action" onclick="dismissTempAlarmBanner()" style="color:#b91c1c; border-color:#fca5a5; background:#fff;" title="Acknowledge &amp; Sembunyikan Banner">&times;</button>
+        </div>
       </div>
 
       <div class="alarm-banner-details">
@@ -2330,7 +2342,7 @@
                   <th>Tindakan Mitigasi</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody id="incidentLogTableBody">
                 <tr>
                   <td>24 Okt 2026 14:15 WIB</td>
                   <td><span class="batch-code">BOX-JBR-02</span></td>
@@ -3320,8 +3332,14 @@
             <!-- PAD 1: PETUGAS PUSKESMAS -->
             <div style="border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:10px; background:#ffffff;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                <span style="font-size:11.5px; font-weight:600; color:var(--text-main);">Petugas Faskes Penerima</span>
-                <button type="button" class="btn-table-action" onclick="clearCanvasSignature('sigCanvasPuskesmas')" style="font-size:10.5px; padding:2px 6px;">Bersihkan</button>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <span style="font-size:11.5px; font-weight:600; color:var(--text-main);">Petugas Faskes Penerima</span>
+                  <span id="puskSigSavedBadge" class="tag tag-success" style="display:none; font-size:10px; padding:1px 6px;">Tersimpan ✓</span>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn-table-action" onclick="clearCanvasSignature('sigCanvasPuskesmas')" style="font-size:10.5px; padding:2px 6px;">Bersihkan</button>
+                  <button type="button" class="btn-table-action" onclick="saveSignature('sigCanvasPuskesmas')" id="btnSaveSigPuskesmas" style="font-size:10.5px; padding:2px 6px; color:var(--primary); font-weight:600;">Simpan Tanda Tangan</button>
+                </div>
               </div>
               <canvas id="sigCanvasPuskesmas" width="300" height="90" style="border:1px dashed var(--border-color); border-radius:4px; width:100%; height:90px; background:#fcfdfd; cursor:crosshair;"></canvas>
               <div style="margin-top:6px; font-size:11px; color:var(--text-muted); display:flex; justify-content:space-between;">
@@ -3333,8 +3351,14 @@
             <!-- PAD 2: DRIVER EKSPEDISI -->
             <div style="border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:10px; background:#ffffff;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                <span style="font-size:11.5px; font-weight:600; color:var(--text-main);">Kurir / Driver Ekspedisi</span>
-                <button type="button" class="btn-table-action" onclick="clearCanvasSignature('sigCanvasDriver')" style="font-size:10.5px; padding:2px 6px;">Bersihkan</button>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <span style="font-size:11.5px; font-weight:600; color:var(--text-main);">Kurir / Driver Ekspedisi</span>
+                  <span id="driverSigSavedBadge" class="tag tag-success" style="display:none; font-size:10px; padding:1px 6px;">Tersimpan ✓</span>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn-table-action" onclick="clearCanvasSignature('sigCanvasDriver')" style="font-size:10.5px; padding:2px 6px;">Bersihkan</button>
+                  <button type="button" class="btn-table-action" onclick="saveSignature('sigCanvasDriver')" id="btnSaveSigDriver" style="font-size:10.5px; padding:2px 6px; color:var(--primary); font-weight:600;">Simpan Tanda Tangan</button>
+                </div>
               </div>
               <canvas id="sigCanvasDriver" width="300" height="90" style="border:1px dashed var(--border-color); border-radius:4px; width:100%; height:90px; background:#fcfdfd; cursor:crosshair;"></canvas>
               <div style="margin-top:6px; font-size:11px; color:var(--text-muted); display:flex; justify-content:space-between;">
@@ -3349,6 +3373,10 @@
 
       <div class="modal-foot">
         <button class="btn btn-secondary" onclick="closeModal('bastDigitalModal')">Batal</button>
+        <button class="btn btn-secondary" onclick="printBastDocument()" id="btnPrintBast" title="Cetak Dokumen BAST (PDF)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
+          <span>Cetak BAST (PDF)</span>
+        </button>
         <button class="btn btn-primary" onclick="confirmAndPrintBast()" id="btnConfirmBast">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
           <span>Konfirmasi Penerimaan Fisik &amp; Cetak BAST Digital</span>
@@ -4431,6 +4459,20 @@
       if (ov3) ov3.innerText = temps[2] + '°C';
       if (ov4) ov4.innerText = temps[3] + '°C';
 
+      // Update newly paired sensors in state.sensors and UI
+      if (Array.isArray(state.sensors)) {
+        state.sensors.forEach(s => {
+          const safeId = s.id.replace(/[^a-zA-Z0-9]/g, '_');
+          const cardTemp = document.getElementById('sensorVal_' + safeId);
+          const ovTemp = document.getElementById('ovTemp_' + safeId);
+          if (cardTemp) {
+            const fluctuated = (s.temp + (Math.random() * 0.4 - 0.2)).toFixed(1);
+            cardTemp.innerText = fluctuated + '°C';
+            if (ovTemp) ovTemp.innerText = fluctuated + '°C';
+          }
+        });
+      }
+
       const avg = ((parseFloat(temps[0]) + parseFloat(temps[1]) + parseFloat(temps[2]) + parseFloat(temps[3])) / 4).toFixed(1);
       const kpiAvg = document.getElementById('kpiAvgTemp');
       if (kpiAvg) kpiAvg.innerHTML = avg + '°C <span class="metric-unit">Rata-rata</span>';
@@ -4623,17 +4665,29 @@
       const jsDest = safeDest.replace(/'/g, "\\'");
 
       // Check if this sensor is already active
-      if (document.getElementById('sensorBox-' + safeId) || document.getElementById('pair-row-' + safeId)) {
-        showToast('Sensor Telah Terkait', 'Sensor ' + sensorId + ' sudah aktif terpasang pada ' + thermoBox + '.');
+      const existingSensor = Array.isArray(state.sensors) ? state.sensors.find(s => s.id === sensorId) : null;
+      if (existingSensor || document.getElementById('sensorBox-' + safeId) || document.getElementById('pair-row-' + safeId)) {
+        showToast('Sensor Telah Terkait', 'Sensor ' + sensorId + ' sudah aktif terpasang pada ' + (existingSensor && existingSensor.thermoBox ? existingSensor.thermoBox : thermoBox) + '.');
         closeModal('pairingSensorModal');
         return;
       }
 
-      // 1. Add to state.sensors
+      // Check if this thermo-box already has an active sensor assigned
+      const existingBox = Array.isArray(state.sensors) ? state.sensors.find(s => s.thermoBox === thermoBox) : null;
+      if (existingBox) {
+        showToast('Thermo-Box Sedang Digunakan', 'Thermo-box ' + thermoBox + ' sudah dipasangkan dengan sensor ' + existingBox.id + '. Gunakan unit thermo-box lain.');
+        return;
+      }
+
+      // 1. Add to state.sensors with rich cargo and route metadata
       if (Array.isArray(state.sensors)) {
         state.sensors.push({
           id: sensorId,
           thermoBox: thermoBox,
+          batchCode: batchCode,
+          vaccineName: vaccineName,
+          origin: origin,
+          dest: dest,
           temp: sensorInfo.baselineTemp,
           status: 'Aman'
         });
@@ -4732,6 +4786,8 @@
       }
     }
 
+    let activeAlarm = null;
+
     function triggerTempExcursion(sensorId = 'BOX-JBR-02', breachTemp = 9.4) {
       const banner = document.getElementById('tempAlarmBanner');
       if (banner) {
@@ -4739,50 +4795,165 @@
         banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
 
+      const isColdBreach = breachTemp < 2.0;
+      const isHeatBreach = breachTemp > 8.0;
+      const isCritical = isColdBreach || isHeatBreach;
+      const breachType = isHeatBreach ? 'Ekskursi Panas Kritis!' : (isColdBreach ? 'Ekskursi Beku Kritis!' : 'Peringatan Fluktuasi Suhu');
+
+      // Resolve sensor metadata dynamically
+      let batchCode = 'LOT-POL-2403-B';
+      let batchText = 'LOT-POL-2403-B (Polio Oral nOPV2)';
+      let gpsLocation = 'Armada Truk Box 02 &bull; Klakah, Lumajang (KM 42)';
+      let driverName = 'Driver Sugeng (Truk 02, HP: 0812-3456-7890)';
+      let checkpoint = 'check-point Klakah';
+
+      if (sensorId === 'BOX-JBR-02') {
+        batchCode = 'LOT-POL-2403-B';
+        batchText = 'LOT-POL-2403-B (Polio Oral nOPV2)';
+        gpsLocation = 'Armada Truk Box 02 &bull; Klakah, Lumajang (KM 42)';
+        driverName = 'Driver Sugeng (Truk 02, HP: 0812-3456-7890)';
+        checkpoint = 'check-point Klakah';
+      } else if (sensorId === 'BOX-SBY-01') {
+        batchCode = 'LOT-BCG-2401-A';
+        batchText = 'LOT-BCG-2401-A (Vaksin BCG)';
+        gpsLocation = 'Armada Truk Box 01 &bull; Tol Gempol (KM 14)';
+        driverName = 'Driver Sugeng Wahyudi (Truk 01, HP: 0812-3456-7890)';
+        checkpoint = 'check-point Gempol';
+      } else if (sensorId === 'BOX-MLG-04') {
+        batchCode = 'LOT-CR-2402-C';
+        batchText = 'LOT-CR-2402-C (Campak-Rubella)';
+        gpsLocation = 'Armada Truk Box 04 &bull; Lawang, Malang (KM 28)';
+        driverName = 'Driver Bambang (Truk 04, HP: 0813-9876-5432)';
+        checkpoint = 'check-point Lawang';
+      } else {
+        const paired = Array.isArray(state.sensors) ? state.sensors.find(s => s.id === sensorId) : null;
+        if (paired) {
+          batchCode = paired.batchCode || 'LOT-BCG-2401-A';
+          batchText = batchCode + (paired.vaccineName ? ' (' + paired.vaccineName + ')' : '');
+          gpsLocation = (paired.thermoBox || 'Thermo-Box') + ' &bull; Jalur Rute ' + (paired.dest || 'Faskes');
+          driverName = 'Driver Armada Distribusi (HP: 0812-9988-7766)';
+          checkpoint = 'pos check-point terdekat';
+        }
+      }
+
+      activeAlarm = {
+        sensorId,
+        breachTemp,
+        isCritical,
+        isHeatBreach,
+        isColdBreach,
+        batchCode,
+        batchText,
+        gpsLocation,
+        driverName,
+        checkpoint
+      };
+
       // Update banner details
       const sensorEl = document.getElementById('alarmSensorId');
       const batchEl = document.getElementById('alarmBatchCode');
       const tempEl = document.getElementById('alarmTempRecorded');
       const gpsEl = document.getElementById('alarmGpsLocation');
       const timeEl = document.getElementById('alarmTimestamp');
+      const headingEl = document.getElementById('alarmBannerHeading');
+      const subheadEl = document.getElementById('alarmBannerSubheading');
+      const severityEl = document.getElementById('alarmSeverityBadge');
 
       const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+      if (headingEl) {
+        headingEl.innerText = isHeatBreach ? 'PERINGATAN DARURAT: Ekskursi Panas Rantai Dingin Terdeteksi!' : (isColdBreach ? 'PERINGATAN DARURAT: Ekskursi Suhu Beku Rantai Dingin Terdeteksi!' : 'PERINGATAN: Fluktuasi Suhu Mendekati Batas Kritis!');
+      }
+      if (subheadEl) {
+        subheadEl.innerText = 'Suhu thermo-box melampaui batas aman (+2.0°C s.d +8.0°C). Tindakan mitigasi segera diperlukan.';
+      }
+      if (severityEl) {
+        severityEl.innerText = isCritical ? 'SEVERITY: KRITIS' : 'SEVERITY: WASPADA';
+        severityEl.style.background = isCritical ? '#dc2626' : '#d97706';
+      }
       if (sensorEl) sensorEl.innerText = sensorId;
-      if (batchEl) batchEl.innerText = 'LOT-POL-2403-B (Polio Oral nOPV2)';
-      if (tempEl) tempEl.innerHTML = '+' + breachTemp + '°C <span style="font-size:11px; font-weight:normal;">(Ekskursi Panas Kritis!)</span>';
-      if (gpsEl) gpsEl.innerHTML = 'Armada Truk Box 02 &bull; Klakah, Lumajang (KM 42)';
+      if (batchEl) batchEl.innerText = batchText;
+      if (tempEl) {
+        const sign = breachTemp > 0 ? '+' : '';
+        tempEl.innerHTML = sign + breachTemp + '°C <span style="font-size:11px; font-weight:normal;">(' + breachType + ')</span>';
+      }
+      if (gpsEl) gpsEl.innerHTML = gpsLocation;
       if (timeEl) timeEl.innerText = 'Hari ini ' + nowStr;
 
-      // Update sensorBox3 visual card
-      const sVal3 = document.getElementById('sensorVal3');
-      const sBadge3 = document.getElementById('sensorBadge3');
-      const sBox3 = document.getElementById('sensorBox3');
-      if (sVal3) {
-        sVal3.innerText = breachTemp + '°C';
-        sVal3.className = 'sensor-temp danger';
-      }
-      if (sBadge3) {
-        sBadge3.innerText = 'Ekskursi ' + breachTemp + '°C';
-        sBadge3.className = 'sensor-badge badge-warning';
-        sBadge3.style.background = 'var(--temp-danger-bg)';
-        sBadge3.style.color = 'var(--temp-danger)';
-        sBadge3.style.borderColor = 'var(--temp-danger-border)';
-      }
-      if (sBox3) {
-        sBox3.style.borderColor = 'var(--temp-danger-border)';
-        sBox3.style.background = '#fff8f8';
+      // Update visual card for the sensor
+      const safeId = sensorId.replace(/[^a-zA-Z0-9]/g, '_');
+      if (sensorId === 'BOX-JBR-02') {
+        const sVal3 = document.getElementById('sensorVal3');
+        const sBadge3 = document.getElementById('sensorBadge3');
+        const sBox3 = document.getElementById('sensorBox3');
+        if (sVal3) {
+          sVal3.innerText = breachTemp + '°C';
+          sVal3.className = 'sensor-temp danger';
+        }
+        if (sBadge3) {
+          sBadge3.innerText = 'Ekskursi ' + breachTemp + '°C';
+          sBadge3.className = 'sensor-badge badge-warning';
+          sBadge3.style.background = 'var(--temp-danger-bg)';
+          sBadge3.style.color = 'var(--temp-danger)';
+          sBadge3.style.borderColor = 'var(--temp-danger-border)';
+        }
+        if (sBox3) {
+          sBox3.style.borderColor = 'var(--temp-danger-border)';
+          sBox3.style.background = '#fff8f8';
+        }
+        const ov3 = document.getElementById('nodeTemp3');
+        if (ov3) {
+          ov3.innerText = breachTemp + '°C';
+          ov3.className = 'text-warning';
+          ov3.style.color = '#dc2626';
+        }
+      } else if (sensorId === 'BOX-SBY-01') {
+        const sVal1 = document.getElementById('sensorVal1');
+        const sBadge1 = document.getElementById('sensorBadge1');
+        const sBox1 = document.getElementById('sensorBox1');
+        if (sVal1) { sVal1.innerText = breachTemp + '°C'; sVal1.className = 'sensor-temp danger'; }
+        if (sBadge1) { sBadge1.innerText = 'Ekskursi ' + breachTemp + '°C'; sBadge1.className = 'sensor-badge badge-warning'; }
+        if (sBox1) { sBox1.style.borderColor = 'var(--temp-danger-border)'; }
+        const ov1 = document.getElementById('nodeTemp1');
+        if (ov1) { ov1.innerText = breachTemp + '°C'; ov1.style.color = '#dc2626'; }
+      } else if (sensorId === 'BOX-MLG-04') {
+        const sVal2 = document.getElementById('sensorVal2');
+        const sBadge2 = document.getElementById('sensorBadge2');
+        const sBox2 = document.getElementById('sensorBox2');
+        if (sVal2) { sVal2.innerText = breachTemp + '°C'; sVal2.className = 'sensor-temp danger'; }
+        if (sBadge2) { sBadge2.innerText = 'Ekskursi ' + breachTemp + '°C'; sBadge2.className = 'sensor-badge badge-warning'; }
+        if (sBox2) { sBox2.style.borderColor = 'var(--temp-danger-border)'; }
+        const ov2 = document.getElementById('nodeTemp2');
+        if (ov2) { ov2.innerText = breachTemp + '°C'; ov2.style.color = '#dc2626'; }
+      } else {
+        const cVal = document.getElementById('sensorVal_' + safeId);
+        const cBadge = document.getElementById('sensorBadge_' + safeId);
+        const cBox = document.getElementById('sensorBox-' + safeId);
+        if (cVal) { cVal.innerText = breachTemp + '°C'; cVal.className = 'sensor-temp danger'; }
+        if (cBadge) { cBadge.innerText = 'Ekskursi ' + breachTemp + '°C'; cBadge.className = 'sensor-badge badge-warning'; }
+        if (cBox) { cBox.style.borderColor = 'var(--temp-danger-border)'; cBox.style.background = '#fff8f8'; }
+        const cOv = document.getElementById('ovTemp_' + safeId);
+        if (cOv) { cOv.innerText = breachTemp + '°C'; cOv.style.color = '#dc2626'; }
       }
 
-      // Update overview dashboard table if present
-      const ov3 = document.getElementById('nodeTemp3');
-      if (ov3) {
-        ov3.innerText = breachTemp + '°C';
-        ov3.className = 'text-warning';
-        ov3.style.color = '#dc2626';
+      // Logging otomatis insiden deviasi suhu ke log cold chain (AC 2)
+      const incidentBody = document.getElementById('incidentLogTableBody');
+      if (incidentBody) {
+        const tr = document.createElement('tr');
+        tr.id = 'incident-row-' + safeId;
+        const sign = breachTemp > 0 ? '+' : '';
+        tr.innerHTML = 
+          '<td>Hari ini ' + nowStr + '</td>' +
+          '<td><span class="batch-code">' + escapeHtml(sensorId) + '</span></td>' +
+          '<td>' + escapeHtml(batchCode) + '</td>' +
+          '<td><span style="color:#dc2626; font-weight:700;">' + sign + breachTemp + '°C</span> (' + (isHeatBreach ? 'Ekskursi Panas' : (isColdBreach ? 'Ekskursi Beku' : 'Deviasi')) + ')</td>' +
+          '<td><span class="tag tag-danger" id="inc-status-' + safeId + '">Perlu Mitigasi</span></td>' +
+          '<td id="inc-action-' + safeId + '">Peringatan darurat aktif &bull; ' + escapeHtml(driverName.split('(')[0].trim()) + '</td>';
+        incidentBody.prepend(tr);
       }
 
       playAlarmChime();
-      showToast("ALARM SUHU KRITIS!", "Sensor " + sensorId + " terdeteksi " + breachTemp + "°C! Melebihi ambang batas aman (+8.0°C).");
+      const toastLimitMsg = isHeatBreach ? "Melebihi ambang batas aman (+8.0°C)." : (isColdBreach ? "Di bawah ambang batas aman (+2.0°C)." : "Mendekati ambang batas kritis.");
+      showToast("ALARM SUHU KRITIS!", "Sensor " + sensorId + " terdeteksi " + breachTemp + "°C! " + toastLimitMsg);
     }
 
     function dismissTempAlarmBanner() {
@@ -4792,19 +4963,42 @@
     }
 
     function contactDriverColdCheck() {
+      const alarm = activeAlarm || {
+        driverName: 'Driver Sugeng (Truk 02, HP: 0812-3456-7890)',
+        checkpoint: 'check-point Klakah'
+      };
       showToast(
         "Instruksi Mitigasi Terkirim",
-        "Panggilan darurat terhubung ke Driver Sugeng (Truk 02, HP: 0812-3456-7890). Instruksi: Cek kompresor & tambah cadangan ice-gel di check-point Klakah."
+        "Panggilan darurat terhubung ke " + alarm.driverName + ". Instruksi: Cek kompresor & tambah cadangan ice-gel di " + alarm.checkpoint + "."
       );
     }
 
     function quarantineAffectedBatch() {
-      const batchCode = 'LOT-POL-2403-B';
-      const sBadge3 = document.getElementById('sensorBadge3');
-      if (sBadge3) {
-        sBadge3.innerText = 'Terkarantina (Suhu Rusak)';
-        sBadge3.style.background = '#fee2e2';
-        sBadge3.style.color = '#991b1b';
+      const alarm = activeAlarm || {
+        sensorId: 'BOX-JBR-02',
+        batchCode: 'LOT-POL-2403-B'
+      };
+      const batchCode = alarm.batchCode || 'LOT-POL-2403-B';
+      const sensorId = alarm.sensorId || 'BOX-JBR-02';
+      const safeId = sensorId.replace(/[^a-zA-Z0-9]/g, '_');
+
+      // Update sensor badge
+      if (sensorId === 'BOX-JBR-02') {
+        const sBadge3 = document.getElementById('sensorBadge3');
+        if (sBadge3) {
+          sBadge3.innerText = 'Terkarantina (Suhu Rusak)';
+          sBadge3.style.background = '#fee2e2';
+          sBadge3.style.color = '#991b1b';
+        }
+      } else if (sensorId === 'BOX-SBY-01') {
+        const sBadge1 = document.getElementById('sensorBadge1');
+        if (sBadge1) { sBadge1.innerText = 'Terkarantina (Suhu Rusak)'; sBadge1.style.background = '#fee2e2'; sBadge1.style.color = '#991b1b'; }
+      } else if (sensorId === 'BOX-MLG-04') {
+        const sBadge2 = document.getElementById('sensorBadge2');
+        if (sBadge2) { sBadge2.innerText = 'Terkarantina (Suhu Rusak)'; sBadge2.style.background = '#fee2e2'; sBadge2.style.color = '#991b1b'; }
+      } else {
+        const cBadge = document.getElementById('sensorBadge_' + safeId);
+        if (cBadge) { cBadge.innerText = 'Terkarantina (Suhu Rusak)'; cBadge.style.background = '#fee2e2'; cBadge.style.color = '#991b1b'; }
       }
 
       // Update FEFO Table row if exists
@@ -4816,6 +5010,19 @@
         if (actionCell) actionCell.innerHTML = '<button class="btn-table-action" disabled style="opacity:0.5; color:#991b1b;">Terkunci</button>';
       }
 
+      // Update incident audit log status
+      const incStatus = document.getElementById('inc-status-' + safeId);
+      const incAction = document.getElementById('inc-action-' + safeId);
+      if (incStatus) {
+        incStatus.className = 'tag tag-warning';
+        incStatus.style.background = '#fee2e2';
+        incStatus.style.color = '#991b1b';
+        incStatus.innerText = 'Terkarantina (PBI 10)';
+      }
+      if (incAction) {
+        incAction.innerText = 'Muatan batch dikunci dari sistem FEFO demi keamanan pasien.';
+      }
+
       dismissTempAlarmBanner();
       showToast("Muatan Dikarantina (PBI 10)", "Batch " + batchCode + " resmi dikunci dan dikarantina dari sistem FEFO demi keamanan pasien.");
     }
@@ -4824,10 +5031,25 @@
        PBI 15: VERIFIKASI BAST DIGITAL & KEPATUHAN MUTU SUHU FASKES
        Fitur: Modal BAST Digital, Verifikasi Suhu Perjalanan, & Canvas Tanda Tangan
        ======================================================== */
-    let canvasPuskesmasInited = false;
-    let canvasDriverInited = false;
+    let currentBastContext = null;
 
-    function openBastModal() {
+    function openBastModal(customContext = null) {
+      if (customContext) {
+        currentBastContext = customContext;
+      } else {
+        currentBastContext = {
+          sensorId: 'BOX-SBY-01',
+          thermoBox: 'TBX-SBY-01',
+          vaccineName: '1.200 vial BCG',
+          batchCode: 'LOT-BCG-2401-A',
+          faskesName: 'Puskesmas Wonokromo',
+          tempAvg: '+4.5°C',
+          statusBadgeId: 'bastStatusBadge1',
+          btnRowId: 'btnOpenBastRow1',
+          faskesStatusId: 'wonokromoAllocStatus',
+          faskesBtnId: 'btnBastWonokromo'
+        };
+      }
       openModal('bastDigitalModal');
       setTimeout(() => {
         initSignaturePad('sigCanvasPuskesmas');
@@ -4868,7 +5090,27 @@
     };
 
     function openBastModalForSensor(sensorId, thermoBox, vaccineName, batchCode, origin, dest) {
-      var trip = sensorTripRegistry[sensorId] || sensorTripRegistry['BOX-SBY-01'];
+      var trip = sensorTripRegistry[sensorId] || {
+        docNumber: 'BAST/2026/VK-JTM/' + String(Math.floor(Math.random() * 800) + 400).padStart(4, '0'),
+        arrivalTime: 'Waktu Tiba: ' + new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+        gudang: origin || 'Gudang Regional Surabaya',
+        driver: 'Truk Pendingin L-9821-VK &bull; Sugeng Wahyudi',
+        tripDuration: '05:30 s.d ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB (1 Jam 45 Menit)',
+        tempMin: '+3.2°C', tempAvg: '+4.5°C', tempMax: '+6.8°C'
+      };
+
+      currentBastContext = {
+        sensorId: sensorId,
+        thermoBox: thermoBox,
+        vaccineName: vaccineName,
+        batchCode: batchCode,
+        faskesName: dest,
+        tempAvg: trip.tempAvg,
+        statusBadgeId: 'bastStatusBadge1',
+        btnRowId: 'btnOpenBastRow1',
+        faskesStatusId: (dest && dest.includes('Wonokromo')) ? 'wonokromoAllocStatus' : null,
+        faskesBtnId: (dest && dest.includes('Wonokromo')) ? 'btnBastWonokromo' : null
+      };
 
       // Populate header fields
       var elDocNum = document.getElementById('bastDocNumber');
@@ -4913,7 +5155,7 @@
       clearCanvasSignature('sigCanvasDriver', true);
 
       // Open the modal
-      openBastModal();
+      openBastModal(currentBastContext);
     }
 
     function initSignaturePad(canvasId) {
@@ -4921,6 +5163,8 @@
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+
+      canvas.style.touchAction = 'none';
 
       let isDrawing = false;
       let lastX = 0;
@@ -4933,8 +5177,9 @@
 
       function getPos(e) {
         const rect = canvas.getBoundingClientRect();
-        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        const touch = (e.touches && e.touches[0]) ? e.touches[0] : ((e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0] : null);
+        const clientX = touch ? touch.clientX : e.clientX;
+        const clientY = touch ? touch.clientY : e.clientY;
         return {
           x: (clientX - rect.left) * (canvas.width / rect.width),
           y: (clientY - rect.top) * (canvas.height / rect.height)
@@ -4977,6 +5222,39 @@
       canvas.addEventListener('touchstart', startDraw, { passive: false });
       canvas.addEventListener('touchmove', draw, { passive: false });
       canvas.addEventListener('touchend', stopDraw);
+      canvas.addEventListener('touchcancel', stopDraw);
+    }
+
+    function isCanvasSigned(canvasId) {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return false;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < imgData.length; i += 4) {
+        if (imgData[i] > 20) return true;
+      }
+      return false;
+    }
+
+    function saveSignature(canvasId) {
+      if (!isCanvasSigned(canvasId)) {
+        showToast("Tanda Tangan Kosong", "Silakan bubuhkan tanda tangan terlebih dahulu pada canvas.");
+        return false;
+      }
+      const isPusk = canvasId.includes('Puskesmas');
+      const badgeId = isPusk ? 'puskSigSavedBadge' : 'driverSigSavedBadge';
+      const badge = document.getElementById(badgeId);
+      if (badge) {
+        badge.style.display = 'inline-block';
+        badge.innerText = 'Tersimpan ✓';
+      }
+      showToast("Tanda Tangan Tersimpan", "Tanda tangan digital " + (isPusk ? "Petugas Faskes" : "Kurir / Driver") + " berhasil diverifikasi & disimpan.");
+      return true;
+    }
+
+    function printBastDocument() {
+      window.print();
     }
 
     function clearCanvasSignature(canvasId, silent = false) {
@@ -4984,8 +5262,12 @@
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const isPusk = canvasId.includes('Puskesmas');
+      const badgeId = isPusk ? 'puskSigSavedBadge' : 'driverSigSavedBadge';
+      const badge = document.getElementById(badgeId);
+      if (badge) badge.style.display = 'none';
       if (!silent) {
-        showToast("Canvas Dibersihkan", "Area tanda tangan " + (canvasId.includes('Puskesmas') ? 'Petugas' : 'Driver') + " siap ditandatangani ulang.");
+        showToast("Canvas Dibersihkan", "Area tanda tangan " + (isPusk ? 'Petugas' : 'Driver') + " siap ditandatangani ulang.");
       }
     }
 
@@ -5016,42 +5298,80 @@
           ctx.lineTo(210, 65);
         }
         ctx.stroke();
+
+        const badgeId = idx === 0 ? 'puskSigSavedBadge' : 'driverSigSavedBadge';
+        const badge = document.getElementById(badgeId);
+        if (badge) {
+          badge.style.display = 'inline-block';
+          badge.innerText = 'Tersimpan ✓';
+        }
       });
       showToast("Tanda Tangan Demo Terisi", "Tanda tangan Petugas Faskes dan Kurir terverifikasi secara digital.");
     }
 
-    function confirmAndPrintBast() {
+    function confirmAndPrintBast(autoPrint = false) {
+      // Validasi tanda tangan digital wajib dibubuhkan sebelum pengesahan
+      const hasPuskSig = isCanvasSigned('sigCanvasPuskesmas');
+      const hasDriverSig = isCanvasSigned('sigCanvasDriver');
+      if (!hasPuskSig || !hasDriverSig) {
+        showToast("Tanda Tangan Belum Lengkap", "Tanda tangan Petugas Faskes dan Kurir Driver wajib dibubuhkan sebelum pengesahan BAST.");
+        return false;
+      }
+
+      const ctx = currentBastContext || {
+        vaccineName: '1.200 vial BCG',
+        faskesName: 'Puskesmas Wonokromo',
+        tempAvg: '+4.5°C',
+        statusBadgeId: 'bastStatusBadge1',
+        btnRowId: 'btnOpenBastRow1',
+        faskesStatusId: 'wonokromoAllocStatus',
+        faskesBtnId: 'btnBastWonokromo'
+      };
+
       // 1. Update BAST status badge in Faskes BAST panel
-      const badge = document.getElementById('bastStatusBadge1');
-      if (badge) {
-        badge.className = 'tag tag-success';
-        badge.innerText = 'BAST Sah & Terverifikasi';
+      if (ctx.statusBadgeId) {
+        const badge = document.getElementById(ctx.statusBadgeId);
+        if (badge) {
+          badge.className = 'tag tag-success';
+          badge.innerText = 'BAST Sah & Terverifikasi';
+        }
       }
 
-      const btnRow1 = document.getElementById('btnOpenBastRow1');
-      if (btnRow1) {
-        btnRow1.innerText = 'Lihat Berkas BAST Sah';
-        btnRow1.style.background = '#fff';
-        btnRow1.style.color = 'var(--primary)';
+      if (ctx.btnRowId) {
+        const btnRow = document.getElementById(ctx.btnRowId);
+        if (btnRow) {
+          btnRow.innerText = 'Lihat Berkas BAST Sah';
+          btnRow.style.background = '#fff';
+          btnRow.style.color = 'var(--primary)';
+        }
       }
 
-      // 2. Update Puskesmas Wonokromo table row
-      const wonoStatus = document.getElementById('wonokromoAllocStatus');
-      if (wonoStatus) {
-        wonoStatus.className = 'tag tag-success';
-        wonoStatus.innerText = 'Diterima & BAST Sah (Suhu 100% Aman)';
+      // 2. Update specific Faskes table row
+      if (ctx.faskesStatusId) {
+        const fStatus = document.getElementById(ctx.faskesStatusId);
+        if (fStatus) {
+          fStatus.className = 'tag tag-success';
+          fStatus.innerText = 'Diterima & BAST Sah (Suhu 100% Aman)';
+        }
       }
-      const wonoBtn = document.getElementById('btnBastWonokromo');
-      if (wonoBtn) {
-        wonoBtn.innerText = 'BAST Selesai';
-        wonoBtn.style.opacity = '0.7';
+      if (ctx.faskesBtnId) {
+        const fBtn = document.getElementById(ctx.faskesBtnId);
+        if (fBtn) {
+          fBtn.innerText = 'BAST Selesai';
+          fBtn.style.opacity = '0.7';
+        }
+      }
+
+      if (autoPrint) {
+        window.print();
       }
 
       closeModal('bastDigitalModal');
       showToast(
         "BAST Digital Sah & Diterima",
-        "Serah terima 1.200 vial BCG di Puskesmas Wonokromo resmi disahkan! Kepatuhan suhu rata-rata +4.5°C lolos uji audit 100%."
+        "Serah terima " + (ctx.vaccineName || '1.200 vial BCG') + " di " + (ctx.faskesName || 'Puskesmas Wonokromo') + " resmi disahkan! Kepatuhan suhu rata-rata " + (ctx.tempAvg || '+4.5°C') + " lolos uji audit 100%."
       );
+      return true;
     }
 
     // Bootstrap Auth on Load
