@@ -1,0 +1,18 @@
+{
+  "name": "vaxchain-id",
+  "version": "1.0.0",
+  "description": "VaxChain ID - Sistem Manajemen Logistik & Rantai Pendingin Vaksin",
+  "main": "index.html",
+  "scripts": {
+    "dev": "node dev-server.js",
+    "start": "node dev-server.js",
+    "test": "node test_in_chrome.js"
+  },
+  "keywords": [
+    "vaxchain",
+    "cold-chain",
+    "vaccine-distribution"
+  ],
+  "author": "Kelompok BC - SI4803",
+  "license": "ISC"
+}
