@@ -88,13 +88,16 @@ async function run() {
 
     await sleep(1000);
 
-    // 1. Initial login as Dinkes
+    // 1. Initial login as Dinkes & reset state for idempotent test
     console.log('\n--- STEP 1: Login as Dinkes & Initial Feed Verification ---');
     const loginResult = await evaluate(`
       (async () => {
+        localStorage.removeItem(ALOKASI_KEY);
+        applyAlokasiData(defaultAlokasi());
         selectDemoRole('dinkes');
         await handleLoginSubmit();
         navigateTo('faskes');
+        renderAlokasi();
         return {
           role: state.role,
           activeView: state.currentView,
