@@ -1420,6 +1420,209 @@
       line-height: 1.5;
     }
 
+    /* ========================================================
+       PBI S1-07: PAIRING IOT SENSOR & TELEMETRY STYLES
+       ======================================================== */
+    .diagnostic-preview-card {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .diagnostic-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .diagnostic-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .diagnostic-meta-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .diagnostic-meta-value {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-bar-track {
+      width: 44px;
+      height: 6px;
+      background: var(--border-color);
+      border-radius: 3px;
+      overflow: hidden;
+      display: inline-block;
+    }
+
+    .mini-bar-fill {
+      height: 100%;
+      background: var(--primary);
+      border-radius: 3px;
+    }
+
+    /* ========================================================
+       PBI 9: TEMPERATURE ALARM EMERGENCY BANNER
+       ======================================================== */
+    .temp-alarm-banner {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: var(--radius-md);
+      margin: 16px 24px 0 24px;
+      padding: 14px 18px;
+      color: #dc2626;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 4px 12px rgba(220, 38, 38, 0.08);
+      animation: fadeInBanner 0.25s ease-out;
+    }
+
+    @keyframes fadeInBanner {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .alarm-banner-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .alarm-banner-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .alarm-icon {
+      width: 22px;
+      height: 22px;
+      color: #dc2626;
+      flex-shrink: 0;
+    }
+
+    .alarm-banner-details {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      background: #ffffff;
+      border: 1px solid #fee2e2;
+      border-radius: var(--radius-sm);
+      padding: 10px 14px;
+    }
+
+    .alarm-detail-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .alarm-detail-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #991b1b;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    .alarm-detail-val {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .alarm-banner-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-alarm {
+      padding: 6px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+    }
+
+    .btn-alarm svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    .btn-alarm-primary {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #dc2626;
+    }
+
+    .btn-alarm-primary:hover {
+      background: #b91c1c;
+      border-color: #b91c1c;
+    }
+
+    .btn-alarm-danger {
+      background: #ffffff;
+      color: #dc2626;
+      border-color: #fca5a5;
+    }
+
+    .btn-alarm-danger:hover {
+      background: #fef2f2;
+      border-color: #dc2626;
+    }
+
+    .btn-alarm-secondary {
+      background: transparent;
+      color: #7f1d1d;
+      border-color: #fca5a5;
+    }
+
+    .btn-alarm-secondary:hover {
+      background: rgba(220, 38, 38, 0.05);
+    }
+
+    /* Print styles for BAST Digital */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #bastDigitalModal, #bastDigitalModal * {
+        visibility: visible;
+      }
+      #bastDigitalModal {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: #ffffff;
+      }
+      .modal-foot, .modal-head button {
+        display: none !important;
+      }
+    }
+
     /* RESPONSIVE */
     @media (max-width: 1100px) {
       .metrics-row { grid-template-columns: repeat(2, 1fr); }
@@ -1673,6 +1876,59 @@
       </div>
     </header>
 
+    <!-- ==============================================
+         EMERGENCY TEMPERATURE ALARM BANNER (PBI 9)
+         ============================================== -->
+    <aside class="temp-alarm-banner" id="tempAlarmBanner" style="display:none;" role="alert" aria-live="assertive">
+      <div class="alarm-banner-head">
+        <div class="alarm-banner-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="alarm-icon"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div>
+            <div style="font-size:13px; font-weight:700;">PERINGATAN DARURAT: Ekskursi Suhu Rantai Dingin Terdeteksi!</div>
+            <div style="font-size:11.5px; opacity:0.9;">Suhu thermo-box melampaui batas aman (+2.0°C s.d +8.0°C). Tindakan mitigasi segera diperlukan.</div>
+          </div>
+        </div>
+        <button class="btn-table-action" onclick="dismissTempAlarmBanner()" style="color:#b91c1c; border-color:#fca5a5; background:#fff;" title="Acknowledge &amp; Sembunyikan Banner">&times;</button>
+      </div>
+
+      <div class="alarm-banner-details">
+        <div class="alarm-detail-item">
+          <span class="alarm-detail-label">ID Sensor Telemetri</span>
+          <span class="alarm-detail-val" id="alarmSensorId">BOX-JBR-02</span>
+        </div>
+        <div class="alarm-detail-item">
+          <span class="alarm-detail-label">Batch Vaksin Terdampak</span>
+          <span class="alarm-detail-val" id="alarmBatchCode">LOT-POL-2403-B (Polio Oral nOPV2)</span>
+        </div>
+        <div class="alarm-detail-item">
+          <span class="alarm-detail-label">Suhu Ekskursi Tercatat</span>
+          <span class="alarm-detail-val" id="alarmTempRecorded" style="color:#b91c1c; font-size:13px; font-weight:800;">+9.4°C (Kritis &gt; 8.0°C)</span>
+        </div>
+        <div class="alarm-detail-item">
+          <span class="alarm-detail-label">Posisi Armada GPS</span>
+          <span class="alarm-detail-val" id="alarmGpsLocation">Armada Truk Box 02 &bull; Klakah, Lumajang (KM 42)</span>
+        </div>
+        <div class="alarm-detail-item">
+          <span class="alarm-detail-label">Waktu Penyimpangan</span>
+          <span class="alarm-detail-val" id="alarmTimestamp">26 Okt 2026 07:35 WIB</span>
+        </div>
+      </div>
+
+      <div class="alarm-banner-actions">
+        <button class="btn-alarm btn-alarm-primary" onclick="contactDriverColdCheck()" id="btnContactDriver">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span>Hubungi Pengemudi / Cek Pendingin</span>
+        </button>
+        <button class="btn-alarm btn-alarm-danger" onclick="quarantineAffectedBatch()" id="btnQuarantineBatch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Karantina Muatan Vaksin</span>
+        </button>
+        <button class="btn-alarm btn-alarm-secondary" onclick="dismissTempAlarmBanner()">
+          <span>Acknowledge</span>
+        </button>
+      </div>
+    </aside>
+
     <!-- CONTENT VIEWPORT -->
     <div class="view-container">
 
@@ -1871,7 +2127,15 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
               <span>Simulasi Ping Sensor</span>
             </button>
-            <button class="btn btn-primary" onclick="showToast('Threshold Sensor', 'Batas alarm dikonfigurasi pada rentang +2.0°C s.d +8.0°C.')">
+            <button class="btn btn-primary" onclick="openPairingSensorModal()" id="btnOpenPairingModal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              <span>Pairing Sensor Thermo-Box</span>
+            </button>
+            <button class="btn btn-secondary" onclick="triggerTempExcursion('BOX-JBR-02', 9.4)" id="btnSimulateBreachHeader" style="color:#dc2626; border-color:#fecaca;" title="Simulasi Suhu Ekskursi (+9.4°C)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span>Uji Suhu Ekskursi (+9.4°C)</span>
+            </button>
+            <button class="btn btn-secondary" onclick="showToast('Threshold Sensor', 'Batas alarm dikonfigurasi pada rentang +2.0°C s.d +8.0°C.')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
               <span>Kalibrasi Sensor</span>
             </button>
@@ -1886,7 +2150,7 @@
         </div>
 
         <!-- 4 LIVE SENSOR CARDS -->
-        <div class="telemetry-grid panel">
+        <div class="telemetry-grid panel" id="telemetryGrid">
           <div class="sensor-item" id="sensorBox1">
             <div class="sensor-header">
               <div>
@@ -1939,6 +2203,10 @@
               <span style="color:var(--temp-warning); font-weight:600">Baterai 76%</span>
               <span id="sensorTime3">Update: 5 dtk lalu</span>
             </div>
+            <button class="btn-table-action" onclick="triggerTempExcursion('BOX-JBR-02', 9.4)" id="btnSimulateBreachCard" style="width:100%; margin-top:4px; font-size:11px; color:#dc2626; border-color:#fecaca; background:#fff;" title="Uji Suhu Ekskursi (+9.4°C)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px; height:12px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span>Uji Suhu Ekskursi (+9.4°C)</span>
+            </button>
           </div>
 
           <div class="sensor-item" id="sensorBox4">
@@ -1957,6 +2225,87 @@
               <span>Main Power AC OK</span>
               <span id="sensorTime4">Sensor Statis</span>
             </div>
+          </div>
+        </div>
+
+        <!-- ==============================================
+             PBI S1-07: MATRIKS PAIRING SENSOR IOT DENGAN THERMO-BOX
+             ============================================== -->
+        <div class="panel" id="pairingMatrixPanel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              <span>Matriks Hubungan (Pairing) Sensor IoT &amp; Thermo-Box Muatan</span>
+            </div>
+            <button class="btn btn-primary" onclick="openPairingSensorModal()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              <span>Pairing Sensor Baru</span>
+            </button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="pairingTable">
+              <thead>
+                <tr>
+                  <th>Sensor ID IoT</th>
+                  <th>Nomor Thermo-Box</th>
+                  <th>Muatan / Batch Vaksin</th>
+                  <th>Rute Distribusi</th>
+                  <th>Kondisi Baterai &amp; Sinyal</th>
+                  <th>Status Pairing</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="pairingTableBody">
+                <tr id="pair-row-BOX-SBY-01">
+                  <td><strong>BOX-SBY-01</strong> <span style="font-size:10.5px; color:var(--text-soft);">(SHT40)</span></td>
+                  <td><span class="batch-code">TBX-SBY-01</span></td>
+                  <td>Vaksin BCG &bull; <span class="batch-code">LOT-BCG-2401-A</span></td>
+                  <td>Gudang Barat &rarr; Puskesmas Wonokromo</td>
+                  <td>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <span class="text-safe" style="font-size:11.5px; font-weight:600;">94%</span>
+                      <span style="font-size:11px; color:var(--text-muted);">&bull; LoRa Kuat</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-success">Terkait &amp; Aktif Merekam</span></td>
+                  <td>
+                    <button class="btn-table-action" onclick="openBastModalForSensor('BOX-SBY-01', 'TBX-SBY-01', 'Vaksin BCG', 'LOT-BCG-2401-A', 'Gudang Barat', 'Puskesmas Wonokromo')">Detail BAST</button>
+                  </td>
+                </tr>
+                <tr id="pair-row-BOX-MLG-04">
+                  <td><strong>BOX-MLG-04</strong> <span style="font-size:10.5px; color:var(--text-soft);">(SHT40)</span></td>
+                  <td><span class="batch-code">TBX-MLG-04</span></td>
+                  <td>Campak-Rubella &bull; <span class="batch-code">LOT-CR-2402-C</span></td>
+                  <td>Gudang Malang &rarr; Puskesmas Singosari</td>
+                  <td>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <span class="text-safe" style="font-size:11.5px; font-weight:600;">88%</span>
+                      <span style="font-size:11px; color:var(--text-muted);">&bull; 4G LTE OK</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-success">Terkait &amp; Aktif Merekam</span></td>
+                  <td>
+                    <button class="btn-table-action" onclick="openBastModalForSensor('BOX-MLG-04', 'TBX-MLG-04', 'Campak-Rubella', 'LOT-CR-2402-C', 'Gudang Malang', 'Puskesmas Singosari')">Detail BAST</button>
+                  </td>
+                </tr>
+                <tr id="pair-row-BOX-JBR-02">
+                  <td><strong>BOX-JBR-02</strong> <span style="font-size:10.5px; color:var(--text-soft);">(SHT35)</span></td>
+                  <td><span class="batch-code">TBX-JBR-02</span></td>
+                  <td>Polio Oral nOPV2 &bull; <span class="batch-code">LOT-POL-2403-B</span></td>
+                  <td>Gudang Jember &rarr; Puskesmas Ambulu</td>
+                  <td>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                      <span style="font-size:11.5px; font-weight:600; color:var(--temp-warning);">76%</span>
+                      <span style="font-size:11px; color:var(--text-muted);">&bull; 4G Lemah</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-warning">Dalam Pengawasan Driver</span></td>
+                  <td>
+                    <button class="btn-table-action" onclick="openBastModalForSensor('BOX-JBR-02', 'TBX-JBR-02', 'Polio Oral nOPV2', 'LOT-POL-2403-B', 'Gudang Jember', 'Puskesmas Ambulu')">Detail BAST</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -2107,6 +2456,10 @@
             <p>Verifikasi kuota alokasi oleh Dinkes sebelum agregasi ke Purchase Order Produsen</p>
           </div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="openBastModal()" id="btnOpenBastModalHeader">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+              <span>Verifikasi BAST Digital</span>
+            </button>
             <button class="btn btn-primary" onclick="openFaskesReqModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
               <span>Ajukan Permohonan Baru</span>
@@ -2132,7 +2485,7 @@
                   <th>Jumlah Dosis</th>
                   <th>Tanggal Permohonan</th>
                   <th>Status Alokasi</th>
-                  <th>Tindakan Dinkes</th>
+                  <th>Tindakan Dinkes / Faskes</th>
                 </tr>
               </thead>
               <tbody id="puskesmasTableBody">
@@ -2160,13 +2513,13 @@
                   <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Ambulu')">Setujui Kuota</button></td>
                 </tr>
-                <tr>
+                <tr id="faskesRowWonokromo">
                   <td><strong>Puskesmas Wonokromo</strong></td>
                   <td>BCG Freeze-Dried</td>
                   <td>1.500 Dosis</td>
                   <td>22 Okt 2026</td>
-                  <td><span class="tag tag-success">Disetujui Dinkes</span></td>
-                  <td><button class="btn-table-action" disabled style="opacity:0.6">Siap Kirim</button></td>
+                  <td><span class="tag tag-success" id="wonokromoAllocStatus">Disetujui Dinkes (Tiba di Faskes)</span></td>
+                  <td><button class="btn-table-action" onclick="openBastModal()" id="btnBastWonokromo" style="background:var(--primary); color:#fff; border-color:var(--primary);">Verifikasi BAST</button></td>
                 </tr>
                 <tr>
                   <td><strong>Puskesmas Singosari</strong></td>
@@ -2175,6 +2528,63 @@
                   <td>21 Okt 2026</td>
                   <td><span class="tag tag-teal">Diagregasi ke PO</span></td>
                   <td><button class="btn-table-action" disabled style="opacity:0.6">PO Terbit</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ==============================================
+             PBI 15: PANEL STATUS BAST DIGITAL PENERIMAAN FASKES
+             ============================================== -->
+        <div class="panel" id="bastFaskesPanel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <span>Serah Terima Fisik &amp; Kepatuhan Mutu Suhu Vaksin (BAST Digital)</span>
+            </div>
+            <span class="tag tag-neutral">Standar Permenkes No. 12 Tahun 2017</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="bastTable">
+              <thead>
+                <tr>
+                  <th>No. BAST</th>
+                  <th>Faskes &bull; Batch Vaksin</th>
+                  <th>Armada / Ekspedisi</th>
+                  <th>Audit Suhu Cold Chain</th>
+                  <th>Status Serah Terima</th>
+                  <th>Aksi Verifikasi</th>
+                </tr>
+              </thead>
+              <tbody id="bastTableBody">
+                <tr id="bastRow1">
+                  <td><strong>BAST/2026/VK-JTM/0419</strong></td>
+                  <td>Puskesmas Wonokromo &bull; <span class="batch-code">LOT-BCG-2401-A</span> (1.200 vial)</td>
+                  <td>Truk Pendingin L-9821-VK (Sugeng W.)</td>
+                  <td>
+                    <div style="font-size:11.5px;">
+                      <span class="text-safe" style="font-weight:700;">+3.2°C s.d +6.8°C</span> (Rata-rata 4.5°C)
+                    </div>
+                  </td>
+                  <td><span class="tag tag-warning" id="bastStatusBadge1">Menunggu Tanda Tangan BAST</span></td>
+                  <td>
+                    <button class="btn-table-action" onclick="openBastModal()" id="btnOpenBastRow1" style="background:var(--primary); color:#fff; border-color:var(--primary);">Tanda Tangan &amp; Verifikasi</button>
+                  </td>
+                </tr>
+                <tr>
+                  <td><strong>BAST/2026/VK-JTM/0415</strong></td>
+                  <td>Puskesmas Singosari &bull; <span class="batch-code">LOT-CR-2402-C</span> (3.500 vial)</td>
+                  <td>Truk Box N-8104-VK (Agus S.)</td>
+                  <td>
+                    <div style="font-size:11.5px;">
+                      <span class="text-safe" style="font-weight:700;">+3.8°C s.d +5.9°C</span> (Rata-rata 4.8°C)
+                    </div>
+                  </td>
+                  <td><span class="tag tag-success">BAST Sah &amp; Terverifikasi</span></td>
+                  <td>
+                    <button class="btn-table-action" onclick="showToast('Arsip BAST', 'BAST/2026/VK-JTM/0415 sah ditandatangani pada 25 Okt 2026 11:30 WIB.')">Lihat Berkas</button>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -2661,6 +3071,288 @@
       <div class="modal-foot">
         <button class="btn btn-secondary" onclick="simulateExpireToken()">Simulasi Token Expired (Uji Guard)</button>
         <button class="btn btn-primary" onclick="closeModal('jwtInspectorModal')">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==============================================
+       MODAL: HUBUNGKAN (PAIRING) SENSOR IOT THERMO-BOX (PBI S1-07)
+       ============================================== -->
+  <div class="modal-overlay" id="pairingSensorModal">
+    <div class="modal-box" style="max-width: 540px;">
+      <div class="modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px; height:18px; color:var(--primary);"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <h3 style="margin:0;">Hubungkan (Pairing) Sensor IoT Thermo-Box</h3>
+        </div>
+        <button class="btn-table-action" onclick="closeModal('pairingSensorModal')">&times;</button>
+      </div>
+      <div class="modal-body" style="gap:12px; max-height:80vh; overflow-y:auto;">
+        <p style="margin:0; font-size:12px; color:var(--text-muted); line-height:1.4;">
+          Tautkan ID sensor telemetri aktif dengan nomor thermo-box pengiriman agar riwayat suhu rantai pendingin (+2°C s.d +8°C) tercatat akurat dan terikat langsung dengan batch muatan vaksin.
+        </p>
+
+        <!-- 1. PILIH SENSOR IOT & SCAN SIMULATOR -->
+        <div class="form-group">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
+            <label class="form-label" style="margin:0;">Sensor ID IoT Aktif</label>
+            <button type="button" class="btn-table-action" onclick="simulateScanSensorBarcode()" style="display:flex; align-items:center; gap:4px; padding:2px 8px; font-size:11px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px; height:12px;"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 7h.01"/><path d="M17 7h.01"/><path d="M7 17h.01"/><path d="M17 17h.01"/></svg>
+              <span>Scan Barcode / QR</span>
+            </button>
+          </div>
+          <select class="form-select" id="pairSensorSelect" onchange="updatePairingSensorTelemetryPreview()">
+            <option value="SENS-IOT-092">SENS-IOT-092 (Nordic nRF9160 &bull; Sensirion SHT40)</option>
+            <option value="SENS-IOT-104">SENS-IOT-104 (LoRaWAN SX1262 &bull; Sensirion SHT35)</option>
+            <option value="SENS-IOT-115">SENS-IOT-115 (Quectel BG95-M3 &bull; RTD PT100)</option>
+            <option value="BOX-SBY-05">BOX-SBY-05 (VaxGuard IoT Node &bull; SHT40)</option>
+            <option value="BOX-KDR-03">BOX-KDR-03 (ThermoTrack 4G &bull; DS18B20)</option>
+          </select>
+        </div>
+
+        <!-- 2. TELEMETRY STATUS DIAGNOSTIC PREVIEW -->
+        <div class="diagnostic-preview-card" id="sensorTelemetryPreviewCard">
+          <div style="display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border-color); padding-bottom:6px;">
+            <div style="font-size:11.5px; font-weight:700; color:var(--text-main); display:flex; align-items:center; gap:6px;">
+              <span style="width:7px; height:7px; border-radius:50%; background:var(--temp-safe); display:inline-block;"></span>
+              <span>Telemetri &amp; Diagnostik Sensor Siap Pakai</span>
+            </div>
+            <span class="tag tag-success" id="pairSensorStatusBadge" style="font-size:10.5px;">Siap Dihubungkan</span>
+          </div>
+
+          <div class="diagnostic-grid-2">
+            <div class="diagnostic-item">
+              <span class="diagnostic-meta-label">Daya Baterai</span>
+              <div class="diagnostic-meta-value">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px; color:var(--temp-safe);"><rect width="16" height="10" x="2" y="7" rx="2" ry="2"/><line x1="22" x2="22" y1="11" y2="13"/></svg>
+                <span id="pairBatteryText">96% (Sehat)</span>
+                <span class="mini-bar-track"><span class="mini-bar-fill" id="pairBatteryBar" style="width:96%; background:var(--temp-safe);"></span></span>
+              </div>
+            </div>
+
+            <div class="diagnostic-item">
+              <span class="diagnostic-meta-label">Kekuatan Sinyal</span>
+              <div class="diagnostic-meta-value">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px; color:var(--primary);"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V4"/></svg>
+                <span id="pairSignalText">LoRa &amp; 4G (Kuat)</span>
+              </div>
+            </div>
+
+            <div class="diagnostic-item">
+              <span class="diagnostic-meta-label">Kalibrasi Terakhir</span>
+              <div class="diagnostic-meta-value" style="font-size:11.5px; color:var(--text-body);">
+                <span id="pairCalibrationText">15 Jan 2026 (ISO/IEC 17025)</span>
+              </div>
+            </div>
+
+            <div class="diagnostic-item">
+              <span class="diagnostic-meta-label">Baseline Suhu Uji</span>
+              <div class="diagnostic-meta-value">
+                <span class="text-safe" id="pairTempBaseline" style="font-size:13px; font-weight:700;">+3.8°C</span>
+                <span style="font-size:10.5px; color:var(--text-soft);">(Safe Zone)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. PILIH THERMO-BOX PENGIRIMAN -->
+        <div class="form-group">
+          <label class="form-label">Nomor / Unit Thermo-Box Pengiriman</label>
+          <select class="form-select" id="pairThermoBoxSelect">
+            <option value="TBX-SBY-2026-08">TBX-SBY-2026-08 (Cold Box 24L &bull; VIP Polyurethane)</option>
+            <option value="TBX-MLG-2026-03">TBX-MLG-2026-03 (Vaccine Carrier 12L &bull; WHO PQS E004)</option>
+            <option value="TBX-JBR-2026-05">TBX-JBR-2026-05 (Thermo-Box 30L &bull; PCM Ice-Gel)</option>
+            <option value="TBX-KDR-2026-02">TBX-KDR-2026-02 (Vaccine Cold Box 18L &bull; Polyurethane)</option>
+          </select>
+        </div>
+
+        <!-- 4. PILIH BATCH MUATAN VAKSIN -->
+        <div class="form-group">
+          <label class="form-label">Batch Muatan Vaksin yang Dimasukkan</label>
+          <select class="form-select" id="pairBatchSelect" onchange="handlePairBatchChange()">
+            <option value="LOT-BCG-2401-A" data-vaccine="Vaksin BCG (1.200 vial)" data-route-origin="Gudang Regional Surabaya" data-route-dest="Puskesmas Wonokromo">LOT-BCG-2401-A &bull; Vaksin BCG (1.200 vial &bull; Gudang Surabaya)</option>
+            <option value="LOT-POL-2403-B" data-vaccine="Polio Oral nOPV2 (2.000 vial)" data-route-origin="Gudang Regional Surabaya" data-route-dest="Puskesmas Gayungan">LOT-POL-2403-B &bull; Polio Oral nOPV2 (2.000 vial &bull; Gudang Surabaya)</option>
+            <option value="LOT-CR-2402-C" data-vaccine="Campak-Rubella (3.500 vial)" data-route-origin="Gudang Regional Malang" data-route-dest="Puskesmas Singosari">LOT-CR-2402-C &bull; Campak-Rubella (3.500 vial &bull; Gudang Malang)</option>
+            <option value="LOT-DPT-2405-D" data-vaccine="DPT-HB-Hib Pentabio (1.800 vial)" data-route-origin="Gudang Regional Jember" data-route-dest="Puskesmas Ambulu">LOT-DPT-2405-D &bull; DPT-HB-Hib Pentabio (1.800 vial &bull; Gudang Jember)</option>
+            <option value="LOT-MR-2412-E" data-vaccine="Measles-Rubella MR (5.000 vial)" data-route-origin="Gudang Regional Surabaya" data-route-dest="RSUD Dr. Soetomo Surabaya">LOT-MR-2412-E &bull; Measles-Rubella MR (5.000 vial &bull; Inbound Baru)</option>
+          </select>
+        </div>
+
+        <!-- 5. RUTE DISTRIBUSI PENGIRIMAN -->
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label">Gudang Asal Pengiriman</label>
+            <input type="text" class="form-input" id="pairRouteOrigin" value="Gudang Regional Surabaya">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Faskes / Puskesmas Tujuan</label>
+            <input type="text" class="form-input" id="pairRouteDest" value="Puskesmas Wonokromo">
+          </div>
+        </div>
+
+        <!-- 6. BATAS SUHU COLD CHAIN -->
+        <div style="background:var(--temp-safe-bg); border:1px solid var(--temp-safe-border); border-radius:var(--radius-sm); padding:10px 12px; display:flex; align-items:center; justify-content:space-between;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px; height:16px; color:var(--temp-safe);"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>
+            <span style="font-size:11.5px; color:#065f46; font-weight:600;">Standar Batas Suhu Kritis Vaksin</span>
+          </div>
+          <span style="font-size:12px; font-weight:700; color:#065f46;">+2.0°C s.d +8.0°C</span>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('pairingSensorModal')">Batal</button>
+        <button class="btn btn-primary" onclick="confirmPairingSensor()" id="btnConfirmPairing">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Kunci &amp; Aktifkan Monitoring Rute</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==============================================
+       MODAL: SERAH TERIMA VAKSIN & BAST DIGITAL (PBI 15)
+       ============================================== -->
+  <div class="modal-overlay" id="bastDigitalModal">
+    <div class="modal-box" style="max-width: 680px;">
+      <div class="modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px; height:18px; color:var(--primary);"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <h3 style="margin:0;">Berita Acara Serah Terima (BAST) &amp; Verifikasi Mutu Suhu</h3>
+        </div>
+        <button class="btn-table-action" onclick="closeModal('bastDigitalModal')">&times;</button>
+      </div>
+
+      <div class="modal-body" style="gap:14px; max-height:80vh; overflow-y:auto; padding:20px;">
+        
+        <!-- DOKUMEN RESMI HEADER -->
+        <div style="border-bottom:2px solid var(--border-color); padding-bottom:12px; display:flex; justify-content:space-between; align-items:flex-start;">
+          <div>
+            <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-muted); font-weight:700;">Dinas Kesehatan Provinsi Jawa Timur &bull; UPTD Logistik Farmasi</div>
+            <div style="font-size:15px; font-weight:800; color:var(--text-main); margin-top:2px;">BERITA ACARA SERAH TERIMA FISIK VAKSIN (BAST DIGITAL)</div>
+            <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">Sesuai Standar Good Distribution Practice (GDP) &amp; Permenkes No. 12/2017</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="batch-code" style="font-size:12px; font-weight:700;" id="bastDocNumber">BAST/2026/VK-JTM/0419</div>
+            <div style="font-size:11px; color:var(--text-soft); margin-top:2px;" id="bastArrivalTime">Waktu Tiba: 26 Okt 2026, 07:15 WIB</div>
+          </div>
+        </div>
+
+        <!-- 1. RINGKASAN PERJALANAN LOGISTIK -->
+        <div>
+          <div style="font-size:12px; font-weight:700; color:var(--text-main); margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px; color:var(--primary);"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+            <span>1. Ringkasan Perjalanan &amp; Muatan Fisik</span>
+          </div>
+          <div style="background:var(--bg-subtle); border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:12px; display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:12px;">
+            <div>
+              <span style="color:var(--text-muted); font-size:11px; display:block;">Faskes / Klinik Penerima</span>
+              <strong id="bastFaskesName">Puskesmas Wonokromo, Surabaya</strong>
+            </div>
+            <div>
+              <span style="color:var(--text-muted); font-size:11px; display:block;">Gudang Farmasi Pengirim</span>
+              <strong id="bastGudangName">Gudang Regional Surabaya (Chamber 1)</strong>
+            </div>
+            <div>
+              <span style="color:var(--text-muted); font-size:11px; display:block;">Armada &amp; Pengemudi</span>
+              <span id="bastDriverInfo">Truk Pendingin L-9821-VK &bull; Sugeng Wahyudi</span>
+            </div>
+            <div>
+              <span style="color:var(--text-muted); font-size:11px; display:block;">Waktu Tempuh Logistik</span>
+              <span id="bastTripDuration">05:30 s.d 07:15 WIB (1 Jam 45 Menit)</span>
+            </div>
+            <div style="grid-column: span 2; border-top:1px solid var(--border-color); padding-top:8px;">
+              <span style="color:var(--text-muted); font-size:11px; display:block;">Muatan Fisik &bull; Nomor Batch &bull; Thermo-Box</span>
+              <span id="bastCargoDetail"><strong>1.200 Vial Vaksin BCG</strong> &bull; Lot: <span class="batch-code">LOT-BCG-2401-A</span> &bull; Box: <span class="batch-code">TBX-SBY-01</span></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. VERIFIKASI KEPATUHAN SUHU COLD CHAIN -->
+        <div>
+          <div style="font-size:12px; font-weight:700; color:var(--text-main); margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px; color:var(--primary);"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>
+            <span>2. Verifikasi Kepatuhan Mutu Suhu Cold Chain Sepanjang Perjalanan</span>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:8px;">
+            <div style="background:#fff; border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:8px 10px; text-align:center;">
+              <div style="font-size:10.5px; color:var(--text-muted);">Suhu Minimum</div>
+              <div style="font-size:15px; font-weight:700; color:var(--temp-safe); margin-top:2px;" id="bastTempMin">+3.2°C</div>
+            </div>
+            <div style="background:#fff; border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:8px 10px; text-align:center;">
+              <div style="font-size:10.5px; color:var(--text-muted);">Suhu Rata-rata</div>
+              <div style="font-size:15px; font-weight:700; color:var(--temp-safe); margin-top:2px;" id="bastTempAvg">+4.5°C</div>
+            </div>
+            <div style="background:#fff; border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:8px 10px; text-align:center;">
+              <div style="font-size:10.5px; color:var(--text-muted);">Suhu Maksimum</div>
+              <div style="font-size:15px; font-weight:700; color:var(--temp-safe); margin-top:2px;" id="bastTempMax">+6.8°C</div>
+            </div>
+            <div style="background:#fff; border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:8px 10px; text-align:center;">
+              <div style="font-size:10.5px; color:var(--text-muted);">Rentang Standar</div>
+              <div style="font-size:13px; font-weight:700; color:var(--primary-dark); margin-top:3px;">+2°C s.d +8°C</div>
+            </div>
+          </div>
+
+          <!-- KEPATUHAN MUTU BADGE -->
+          <div style="background:var(--temp-safe-bg); border:1px solid var(--temp-safe-border); border-radius:var(--radius-sm); padding:10px 14px; display:flex; align-items:center; justify-content:space-between;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px; height:18px; color:var(--temp-safe);"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
+              <div>
+                <strong style="color:#065f46; font-size:12px;">Status Audit Suhu: Lolos Uji Kepatuhan Mutu Cold Chain (100% Aman)</strong>
+                <div style="font-size:11px; color:#047857; margin-top:1px;">Tidak ditemukan ekskursi suhu selama rute perjalanan. Mutu vaksin terjaga optimal.</div>
+              </div>
+            </div>
+            <span class="tag tag-success" style="font-size:11px; padding:3px 10px;">Lolos GDP WHO</span>
+          </div>
+        </div>
+
+        <!-- 3. CANVAS TANDA TANGAN DIGITAL -->
+        <div>
+          <div style="font-size:12px; font-weight:700; color:var(--text-main); margin-bottom:8px; display:flex; align-items:center; justify-content:space-between;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px; color:var(--primary);"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>3. Tanda Tangan Digital Berita Acara (Canvas Touch / Mouse)</span>
+            </div>
+            <button type="button" class="btn-table-action" onclick="simulateDemoSignature()" style="font-size:11px; padding:2px 8px;">Isi Tanda Tangan Demo</button>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+            <!-- PAD 1: PETUGAS PUSKESMAS -->
+            <div style="border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:10px; background:#ffffff;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <span style="font-size:11.5px; font-weight:600; color:var(--text-main);">Petugas Faskes Penerima</span>
+                <button type="button" class="btn-table-action" onclick="clearCanvasSignature('sigCanvasPuskesmas')" style="font-size:10.5px; padding:2px 6px;">Bersihkan</button>
+              </div>
+              <canvas id="sigCanvasPuskesmas" width="300" height="90" style="border:1px dashed var(--border-color); border-radius:4px; width:100%; height:90px; background:#fcfdfd; cursor:crosshair;"></canvas>
+              <div style="margin-top:6px; font-size:11px; color:var(--text-muted); display:flex; justify-content:space-between;">
+                <span><strong>Ardian Nugroho Jati</strong></span>
+                <span>NIP: 19890412 201402 1 003</span>
+              </div>
+            </div>
+
+            <!-- PAD 2: DRIVER EKSPEDISI -->
+            <div style="border:1px solid var(--border-color); border-radius:var(--radius-sm); padding:10px; background:#ffffff;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <span style="font-size:11.5px; font-weight:600; color:var(--text-main);">Kurir / Driver Ekspedisi</span>
+                <button type="button" class="btn-table-action" onclick="clearCanvasSignature('sigCanvasDriver')" style="font-size:10.5px; padding:2px 6px;">Bersihkan</button>
+              </div>
+              <canvas id="sigCanvasDriver" width="300" height="90" style="border:1px dashed var(--border-color); border-radius:4px; width:100%; height:90px; background:#fcfdfd; cursor:crosshair;"></canvas>
+              <div style="margin-top:6px; font-size:11px; color:var(--text-muted); display:flex; justify-content:space-between;">
+                <span><strong>Sugeng Wahyudi</strong></span>
+                <span>Armada Truk L-9821-VK</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('bastDigitalModal')">Batal</button>
+        <button class="btn btn-primary" onclick="confirmAndPrintBast()" id="btnConfirmBast">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
+          <span>Konfirmasi Penerimaan Fisik &amp; Cetak BAST Digital</span>
+        </button>
       </div>
     </div>
   </div>
@@ -3772,6 +4464,594 @@
       toastTimeout = setTimeout(() => {
         toast.classList.remove('show');
       }, 3500);
+    }
+
+    /* ========================================================
+       PBI S1-07: PEMANTAUAN SUHU & IOT COLD CHAIN (SENSOR PAIRING)
+       Modul Pairing Sensor ID IoT dengan Thermo-Box & Telemetri Rute
+       ======================================================== */
+    const IOT_SENSOR_CATALOG = {
+      'SENS-IOT-092': {
+        id: 'SENS-IOT-092',
+        model: 'Nordic nRF9160 (LTE-M / NB-IoT)',
+        probe: 'Sensirion SHT40 Digital Probe',
+        battery: 96,
+        signal: 4,
+        signalText: 'LoRaWAN & LTE-M (Sangat Kuat)',
+        calibration: '15 Jan 2026 (ISO/IEC 17025 Lolos Uji)',
+        accuracy: '±0.1°C Presisi Tinggi',
+        baselineTemp: 3.8
+      },
+      'SENS-IOT-104': {
+        id: 'SENS-IOT-104',
+        model: 'Semtech SX1262 LoRa Cold Chain',
+        probe: 'Sensirion SHT35 Ultra Precision',
+        battery: 89,
+        signal: 4,
+        signalText: 'LoRa Gateway (Kuat)',
+        calibration: '10 Feb 2026 (Lolos Uji Balai Kalibrasi)',
+        accuracy: '±0.1°C Presisi Tinggi',
+        baselineTemp: 4.2
+      },
+      'SENS-IOT-115': {
+        id: 'SENS-IOT-115',
+        model: 'Quectel BG95-M3 Multi-Mode',
+        probe: 'PT100 RTD High Sensitivity',
+        battery: 92,
+        signal: 3,
+        signalText: '4G LTE-M (-78 dBm)',
+        calibration: '20 Des 2025 (Sertifikat Kemenkes)',
+        accuracy: '±0.15°C Akurat',
+        baselineTemp: 3.5
+      },
+      'BOX-SBY-05': {
+        id: 'BOX-SBY-05',
+        model: 'VaxGuard IoT Node v2.1',
+        probe: 'Sensirion SHT40 Multi-Sensor',
+        battery: 98,
+        signal: 4,
+        signalText: 'LoRa & WiFi Hub (Kuat)',
+        calibration: '02 Feb 2026 (Lolos Uji Balai Kalibrasi)',
+        accuracy: '±0.1°C Presisi Tinggi',
+        baselineTemp: 3.9
+      },
+      'BOX-KDR-03': {
+        id: 'BOX-KDR-03',
+        model: 'ThermoTrack Cellular v1.8',
+        probe: 'Dallas DS18B20 Digital',
+        battery: 85,
+        signal: 3,
+        signalText: 'Seluler 4G (-82 dBm)',
+        calibration: '05 Jan 2026 (Lolos Uji ISO 17025)',
+        accuracy: '±0.2°C Standar Cold Chain',
+        baselineTemp: 4.5
+      }
+    };
+
+    function openPairingSensorModal() {
+      openModal('pairingSensorModal');
+      updatePairingSensorTelemetryPreview();
+    }
+
+    function updatePairingSensorTelemetryPreview() {
+      const select = document.getElementById('pairSensorSelect');
+      if (!select) return;
+      const sensorId = select.value;
+      const sensor = IOT_SENSOR_CATALOG[sensorId] || {
+        battery: 95,
+        signalText: 'LoRa / Seluler Kuat',
+        calibration: 'Tervalidasi ISO/IEC 17025',
+        baselineTemp: 3.8
+      };
+
+      const battText = document.getElementById('pairBatteryText');
+      const battBar = document.getElementById('pairBatteryBar');
+      const sigText = document.getElementById('pairSignalText');
+      const calibText = document.getElementById('pairCalibrationText');
+      const tempBaseline = document.getElementById('pairTempBaseline');
+
+      if (battText) battText.innerText = sensor.battery + '% (Sehat)';
+      if (battBar) {
+        battBar.style.width = sensor.battery + '%';
+        battBar.style.background = sensor.battery > 80 ? 'var(--temp-safe)' : 'var(--temp-warning)';
+      }
+      if (sigText) sigText.innerText = sensor.signalText;
+      if (calibText) calibText.innerText = sensor.calibration;
+      if (tempBaseline) tempBaseline.innerText = '+' + sensor.baselineTemp.toFixed(1) + '°C';
+    }
+
+    function handlePairBatchChange() {
+      const batchSelect = document.getElementById('pairBatchSelect');
+      if (!batchSelect) return;
+      const opt = batchSelect.options[batchSelect.selectedIndex];
+      if (!opt) return;
+      const origin = opt.getAttribute('data-route-origin');
+      const dest = opt.getAttribute('data-route-dest');
+      if (origin && document.getElementById('pairRouteOrigin')) {
+        document.getElementById('pairRouteOrigin').value = origin;
+      }
+      if (dest && document.getElementById('pairRouteDest')) {
+        document.getElementById('pairRouteDest').value = dest;
+      }
+    }
+
+    function simulateScanSensorBarcode() {
+      const select = document.getElementById('pairSensorSelect');
+      if (!select) return;
+      const keys = Object.keys(IOT_SENSOR_CATALOG);
+      const randomKey = keys[Math.floor(Math.random() * keys.length)];
+      select.value = randomKey;
+      updatePairingSensorTelemetryPreview();
+      showToast('Scan Barcode Sukses', 'Sensor ' + randomKey + ' (' + IOT_SENSOR_CATALOG[randomKey].probe + ') terdeteksi via pemindai IoT.');
+    }
+
+    function confirmPairingSensor() {
+      const sensorSelect = document.getElementById('pairSensorSelect');
+      const thermoSelect = document.getElementById('pairThermoBoxSelect');
+      const batchSelect = document.getElementById('pairBatchSelect');
+      const originInput = document.getElementById('pairRouteOrigin');
+      const destInput = document.getElementById('pairRouteDest');
+
+      if (!sensorSelect || !thermoSelect || !batchSelect) return;
+
+      const sensorId = sensorSelect.value;
+      const thermoBox = thermoSelect.value.split(' ')[0];
+      const batchCode = batchSelect.value;
+      const selectedOpt = batchSelect.options[batchSelect.selectedIndex];
+      const vaccineName = selectedOpt ? (selectedOpt.getAttribute('data-vaccine') || selectedOpt.text.split('•')[0]?.trim() || 'Vaksin') : 'Vaksin';
+      const origin = originInput ? originInput.value.trim() : 'Gudang Regional Surabaya';
+      const dest = destInput ? destInput.value.trim() : 'Puskesmas Wonokromo';
+      const sensorInfo = IOT_SENSOR_CATALOG[sensorId] || {
+        battery: 95,
+        signalText: 'LoRa/LTE Kuat',
+        probe: 'Sensirion Digital SHT40',
+        baselineTemp: 3.8
+      };
+
+      const safeId = sensorId.replace(/[^a-zA-Z0-9]/g, '_');
+      const safeSensorId = escapeHtml(sensorId);
+      const safeThermoBox = escapeHtml(thermoBox);
+      const safeVaccineName = escapeHtml(vaccineName);
+      const safeBatchCode = escapeHtml(batchCode);
+      const safeOrigin = escapeHtml(origin);
+      const safeDest = escapeHtml(dest);
+      const jsSensorId = safeSensorId.replace(/'/g, "\\'");
+      const jsThermoBox = safeThermoBox.replace(/'/g, "\\'");
+      const jsVaccineName = safeVaccineName.replace(/'/g, "\\'");
+      const jsBatchCode = safeBatchCode.replace(/'/g, "\\'");
+      const jsOrigin = safeOrigin.replace(/'/g, "\\'");
+      const jsDest = safeDest.replace(/'/g, "\\'");
+
+      // Check if this sensor is already active
+      if (document.getElementById('sensorBox-' + safeId) || document.getElementById('pair-row-' + safeId)) {
+        showToast('Sensor Telah Terkait', 'Sensor ' + sensorId + ' sudah aktif terpasang pada ' + thermoBox + '.');
+        closeModal('pairingSensorModal');
+        return;
+      }
+
+      // 1. Add to state.sensors
+      if (Array.isArray(state.sensors)) {
+        state.sensors.push({
+          id: sensorId,
+          thermoBox: thermoBox,
+          temp: sensorInfo.baselineTemp,
+          status: 'Aman'
+        });
+      }
+
+      // 2. Append new live telemetry card to #telemetryGrid
+      const grid = document.getElementById('telemetryGrid');
+      if (grid) {
+        const card = document.createElement('div');
+        card.className = 'sensor-item';
+        card.id = 'sensorBox-' + safeId;
+        card.innerHTML = 
+          '<div class="sensor-header">' +
+            '<div>' +
+              '<div class="sensor-id">' + safeSensorId + ' <span style="font-size:10px; color:var(--text-soft); font-weight:normal;">(' + safeThermoBox + ')</span></div>' +
+              '<div class="sensor-target">' + safeVaccineName + ' &bull; <span class="batch-code">' + safeBatchCode + '</span></div>' +
+            '</div>' +
+            '<div style="text-align:right">' +
+              '<div class="sensor-temp safe" id="sensorVal_' + safeId + '">' + sensorInfo.baselineTemp.toFixed(1) + '°C</div>' +
+              '<span class="sensor-badge badge-safe" id="sensorBadge_' + safeId + '">Aman (Pairing)</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="sensor-route">' + safeOrigin + ' &rarr; ' + safeDest + '</div>' +
+          '<div class="sensor-footer">' +
+            '<span style="display:flex; align-items:center; gap:4px;">' +
+              '<span class="mini-bar-track" style="width:24px; height:4px;"><span class="mini-bar-fill" style="width:' + sensorInfo.battery + '%;"></span></span>' +
+              '<span>Bat ' + sensorInfo.battery + '%</span>' +
+            '</span>' +
+            '<span id="sensorTime_' + safeId + '">Update: baru saja</span>' +
+          '</div>';
+        grid.appendChild(card);
+      }
+
+      // 3. Prepend into #pairingTableBody (Matriks Pairing)
+      const tbody = document.getElementById('pairingTableBody');
+      if (tbody) {
+        const tr = document.createElement('tr');
+        tr.id = 'pair-row-' + safeId;
+        tr.innerHTML = 
+          '<td><strong>' + safeSensorId + '</strong> <span style="font-size:10.5px; color:var(--text-soft); font-family:monospace;">(' + escapeHtml(sensorInfo.probe) + ')</span></td>' +
+          '<td><span class="batch-code">' + safeThermoBox + '</span></td>' +
+          '<td>' + safeVaccineName + ' &bull; <span class="batch-code">' + safeBatchCode + '</span></td>' +
+          '<td>' + safeOrigin + ' &rarr; ' + safeDest + '</td>' +
+          '<td>' +
+            '<div style="display:flex; align-items:center; gap:8px;">' +
+              '<span class="text-safe" style="font-size:11.5px; font-weight:600;">' + sensorInfo.battery + '%</span>' +
+              '<span style="font-size:11px; color:var(--text-muted);">&bull; ' + escapeHtml(sensorInfo.signalText) + '</span>' +
+            '</div>' +
+          '</td>' +
+          '<td><span class="tag tag-success">Terkait &amp; Aktif Merekam</span></td>' +
+          '<td>' +
+            '<button class="btn-table-action" onclick="openBastModalForSensor(\'' + jsSensorId + '\', \'' + jsThermoBox + '\', \'' + jsVaccineName + '\', \'' + jsBatchCode + '\', \'' + jsOrigin + '\', \'' + jsDest + '\')">Detail BAST</button>' +
+          '</td>';
+        tbody.prepend(tr);
+      }
+
+      // 4. Prepend into overviewTempTable in Dashboard Utama
+      const ovTable = document.getElementById('overviewTempTable');
+      if (ovTable) {
+        const ovRow = document.createElement('tr');
+        ovRow.id = 'ov-row-' + safeId;
+        ovRow.innerHTML = 
+          '<td><strong>' + safeSensorId + '</strong> <span style="font-size:10px; color:var(--text-muted);">(' + safeThermoBox + ')</span></td>' +
+          '<td>' + safeVaccineName + ' (' + safeBatchCode + ')</td>' +
+          '<td><strong class="text-safe" id="ovTemp_' + safeId + '">' + sensorInfo.baselineTemp.toFixed(1) + '°C</strong></td>' +
+          '<td><span class="tag tag-success">Aman (Pairing)</span></td>';
+        ovTable.prepend(ovRow);
+      }
+
+      closeModal('pairingSensorModal');
+      showToast("Pairing IoT Berhasil", "Sensor " + sensorId + " berhasil dikunci ke " + thermoBox + " (" + batchCode + "). Monitoring rute aktif.");
+    }
+
+    /* ========================================================
+       PBI 9: PEMANTAUAN SUHU & NOTIFIKASI ALARM EKSKURSI (COLD CHAIN)
+       Fitur: Deteksi Suhu di Luar Rentang (+2°C s.d +8°C), Banner Darurat, & Mitigasi
+       ======================================================== */
+    function playAlarmChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.12, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.4);
+      } catch (e) {
+        // Fallback jika audio diblokir autoplay policy browser
+      }
+    }
+
+    function triggerTempExcursion(sensorId = 'BOX-JBR-02', breachTemp = 9.4) {
+      const banner = document.getElementById('tempAlarmBanner');
+      if (banner) {
+        banner.style.display = 'flex';
+        banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      // Update banner details
+      const sensorEl = document.getElementById('alarmSensorId');
+      const batchEl = document.getElementById('alarmBatchCode');
+      const tempEl = document.getElementById('alarmTempRecorded');
+      const gpsEl = document.getElementById('alarmGpsLocation');
+      const timeEl = document.getElementById('alarmTimestamp');
+
+      const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+      if (sensorEl) sensorEl.innerText = sensorId;
+      if (batchEl) batchEl.innerText = 'LOT-POL-2403-B (Polio Oral nOPV2)';
+      if (tempEl) tempEl.innerHTML = '+' + breachTemp + '°C <span style="font-size:11px; font-weight:normal;">(Ekskursi Panas Kritis!)</span>';
+      if (gpsEl) gpsEl.innerHTML = 'Armada Truk Box 02 &bull; Klakah, Lumajang (KM 42)';
+      if (timeEl) timeEl.innerText = 'Hari ini ' + nowStr;
+
+      // Update sensorBox3 visual card
+      const sVal3 = document.getElementById('sensorVal3');
+      const sBadge3 = document.getElementById('sensorBadge3');
+      const sBox3 = document.getElementById('sensorBox3');
+      if (sVal3) {
+        sVal3.innerText = breachTemp + '°C';
+        sVal3.className = 'sensor-temp danger';
+      }
+      if (sBadge3) {
+        sBadge3.innerText = 'Ekskursi ' + breachTemp + '°C';
+        sBadge3.className = 'sensor-badge badge-warning';
+        sBadge3.style.background = 'var(--temp-danger-bg)';
+        sBadge3.style.color = 'var(--temp-danger)';
+        sBadge3.style.borderColor = 'var(--temp-danger-border)';
+      }
+      if (sBox3) {
+        sBox3.style.borderColor = 'var(--temp-danger-border)';
+        sBox3.style.background = '#fff8f8';
+      }
+
+      // Update overview dashboard table if present
+      const ov3 = document.getElementById('nodeTemp3');
+      if (ov3) {
+        ov3.innerText = breachTemp + '°C';
+        ov3.className = 'text-warning';
+        ov3.style.color = '#dc2626';
+      }
+
+      playAlarmChime();
+      showToast("ALARM SUHU KRITIS!", "Sensor " + sensorId + " terdeteksi " + breachTemp + "°C! Melebihi ambang batas aman (+8.0°C).");
+    }
+
+    function dismissTempAlarmBanner() {
+      const banner = document.getElementById('tempAlarmBanner');
+      if (banner) banner.style.display = 'none';
+      showToast("Peringatan Diakui", "Alarm suhu ekskursi telah ditandai untuk penanganan operasional.");
+    }
+
+    function contactDriverColdCheck() {
+      showToast(
+        "Instruksi Mitigasi Terkirim",
+        "Panggilan darurat terhubung ke Driver Sugeng (Truk 02, HP: 0812-3456-7890). Instruksi: Cek kompresor & tambah cadangan ice-gel di check-point Klakah."
+      );
+    }
+
+    function quarantineAffectedBatch() {
+      const batchCode = 'LOT-POL-2403-B';
+      const sBadge3 = document.getElementById('sensorBadge3');
+      if (sBadge3) {
+        sBadge3.innerText = 'Terkarantina (Suhu Rusak)';
+        sBadge3.style.background = '#fee2e2';
+        sBadge3.style.color = '#991b1b';
+      }
+
+      // Update FEFO Table row if exists
+      const fefoRow = document.getElementById('row-' + batchCode);
+      if (fefoRow) {
+        const priorityCell = fefoRow.children[6];
+        const actionCell = fefoRow.children[7];
+        if (priorityCell) priorityCell.innerHTML = '<span class="tag tag-warning" style="background:#fee2e2; color:#991b1b; border-color:#fca5a5;">Terkarantina</span>';
+        if (actionCell) actionCell.innerHTML = '<button class="btn-table-action" disabled style="opacity:0.5; color:#991b1b;">Terkunci</button>';
+      }
+
+      dismissTempAlarmBanner();
+      showToast("Muatan Dikarantina (PBI 10)", "Batch " + batchCode + " resmi dikunci dan dikarantina dari sistem FEFO demi keamanan pasien.");
+    }
+
+    /* ========================================================
+       PBI 15: VERIFIKASI BAST DIGITAL & KEPATUHAN MUTU SUHU FASKES
+       Fitur: Modal BAST Digital, Verifikasi Suhu Perjalanan, & Canvas Tanda Tangan
+       ======================================================== */
+    let canvasPuskesmasInited = false;
+    let canvasDriverInited = false;
+
+    function openBastModal() {
+      openModal('bastDigitalModal');
+      setTimeout(() => {
+        initSignaturePad('sigCanvasPuskesmas');
+        initSignaturePad('sigCanvasDriver');
+      }, 150);
+    }
+
+    /* --------------------------------------------------------
+       openBastModalForSensor: Populates BAST modal dynamically
+       with sensor-specific trip data, then opens it.
+       Called from "Detail BAST" buttons in the Matriks Pairing table.
+       -------------------------------------------------------- */
+    const sensorTripRegistry = {
+      'BOX-SBY-01': {
+        docNumber: 'BAST/2026/VK-JTM/0419',
+        arrivalTime: 'Waktu Tiba: 26 Okt 2026, 07:15 WIB',
+        gudang: 'Gudang Regional Surabaya (Chamber 1)',
+        driver: 'Truk Pendingin L-9821-VK &bull; Sugeng Wahyudi',
+        tripDuration: '05:30 s.d 07:15 WIB (1 Jam 45 Menit)',
+        tempMin: '+3.2\u00b0C', tempAvg: '+4.5\u00b0C', tempMax: '+6.8\u00b0C'
+      },
+      'BOX-MLG-04': {
+        docNumber: 'BAST/2026/VK-JTM/0420',
+        arrivalTime: 'Waktu Tiba: 26 Okt 2026, 08:40 WIB',
+        gudang: 'Gudang Regional Malang (Chamber 2)',
+        driver: 'Truk Pendingin L-4507-VK &bull; Bambang Haryanto',
+        tripDuration: '06:15 s.d 08:40 WIB (2 Jam 25 Menit)',
+        tempMin: '+2.8\u00b0C', tempAvg: '+4.1\u00b0C', tempMax: '+5.9\u00b0C'
+      },
+      'BOX-JBR-02': {
+        docNumber: 'BAST/2026/VK-JTM/0421',
+        arrivalTime: 'Waktu Tiba: 26 Okt 2026, 10:05 WIB',
+        gudang: 'Gudang Regional Jember (Chamber 3)',
+        driver: 'Truk Pendingin L-7133-VK &bull; Eko Prasetyo',
+        tripDuration: '06:00 s.d 10:05 WIB (4 Jam 05 Menit)',
+        tempMin: '+3.5\u00b0C', tempAvg: '+5.2\u00b0C', tempMax: '+7.6\u00b0C'
+      }
+    };
+
+    function openBastModalForSensor(sensorId, thermoBox, vaccineName, batchCode, origin, dest) {
+      var trip = sensorTripRegistry[sensorId] || sensorTripRegistry['BOX-SBY-01'];
+
+      // Populate header fields
+      var elDocNum = document.getElementById('bastDocNumber');
+      if (elDocNum) elDocNum.textContent = trip.docNumber;
+
+      var elArrival = document.getElementById('bastArrivalTime');
+      if (elArrival) elArrival.textContent = trip.arrivalTime;
+
+      // Populate logistics summary fields
+      var elFaskes = document.getElementById('bastFaskesName');
+      if (elFaskes) elFaskes.textContent = dest;
+
+      var elGudang = document.getElementById('bastGudangName');
+      if (elGudang) elGudang.textContent = trip.gudang;
+
+      var elDriver = document.getElementById('bastDriverInfo');
+      if (elDriver) elDriver.innerHTML = trip.driver;
+
+      var elTrip = document.getElementById('bastTripDuration');
+      if (elTrip) elTrip.textContent = trip.tripDuration;
+
+      var elCargo = document.getElementById('bastCargoDetail');
+      if (elCargo) {
+        elCargo.innerHTML =
+          '<strong>' + vaccineName + '</strong> &bull; Lot: <span class="batch-code">' + batchCode +
+          '</span> &bull; Box: <span class="batch-code">' + thermoBox +
+          '</span> &bull; Sensor: <span class="batch-code">' + sensorId + '</span>';
+      }
+
+      // Populate temperature KPIs
+      var elMin = document.getElementById('bastTempMin');
+      if (elMin) elMin.textContent = trip.tempMin;
+
+      var elAvg = document.getElementById('bastTempAvg');
+      if (elAvg) elAvg.textContent = trip.tempAvg;
+
+      var elMax = document.getElementById('bastTempMax');
+      if (elMax) elMax.textContent = trip.tempMax;
+
+      // Reset signature canvases for fresh signing session
+      clearCanvasSignature('sigCanvasPuskesmas', true);
+      clearCanvasSignature('sigCanvasDriver', true);
+
+      // Open the modal
+      openBastModal();
+    }
+
+    function initSignaturePad(canvasId) {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      let isDrawing = false;
+      let lastX = 0;
+      let lastY = 0;
+
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      function getPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+          x: (clientX - rect.left) * (canvas.width / rect.width),
+          y: (clientY - rect.top) * (canvas.height / rect.height)
+        };
+      }
+
+      function startDraw(e) {
+        isDrawing = true;
+        const pos = getPos(e);
+        lastX = pos.x;
+        lastY = pos.y;
+        if (e.cancelable && e.type.startsWith('touch')) e.preventDefault();
+      }
+
+      function draw(e) {
+        if (!isDrawing) return;
+        const pos = getPos(e);
+        ctx.beginPath();
+        ctx.moveTo(lastX, lastY);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+        lastX = pos.x;
+        lastY = pos.y;
+        if (e.cancelable && e.type.startsWith('touch')) e.preventDefault();
+      }
+
+      function stopDraw() {
+        isDrawing = false;
+      }
+
+      // Avoid re-attaching multiple event listeners
+      if (canvas.dataset.inited === 'true') return;
+      canvas.dataset.inited = 'true';
+
+      canvas.addEventListener('mousedown', startDraw);
+      canvas.addEventListener('mousemove', draw);
+      canvas.addEventListener('mouseup', stopDraw);
+      canvas.addEventListener('mouseleave', stopDraw);
+
+      canvas.addEventListener('touchstart', startDraw, { passive: false });
+      canvas.addEventListener('touchmove', draw, { passive: false });
+      canvas.addEventListener('touchend', stopDraw);
+    }
+
+    function clearCanvasSignature(canvasId, silent = false) {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!silent) {
+        showToast("Canvas Dibersihkan", "Area tanda tangan " + (canvasId.includes('Puskesmas') ? 'Petugas' : 'Driver') + " siap ditandatangani ulang.");
+      }
+    }
+
+    function simulateDemoSignature() {
+      const pads = ['sigCanvasPuskesmas', 'sigCanvasDriver'];
+      pads.forEach((id, idx) => {
+        const canvas = document.getElementById(id);
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = '#0d9488';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        if (idx === 0) {
+          // Petugas sign: curve & flourish
+          ctx.moveTo(35, 55);
+          ctx.bezierCurveTo(60, 20, 90, 75, 120, 35);
+          ctx.bezierCurveTo(140, 65, 170, 25, 200, 50);
+          ctx.moveTo(80, 60);
+          ctx.lineTo(220, 60);
+        } else {
+          // Driver sign: cursive loop & line
+          ctx.moveTo(40, 45);
+          ctx.quadraticCurveTo(80, 15, 110, 50);
+          ctx.bezierCurveTo(130, 20, 160, 70, 190, 30);
+          ctx.moveTo(60, 65);
+          ctx.lineTo(210, 65);
+        }
+        ctx.stroke();
+      });
+      showToast("Tanda Tangan Demo Terisi", "Tanda tangan Petugas Faskes dan Kurir terverifikasi secara digital.");
+    }
+
+    function confirmAndPrintBast() {
+      // 1. Update BAST status badge in Faskes BAST panel
+      const badge = document.getElementById('bastStatusBadge1');
+      if (badge) {
+        badge.className = 'tag tag-success';
+        badge.innerText = 'BAST Sah & Terverifikasi';
+      }
+
+      const btnRow1 = document.getElementById('btnOpenBastRow1');
+      if (btnRow1) {
+        btnRow1.innerText = 'Lihat Berkas BAST Sah';
+        btnRow1.style.background = '#fff';
+        btnRow1.style.color = 'var(--primary)';
+      }
+
+      // 2. Update Puskesmas Wonokromo table row
+      const wonoStatus = document.getElementById('wonokromoAllocStatus');
+      if (wonoStatus) {
+        wonoStatus.className = 'tag tag-success';
+        wonoStatus.innerText = 'Diterima & BAST Sah (Suhu 100% Aman)';
+      }
+      const wonoBtn = document.getElementById('btnBastWonokromo');
+      if (wonoBtn) {
+        wonoBtn.innerText = 'BAST Selesai';
+        wonoBtn.style.opacity = '0.7';
+      }
+
+      closeModal('bastDigitalModal');
+      showToast(
+        "BAST Digital Sah & Diterima",
+        "Serah terima 1.200 vial BCG di Puskesmas Wonokromo resmi disahkan! Kepatuhan suhu rata-rata +4.5°C lolos uji audit 100%."
+      );
     }
 
     // Bootstrap Auth on Load
