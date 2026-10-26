@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node dev-server.js",
     "start": "node dev-server.js",
-    "test": "node test_in_chrome.js"
+    "test": "node validate_html.js && node test_in_chrome.js"
   },
   "keywords": [
     "vaxchain",
