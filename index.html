@@ -6,6 +6,7 @@
   <title>VaxChain ID - Sistem Manajemen Logistik & Rantai Pendingin Vaksin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <script src="assets/js/bcrypt.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     /* ========================================================
@@ -979,6 +980,446 @@
       height: 16px;
     }
 
+
+    /* ========================================================
+       AUTH SCREEN & LOGIN PORTAL (SPRINT 1 - VAX-1)
+       ======================================================== */
+    .app-layout {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .auth-screen {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: linear-gradient(180deg, #f0fdfa 0%, #f8fafc 40%, #f1f5f9 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 9999;
+      overflow-y: auto;
+    }
+
+    .auth-container {
+      width: 100%;
+      max-width: 460px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin: auto;
+    }
+
+    .auth-brand-badge {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      justify-content: center;
+      margin-bottom: 4px;
+    }
+
+    .auth-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: var(--radius-sm);
+      background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.5px;
+      box-shadow: 0 4px 6px -1px rgba(13, 148, 136, 0.2);
+    }
+
+    .auth-brand-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-main);
+      letter-spacing: -0.3px;
+      line-height: 1.2;
+    }
+
+    .auth-brand-subtitle {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .auth-card {
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.03);
+      padding: 26px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .auth-card-head {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .auth-badge-sprint {
+      align-self: flex-start;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 20px;
+      background: var(--primary-subtle);
+      color: var(--primary-dark);
+      border: 1px solid var(--primary-light);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .auth-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: var(--text-main);
+    }
+
+    .auth-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    .auth-demo-section {
+      background: var(--bg-page);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .auth-demo-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .auth-demo-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .auth-role-pill {
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+
+    .auth-role-pill:hover {
+      border-color: var(--primary);
+      background: var(--primary-subtle);
+    }
+
+    .auth-role-pill.active {
+      border-color: var(--primary);
+      background: var(--primary-subtle);
+      box-shadow: 0 0 0 1.5px var(--primary);
+    }
+
+    .role-pill-icon {
+      width: 14px;
+      height: 14px;
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+
+    .role-pill-info {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .role-pill-name {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-main);
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+
+    .role-pill-sub {
+      font-size: 10px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+
+    .auth-alert {
+      background: var(--temp-danger-bg);
+      border: 1px solid var(--temp-danger-border);
+      color: var(--temp-danger);
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .auth-alert svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .input-with-icon {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-with-icon svg {
+      position: absolute;
+      left: 10px;
+      width: 15px;
+      height: 15px;
+      color: var(--text-soft);
+      pointer-events: none;
+    }
+
+    .input-with-icon input {
+      width: 100%;
+      padding: 8px 12px 8px 34px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      outline: none;
+      color: var(--text-main);
+      background: #ffffff;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      font-family: inherit;
+    }
+
+    .input-with-icon input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .btn-toggle-pass {
+      position: absolute;
+      right: 8px;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+    }
+
+    .btn-toggle-pass:hover {
+      color: var(--text-main);
+    }
+
+    .form-hint-badge {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-family: monospace;
+      background: var(--bg-subtle);
+      padding: 1px 6px;
+      border-radius: 3px;
+    }
+
+    .auth-options {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      padding: 2px 0;
+    }
+
+    .checkbox-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-label input {
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .auth-token-validity {
+      font-size: 11px;
+      color: var(--primary-dark);
+      font-weight: 500;
+    }
+
+    .btn-submit-auth {
+      width: 100%;
+      justify-content: center;
+      padding: 9px 16px;
+      font-size: 13px;
+      margin-top: 4px;
+    }
+
+    .auth-security-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-light);
+    }
+
+    .sec-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .sec-item svg {
+      width: 12px;
+      height: 12px;
+      color: var(--primary);
+    }
+
+    .auth-page-foot {
+      text-align: center;
+      font-size: 11px;
+      color: var(--text-soft);
+    }
+
+    /* SIDEBAR & NAV LOCKS */
+    .btn-logout {
+      background: transparent;
+      border: none;
+      color: var(--sidebar-muted);
+      cursor: pointer;
+      padding: 6px;
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+
+    .btn-logout:hover {
+      background: rgba(220, 38, 38, 0.15);
+      color: #f87171;
+    }
+
+    .btn-logout svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .nav-btn.locked {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .nav-btn.locked:hover {
+      background-color: transparent;
+      color: var(--sidebar-muted);
+    }
+
+    .nav-lock-badge {
+      margin-left: auto;
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--sidebar-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      font-weight: 600;
+    }
+
+    /* JWT INSPECTOR MODAL */
+    .jwt-status-banner {
+      background: var(--temp-safe-bg);
+      border: 1px solid var(--temp-safe-border);
+      color: var(--temp-safe);
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .jwt-raw-box {
+      font-family: monospace;
+      font-size: 11px;
+      background: var(--bg-page);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      word-break: break-all;
+      color: var(--primary-dark);
+      max-height: 80px;
+      overflow-y: auto;
+    }
+
+    .jwt-code-block {
+      font-family: monospace;
+      font-size: 11px;
+      background: var(--sidebar-bg);
+      color: #38bdf8;
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      max-height: 140px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+
+    .jwt-info-box {
+      background: var(--bg-page);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--text-body);
+      line-height: 1.5;
+    }
+
     /* RESPONSIVE */
     @media (max-width: 1100px) {
       .metrics-row { grid-template-columns: repeat(2, 1fr); }
@@ -990,6 +1431,133 @@
 </head>
 <body>
 
+  <!-- ==============================================
+       AUTH SCREEN: LOGIN MULTI-PERAN (PBI 1 / VAX-1)
+       ============================================== -->
+  <div class="auth-screen" id="authScreen">
+    <div class="auth-container">
+      <div class="auth-brand-badge">
+        <div class="auth-logo">VC</div>
+        <div>
+          <div class="auth-brand-title">VaxChain ID</div>
+          <div class="auth-brand-subtitle">Cold Chain & Vaccine Logistics Hub</div>
+        </div>
+      </div>
+
+      <div class="auth-card">
+        <div class="auth-card-head">
+          <div class="auth-badge-sprint">Sprint 1 &bull; VAX-1</div>
+          <h2 class="auth-title">Masuk ke Sistem</h2>
+          <p class="auth-desc">Autentikasi terenkripsi multi-peran dengan verifikasi hash bcrypt dan session token JWT.</p>
+        </div>
+
+        <!-- Role Demo Quick Selector Pills -->
+        <div class="auth-demo-section">
+          <div class="auth-demo-label">Pilih Akun Demo (1-Klik Isi Kredensial):</div>
+          <div class="auth-demo-grid">
+            <button type="button" class="auth-role-pill active" id="demoPill-dinkes" onclick="selectDemoRole('dinkes')">
+              <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 10v11M19 10v11M9 10v11M15 10v11M12 2L2 7h20L12 2z"/></svg>
+              <span class="role-pill-info">
+                <span class="role-pill-name">Admin Dinkes</span>
+                <span class="role-pill-sub">Kadek Galih (PM)</span>
+              </span>
+            </button>
+
+            <button type="button" class="auth-role-pill" id="demoPill-gudang" onclick="selectDemoRole('gudang')">
+              <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              <span class="role-pill-info">
+                <span class="role-pill-name">Gudang Farmasi</span>
+                <span class="role-pill-sub">Aron Ernesto (SBY)</span>
+              </span>
+            </button>
+
+            <button type="button" class="auth-role-pill" id="demoPill-puskesmas" onclick="selectDemoRole('puskesmas')">
+              <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span class="role-pill-info">
+                <span class="role-pill-name">Puskesmas</span>
+                <span class="role-pill-sub">Ardian (Wonokromo)</span>
+              </span>
+            </button>
+
+            <button type="button" class="auth-role-pill" id="demoPill-produsen" onclick="selectDemoRole('produsen')">
+              <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+              <span class="role-pill-info">
+                <span class="role-pill-name">Produsen Pabrik</span>
+                <span class="role-pill-sub">Saladin Hanafi (Bio Farma)</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Alert Notification -->
+        <div class="auth-alert" id="authAlert" style="display: none;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span id="authAlertText">Kredensial tidak valid.</span>
+        </div>
+
+        <!-- Form Login -->
+        <form class="auth-form" id="loginForm" onsubmit="handleLoginSubmit(event)">
+          <div class="form-group">
+            <label class="form-label" for="loginEmail">Email atau Nama Pengguna</label>
+            <div class="input-with-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <input type="text" id="loginEmail" class="form-input" placeholder="contoh: dinkes@vaxchain.go.id" required autocomplete="username">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <label class="form-label" for="loginPassword">Kata Sandi (Password)</label>
+              <span class="form-hint-badge">bcrypt 10 rounds</span>
+            </div>
+            <div class="input-with-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <input type="password" id="loginPassword" class="form-input" placeholder="Masukkan kata sandi..." required autocomplete="current-password">
+              <button type="button" class="btn-toggle-pass" onclick="togglePasswordVisibility()" title="Lihat Kata Sandi">
+                <svg id="passEyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="auth-options">
+            <label class="checkbox-label">
+              <input type="checkbox" id="rememberSession" checked>
+              <span>Ingat sesi masuk (Simpan JWT)</span>
+            </label>
+            <span class="auth-token-validity">Masa berlaku: 24 Jam</span>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-submit-auth" id="btnLoginSubmit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:15px; height:15px;"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+            <span id="btnLoginText">Masuk Aplikasi (Bcrypt & JWT)</span>
+          </button>
+        </form>
+
+        <!-- Security Proof Footer -->
+        <div class="auth-security-footer">
+          <div class="sec-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Bcrypt 10 Rounds</span>
+          </div>
+          <div class="sec-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-1-1l-3 3m2 2l-3 3m2 2l-3 3M3 13a7 7 0 1 0 14 0 7 7 0 0 0-14 0z"/></svg>
+            <span>JWT HS256 Token</span>
+          </div>
+          <div class="sec-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Route Guard Guard</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="auth-page-foot">
+        PPL SI4803 &bull; Kelompok B-C &bull; VaxChain ID &copy; 2026
+      </div>
+    </div>
+  </div>
+
+  <!-- APP SHELL CONTAINER (PROTECTED BY ROUTE GUARD) -->
+  <div class="app-layout" id="appLayout" style="display:none;">
   <!-- SIDEBAR NAVIGATION -->
   <aside class="sidebar">
     <div class="brand">
@@ -1056,6 +1624,9 @@
         <div class="user-name" id="sidebarUserName">Kadek Galih</div>
         <div class="user-role" id="sidebarUserRole">Project Manager / Dinkes</div>
       </div>
+      <button class="btn-logout" id="sidebarLogoutBtn" onclick="handleLogout()" title="Keluar / Logout Aman">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
     </div>
   </aside>
 
@@ -1089,6 +1660,16 @@
           <option value="puskesmas">Role: Petugas Puskesmas</option>
           <option value="produsen">Role: Produsen Bio Farma</option>
         </select>
+
+        <button class="btn btn-secondary" onclick="openJwtInspectorModal()" title="Inspeksi Session Token JWT & Kriptografi Bcrypt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-1-1l-3 3m2 2l-3 3m2 2l-3 3M3 13a7 7 0 1 0 14 0 7 7 0 0 0-14 0z"/></svg>
+          <span>Token JWT</span>
+        </button>
+
+        <button class="btn btn-secondary" onclick="handleLogout()" title="Keluar dari Sistem (Logout Aman)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>Keluar</span>
+        </button>
       </div>
     </header>
 
@@ -1242,7 +1823,7 @@
                     <th>Aksi</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody id="overviewRequisitionTableBody">
                   <tr>
                     <td><strong>Puskesmas Tambaksari</strong></td>
                     <td>Polio nOPV2</td>
@@ -1560,7 +2141,7 @@
                   <td>Polio nOPV2</td>
                   <td>3.000 Dosis</td>
                   <td>24 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Tambaksari')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -1568,7 +2149,7 @@
                   <td>Rotavirus</td>
                   <td>1.200 Dosis</td>
                   <td>23 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Kepanjen')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -1576,7 +2157,7 @@
                   <td>BCG Freeze-Dried</td>
                   <td>1.000 Dosis</td>
                   <td>23 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Ambulu')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -1852,6 +2433,7 @@
 
     </div>
   </main>
+  </div> <!-- /appLayout -->
 
   <!-- ==============================================
        MODALS
@@ -2006,24 +2588,79 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="reqDoses">Kuota Dosis</label>
-          <input type="number" class="form-input" id="reqDoses" min="1" step="1" placeholder="contoh: 2500">
+          <input type="number" class="form-input" id="reqDoses" min="1" step="1" placeholder="contoh: 2500" oninput="setFieldError('reqDoses', '')">
           <div class="form-hint" id="reqLimitHint"></div>
           <div class="form-error" id="err-reqDoses"></div>
         </div>
         <div class="form-group">
           <label class="form-label" for="reqNeededDate">Tanggal Dibutuhkan</label>
-          <input type="date" class="form-input" id="reqNeededDate">
+          <input type="date" class="form-input" id="reqNeededDate" oninput="setFieldError('reqNeededDate', '')">
           <div class="form-error" id="err-reqNeededDate"></div>
         </div>
         <div class="form-group">
           <label class="form-label" for="reqJustification">Justifikasi Permohonan</label>
-          <textarea class="form-input" id="reqJustification" rows="3" placeholder="contoh: stok menipis, jadwal imunisasi massal sekolah minggu depan"></textarea>
+          <textarea class="form-input" id="reqJustification" rows="3" placeholder="contoh: stok menipis, jadwal imunisasi massal sekolah minggu depan" oninput="setFieldError('reqJustification', '')"></textarea>
           <div class="form-error" id="err-reqJustification"></div>
         </div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-secondary" onclick="closeModal('faskesReqModal')">Batal</button>
         <button class="btn btn-primary" onclick="confirmFaskesRequisition()">Kirim Permohonan ke Dinkes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: INSPEKSI SESSION TOKEN JWT & KEAMANAN (PBI 1) -->
+  <div class="modal-overlay" id="jwtInspectorModal">
+    <div class="modal-box" style="max-width: 620px;">
+      <div class="modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px; height:18px; color:var(--primary);"><path d="M21 2l-2 2m-1-1l-3 3m2 2l-3 3m2 2l-3 3M3 13a7 7 0 1 0 14 0 7 7 0 0 0-14 0z"/></svg>
+          <h3>Inspeksi Session Token JWT & Kriptografi Sesi</h3>
+        </div>
+        <button class="btn-table-action" onclick="closeModal('jwtInspectorModal')">&times;</button>
+      </div>
+      <div class="modal-body" style="gap:14px; max-height:75vh; overflow-y:auto;">
+        <div class="jwt-status-banner">
+          <span class="status-dot"></span>
+          <span id="jwtStatusText">Sesi Aktif &bull; Ditandatangani Kriptografis (HMAC-SHA256)</span>
+        </div>
+
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <label class="form-label">Compact JWT String (RFC 7519)</label>
+            <button class="btn-table-action" onclick="copyJwtTokenToClipboard()">Salin Token</button>
+          </div>
+          <div class="jwt-raw-box" id="jwtRawTokenDisplay"></div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <div>
+            <label class="form-label">Decoded Header (JOSE)</label>
+            <pre class="jwt-code-block" id="jwtHeaderDisplay"></pre>
+          </div>
+          <div>
+            <label class="form-label">Decoded Payload Claims</label>
+            <pre class="jwt-code-block" id="jwtPayloadDisplay"></pre>
+          </div>
+        </div>
+
+        <div>
+          <label class="form-label">Status Verifikasi Bcrypt Pengguna</label>
+          <div class="jwt-info-box">
+            <div><strong>Hash Tersimpan:</strong> <code id="jwtBcryptHashDisplay" style="word-break:break-all;"></code></div>
+            <div style="margin-top:4px;"><strong>Metode Enkripsi:</strong> Bcrypt (10 Salt Rounds) &bull; <strong>Verifikasi Input:</strong> Cocok 100%</div>
+          </div>
+        </div>
+
+        <div>
+          <label class="form-label">Wewenang Modul Route Middleware</label>
+          <div class="jwt-info-box" id="jwtPermissionsDisplay"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="simulateExpireToken()">Simulasi Token Expired (Uji Guard)</button>
+        <button class="btn btn-primary" onclick="closeModal('jwtInspectorModal')">Tutup</button>
       </div>
     </div>
   </div>
@@ -2040,10 +2677,15 @@
   <!-- ==============================================
        JAVASCRIPT APPLICATION LOGIC
        ============================================== -->
-  <script>
-    // State
+    <script>
+    /* ========================================================
+       VAXCHAIN ID APPLICATION STATE & DATABASE
+       ======================================================== */
     const state = {
       activeView: 'overview',
+      currentUser: null,
+      jwtToken: null,
+      authInitialized: false,
       totalStok: 184250,
       pendingRequests: 14,
       activePOs: 2,
@@ -2064,8 +2706,288 @@
       gps: 'Pelacakan Armada GPS'
     };
 
-    // Navigation Switcher
-    function navigateTo(viewName) {
+    /* ========================================================
+       USER CATALOG WITH BCRYPT HASHES (10 SALT ROUNDS)
+       ======================================================== */
+    const USER_DATABASE = {
+      'dinkes@vaxchain.go.id': {
+        id: 'USR-DINKES-01',
+        username: 'admin_dinkes',
+        email: 'dinkes@vaxchain.go.id',
+        name: 'Kadek Galih Mahotama',
+        role: 'dinkes',
+        roleTitle: 'Admin Dinkes Jawa Timur (PM)',
+        avatar: 'KG',
+        facility: 'Dinas Kesehatan Provinsi Jawa Timur',
+        passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
+        defaultPassword: 'Password123!',
+        defaultView: 'overview',
+        allowedViews: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps']
+      },
+      'gudang@vaxchain.go.id': {
+        id: 'USR-GUDANG-01',
+        username: 'gudang_sby',
+        email: 'gudang@vaxchain.go.id',
+        name: 'Aron Ernesto Siregar',
+        role: 'gudang',
+        roleTitle: 'Pengelola Gudang Farmasi Surabaya',
+        avatar: 'AR',
+        facility: 'UPTD Gudang Farmasi Surabaya',
+        passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
+        defaultPassword: 'Password123!',
+        defaultView: 'fefo',
+        allowedViews: ['fefo', 'telemetry', 'overview']
+      },
+      'puskesmas@vaxchain.go.id': {
+        id: 'USR-PUSKESMAS-01',
+        username: 'faskes_wonokromo',
+        email: 'puskesmas@vaxchain.go.id',
+        name: 'Ardian Nugroho Jati',
+        role: 'puskesmas',
+        roleTitle: 'Petugas Puskesmas Wonokromo',
+        avatar: 'AJ',
+        facility: 'Puskesmas Wonokromo Surabaya',
+        passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
+        defaultPassword: 'Password123!',
+        defaultView: 'faskes',
+        allowedViews: ['faskes', 'overview']
+      },
+      'produsen@biofarma.co.id': {
+        id: 'USR-PRODUSEN-01',
+        username: 'biofarma_prod',
+        email: 'produsen@biofarma.co.id',
+        name: 'M. Saladin Hanafi',
+        role: 'produsen',
+        roleTitle: 'Supply Chain Manager PT Bio Farma',
+        avatar: 'SH',
+        facility: 'PT Bio Farma (Persero) Bandung',
+        passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
+        defaultPassword: 'Password123!',
+        defaultView: 'procurement',
+        allowedViews: ['procurement', 'overview']
+      }
+    };
+
+    const ROLE_PERMISSIONS = {
+      dinkes: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps'],
+      gudang: ['fefo', 'telemetry', 'overview'],
+      puskesmas: ['faskes', 'overview'],
+      produsen: ['procurement', 'overview']
+    };
+
+    const ROLE_DEFAULT_VIEW = {
+      dinkes: 'overview',
+      gudang: 'fefo',
+      puskesmas: 'faskes',
+      produsen: 'procurement'
+    };
+
+    const JWT_SECRET = 'vaxchain_super_secret_jwt_signature_key_sprint1_2026';
+
+    /* ========================================================
+       BCRYPT ENCRYPTION & VERIFICATION
+       ======================================================== */
+    function verifyPasswordBcrypt(plainPassword, passwordHash) {
+      try {
+        if (window.dcodeIO && window.dcodeIO.bcrypt) {
+          return window.dcodeIO.bcrypt.compareSync(plainPassword, passwordHash);
+        }
+        if (typeof bcrypt !== 'undefined' && bcrypt.compareSync) {
+          return bcrypt.compareSync(plainPassword, passwordHash);
+        }
+      } catch (err) {
+        console.warn('Bcrypt error:', err);
+      }
+      return false;
+    }
+
+    /* ========================================================
+       RFC 7519 JWT HMAC-SHA256 ENGINE
+       ======================================================== */
+    function base64UrlEncode(str) {
+      const utf8 = encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (match, p1) => String.fromCharCode('0x' + p1));
+      return btoa(utf8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function base64UrlDecode(str) {
+      let s = str.replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      const bin = atob(s);
+      return decodeURIComponent(bin.split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join(''));
+    }
+
+    function base64UrlEncodeBytes(bytes) {
+      let bin = '';
+      for (let i = 0; i < bytes.byteLength; i++) {
+        bin += String.fromCharCode(bytes[i]);
+      }
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function base64UrlDecodeBytes(str) {
+      let s = str.replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      const bin = atob(s);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    async function signJwtToken(payload, secret = JWT_SECRET) {
+      const header = { alg: 'HS256', typ: 'JWT' };
+      const encHeader = base64UrlEncode(JSON.stringify(header));
+      const encPayload = base64UrlEncode(JSON.stringify(payload));
+      const unsignedToken = encHeader + '.' + encPayload;
+
+      try {
+        if (window.crypto && window.crypto.subtle) {
+          const enc = new TextEncoder();
+          const key = await window.crypto.subtle.importKey(
+            'raw',
+            enc.encode(secret),
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['sign']
+          );
+          const sigBuffer = await window.crypto.subtle.sign('HMAC', key, enc.encode(unsignedToken));
+          const sigB64 = base64UrlEncodeBytes(new Uint8Array(sigBuffer));
+          return unsignedToken + '.' + sigB64;
+        }
+      } catch (e) {
+        console.warn('WebCrypto subtle sign fallback:', e);
+      }
+
+      // Fallback pseudo-sig
+      const fakeSig = base64UrlEncode('sig_' + secret + '_' + payload.sub + '_' + payload.exp);
+      return unsignedToken + '.' + fakeSig;
+    }
+
+    async function verifyJwtToken(token, secret = JWT_SECRET) {
+      if (!token || typeof token !== 'string') {
+        return { valid: false, reason: 'Token kosong atau format salah.' };
+      }
+      const parts = token.split('.');
+      if (parts.length !== 3) {
+        return { valid: false, reason: 'Format token tidak valid (harus 3 segmen JWT RFC 7519).' };
+      }
+
+      const [encHeader, encPayload, encSig] = parts;
+
+      let header, payload;
+      try {
+        header = JSON.parse(base64UrlDecode(encHeader));
+        payload = JSON.parse(base64UrlDecode(encPayload));
+      } catch (err) {
+        return { valid: false, reason: 'Gagal mendekode struktur JSON Header/Payload JWT.' };
+      }
+
+      if (!header || header.alg !== 'HS256' || header.typ !== 'JWT') {
+        return { valid: false, reason: 'Header JOSE tidak valid (algoritma wajib HS256, tipe JWT).' };
+      }
+
+      if (!payload || !payload.sub || !payload.role || !payload.exp) {
+        return { valid: false, reason: 'Klaim payload JWT tidak lengkap (sub, role, exp wajib ada).' };
+      }
+
+      if (!ROLE_PERMISSIONS[payload.role]) {
+        return { valid: false, reason: 'Role dalam payload JWT tidak sah (' + payload.role + ').' };
+      }
+
+      const now = Math.floor(Date.now() / 1000);
+      if (payload.exp < now) {
+        return { valid: false, reason: 'Sesi token JWT telah kedaluwarsa (Expired).', expired: true, payload };
+      }
+
+      const unsigned = encHeader + '.' + encPayload;
+
+      try {
+        if (window.crypto && window.crypto.subtle) {
+          const enc = new TextEncoder();
+          const key = await window.crypto.subtle.importKey(
+            'raw',
+            enc.encode(secret),
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['verify']
+          );
+          const sigBytes = base64UrlDecodeBytes(encSig);
+          const isOk = await window.crypto.subtle.verify('HMAC', key, sigBytes, enc.encode(unsigned));
+          if (!isOk) {
+            return { valid: false, reason: 'Tanda tangan kriptografi JWT tidak valid.' };
+          }
+          return { valid: true, payload, header };
+        }
+      } catch (e) {
+        console.error('WebCrypto subtle verify error:', e);
+        return { valid: false, reason: 'Verifikasi tanda tangan kriptografis gagal: ' + (e.message || 'Signature korup.') };
+      }
+
+      // Fallback signature verification if subtle not available
+      const expectedFallbackSig = base64UrlEncode('sig_' + secret + '_' + payload.sub + '_' + payload.exp);
+      if (encSig !== expectedFallbackSig) {
+        return { valid: false, reason: 'Tanda tangan kriptografi JWT tidak valid.' };
+      }
+
+      return { valid: true, payload, header };
+    }
+
+    function findUserByIdentifier(identifier) {
+      const q = String(identifier || '').trim().toLowerCase();
+      for (const email in USER_DATABASE) {
+        const u = USER_DATABASE[email];
+        if (u.email.toLowerCase() === q || u.username.toLowerCase() === q) {
+          return u;
+        }
+      }
+      return null;
+    }
+
+    /* ========================================================
+       ROUTE PROTECTION MIDDLEWARE & NAVIGATION
+       ======================================================== */
+    async function routeGuard(targetView) {
+      const storedToken = state.jwtToken || localStorage.getItem('vaxchain_jwt_token') || sessionStorage.getItem('vaxchain_jwt_token');
+      if (!storedToken) {
+        showToast("Akses Terproteksi", "Silakan login terlebih dahulu untuk mengakses sistem.");
+        showAuthScreen();
+        return false;
+      }
+
+      const verification = await verifyJwtToken(storedToken);
+      if (!verification.valid) {
+        showToast("Sesi Berakhir (401)", verification.reason + " Silakan login kembali.");
+        handleLogout();
+        return false;
+      }
+
+      const role = verification.payload.role;
+      const allowed = ROLE_PERMISSIONS[role] || [];
+
+      if (!allowed.includes(targetView)) {
+        const defaultView = ROLE_DEFAULT_VIEW[role] || 'overview';
+        showToast(
+          "Akses Ditolak (403 Forbidden)", 
+          "Peran " + (verification.payload.roleTitle || role) + " tidak diizinkan mengakses modul " + (viewTitles[targetView] || targetView) + ". Dialihkan ke " + (viewTitles[defaultView] || defaultView) + "."
+        );
+        if (state.activeView !== defaultView) {
+          executeNavigate(defaultView);
+        }
+        return false;
+      }
+
+      return true;
+    }
+
+    async function navigateTo(viewName) {
+      const allowed = await routeGuard(viewName);
+      if (allowed) {
+        executeNavigate(viewName);
+      }
+    }
+
+    function executeNavigate(viewName) {
       state.activeView = viewName;
 
       // Update sidebar buttons
@@ -2093,33 +3015,366 @@
       }
     }
 
-    // Role Switcher
-    function switchUserRole(role) {
+    function updateSidebarPermissions(role) {
+      const allowed = ROLE_PERMISSIONS[role] || [];
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const target = btn.getAttribute('data-view');
+        const existingBadge = btn.querySelector('.nav-lock-badge');
+        if (existingBadge) existingBadge.remove();
+
+        if (!allowed.includes(target)) {
+          btn.classList.add('locked');
+          const badge = document.createElement('span');
+          badge.className = 'nav-lock-badge';
+          badge.innerText = 'Terkunci';
+          btn.appendChild(badge);
+          btn.title = 'Modul ' + (viewTitles[target] || target) + ' terkunci untuk peran ' + role + '.';
+        } else {
+          btn.classList.remove('locked');
+          btn.title = '';
+        }
+      });
+    }
+
+    function applySessionToUI(user, token) {
+      state.currentUser = user;
+      state.jwtToken = token;
+
       const avatar = document.getElementById('sidebarAvatar');
       const name = document.getElementById('sidebarUserName');
       const title = document.getElementById('sidebarUserRole');
 
-      if (role === 'dinkes') {
-        avatar.innerText = 'KG';
-        name.innerText = 'Kadek Galih';
-        title.innerText = 'Project Manager / Dinkes';
-        showToast("Peran Aktif: Admin Dinkes", "Akses penuh persetujuan alokasi, PO agregasi, dan monitoring cold chain.");
-      } else if (role === 'gudang') {
-        avatar.innerText = 'AR';
-        name.innerText = 'Aron Ernesto';
-        title.innerText = 'Pengelola Gudang Regional';
-        showToast("Peran Aktif: Gudang Farmasi", "Akses penerimaan barang masuk (inbound) dan urutan alokasi FEFO.");
-      } else if (role === 'puskesmas') {
-        avatar.innerText = 'AJ';
-        name.innerText = 'Ardian Nugroho';
-        title.innerText = 'Petugas Puskesmas';
-        showToast("Peran Aktif: Puskesmas", "Akses formulir permohonan pasokan dan verifikasi BAST fisik.");
-      } else if (role === 'produsen') {
-        avatar.innerText = 'SH';
-        name.innerText = 'Saladin Hanafi';
-        title.innerText = 'Produsen (Bio Farma)';
-        showToast("Peran Aktif: Produsen", "Akses penerbitan surat jalan (dispatch notice) dan konfirmasi PO.");
+      if (avatar) avatar.innerText = user.avatar || 'VC';
+      if (name) name.innerText = user.name;
+      if (title) title.innerText = user.roleTitle || user.role;
+
+      const selector = document.getElementById('roleSelector');
+      if (selector && selector.value !== user.role) {
+        selector.value = user.role;
       }
+
+      updateSidebarPermissions(user.role);
+
+      // Close any open modals to ensure clean interface transition
+      document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
+
+      const authScreen = document.getElementById('authScreen');
+      const appLayout = document.getElementById('appLayout');
+      if (authScreen) authScreen.style.display = 'none';
+      if (appLayout) appLayout.style.display = 'flex';
+    }
+
+    /* ========================================================
+       LOGIN & AUTH FORM HANDLERS
+       ======================================================== */
+    async function handleLoginSubmit(e) {
+      if (e) e.preventDefault();
+      const alertBox = document.getElementById('authAlert');
+      const alertText = document.getElementById('authAlertText');
+      if (alertBox) alertBox.style.display = 'none';
+
+      const emailInput = document.getElementById('loginEmail').value.trim();
+      const passwordInput = document.getElementById('loginPassword').value;
+      const remember = document.getElementById('rememberSession').checked;
+
+      const user = findUserByIdentifier(emailInput);
+      if (!user) {
+        if (alertText) alertText.innerText = "Pengguna tidak ditemukan. Masukkan email atau username demo yang valid.";
+        if (alertBox) alertBox.style.display = 'flex';
+        return;
+      }
+
+      const isPasswordValid = verifyPasswordBcrypt(passwordInput, user.passwordHash);
+      if (!isPasswordValid) {
+        if (alertText) alertText.innerText = "Kata sandi salah. Verifikasi hash bcrypt gagal.";
+        if (alertBox) alertBox.style.display = 'flex';
+        return;
+      }
+
+      const now = Math.floor(Date.now() / 1000);
+      const payload = {
+        sub: user.id,
+        name: user.name,
+        email: user.email,
+        username: user.username,
+        role: user.role,
+        roleTitle: user.roleTitle,
+        facility: user.facility,
+        avatar: user.avatar,
+        iat: now,
+        exp: now + 86400,
+        iss: 'vaxchain-auth-service',
+        aud: 'vaxchain-client-app'
+      };
+
+      const token = await signJwtToken(payload);
+
+      if (remember) {
+        localStorage.setItem('vaxchain_jwt_token', token);
+        localStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+        sessionStorage.removeItem('vaxchain_jwt_token');
+        sessionStorage.removeItem('vaxchain_session_user');
+      } else {
+        sessionStorage.setItem('vaxchain_jwt_token', token);
+        sessionStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+        localStorage.removeItem('vaxchain_jwt_token');
+        localStorage.removeItem('vaxchain_session_user');
+      }
+
+      applySessionToUI(user, token);
+
+      // Automatic Redirection
+      const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
+      executeNavigate(targetView);
+
+      showToast(
+        "Login Berhasil: " + user.name,
+        "Peran: " + user.roleTitle + ". Dialihkan otomatis ke " + (viewTitles[targetView] || targetView) + ". Session Token JWT valid terbit."
+      );
+    }
+
+    function selectDemoRole(role) {
+      document.querySelectorAll('.auth-role-pill').forEach(pill => {
+        pill.classList.remove('active');
+      });
+      const activePill = document.getElementById('demoPill-' + role);
+      if (activePill) activePill.classList.add('active');
+
+      let email = 'dinkes@vaxchain.go.id';
+      if (role === 'gudang') email = 'gudang@vaxchain.go.id';
+      else if (role === 'puskesmas') email = 'puskesmas@vaxchain.go.id';
+      else if (role === 'produsen') email = 'produsen@biofarma.co.id';
+
+      const user = USER_DATABASE[email];
+      if (user) {
+        const emailEl = document.getElementById('loginEmail');
+        const passEl = document.getElementById('loginPassword');
+        const alertEl = document.getElementById('authAlert');
+        if (emailEl) emailEl.value = user.email;
+        if (passEl) passEl.value = user.defaultPassword;
+        if (alertEl) alertEl.style.display = 'none';
+      }
+    }
+
+    function togglePasswordVisibility() {
+      const pass = document.getElementById('loginPassword');
+      if (!pass) return;
+      if (pass.type === 'password') {
+        pass.type = 'text';
+      } else {
+        pass.type = 'password';
+      }
+    }
+
+    /* ========================================================
+       LOGOUT MEKANISME AMAN
+       ======================================================== */
+    function handleLogout() {
+      const user = state.currentUser;
+      const userName = user ? user.name : 'Pengguna';
+
+      localStorage.removeItem('vaxchain_jwt_token');
+      localStorage.removeItem('vaxchain_session_user');
+      sessionStorage.removeItem('vaxchain_jwt_token');
+      sessionStorage.removeItem('vaxchain_session_user');
+
+      state.currentUser = null;
+      state.jwtToken = null;
+
+      // Close any open modals on logout
+      document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
+
+      showAuthScreen();
+      showToast("Logout Berhasil", "Sesi " + userName + " telah ditutup dengan aman. Token JWT telah dihapus.");
+    }
+
+    function showAuthScreen() {
+      const authScreen = document.getElementById('authScreen');
+      const appLayout = document.getElementById('appLayout');
+      if (authScreen) authScreen.style.display = 'flex';
+      if (appLayout) appLayout.style.display = 'none';
+    }
+
+    /* ========================================================
+       ROLE SWITCHER INTERAKTIF
+       ======================================================== */
+    async function switchUserRole(role) {
+      if (!state.currentUser && !state.jwtToken) {
+        showToast("Perhatian", "Silakan login terlebih dahulu untuk mengakses sistem.");
+        return;
+      }
+
+      let targetEmail = 'dinkes@vaxchain.go.id';
+      if (role === 'gudang') targetEmail = 'gudang@vaxchain.go.id';
+      else if (role === 'puskesmas') targetEmail = 'puskesmas@vaxchain.go.id';
+      else if (role === 'produsen') targetEmail = 'produsen@biofarma.co.id';
+
+      const user = USER_DATABASE[targetEmail];
+      if (!user) return;
+
+      const now = Math.floor(Date.now() / 1000);
+      const payload = {
+        sub: user.id,
+        name: user.name,
+        email: user.email,
+        username: user.username,
+        role: user.role,
+        roleTitle: user.roleTitle,
+        facility: user.facility,
+        avatar: user.avatar,
+        iat: now,
+        exp: now + 86400,
+        iss: 'vaxchain-auth-service',
+        aud: 'vaxchain-client-app'
+      };
+
+      const token = await signJwtToken(payload);
+      
+      if (localStorage.getItem('vaxchain_jwt_token')) {
+        localStorage.setItem('vaxchain_jwt_token', token);
+        localStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+      } else {
+        sessionStorage.setItem('vaxchain_jwt_token', token);
+        sessionStorage.setItem('vaxchain_session_user', JSON.stringify(user));
+      }
+
+      applySessionToUI(user, token);
+
+      const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
+      executeNavigate(targetView);
+
+      showToast(
+        "Peran Diperbarui: " + user.roleTitle,
+        "Token JWT baru diterbitkan. Mengalihkan otomatis ke modul " + (viewTitles[targetView] || targetView) + "."
+      );
+    }
+
+    /* ========================================================
+       JWT INSPECTOR MODAL & CRYPTO AUDIT
+       ======================================================== */
+    async function openJwtInspectorModal() {
+      const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+      if (!token) {
+        showToast("Perhatian", "Tidak ada token JWT aktif. Silakan login terlebih dahulu.");
+        return;
+      }
+
+      const parts = token.split('.');
+      const rawBox = document.getElementById('jwtRawTokenDisplay');
+      const headerBox = document.getElementById('jwtHeaderDisplay');
+      const payloadBox = document.getElementById('jwtPayloadDisplay');
+      const hashBox = document.getElementById('jwtBcryptHashDisplay');
+      const permBox = document.getElementById('jwtPermissionsDisplay');
+      const statusText = document.getElementById('jwtStatusText');
+
+      if (rawBox) rawBox.innerText = token;
+
+      try {
+        const h = JSON.parse(base64UrlDecode(parts[0]));
+        const p = JSON.parse(base64UrlDecode(parts[1]));
+        if (headerBox) headerBox.innerText = JSON.stringify(h, null, 2);
+        if (payloadBox) payloadBox.innerText = JSON.stringify(p, null, 2);
+
+        if (hashBox) {
+          const u = findUserByIdentifier(p.email);
+          hashBox.innerText = u ? u.passwordHash : '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle';
+        }
+
+        if (permBox) {
+          const allowed = ROLE_PERMISSIONS[p.role] || [];
+          const labels = allowed.map(v => '<span class="tag tag-teal" style="margin:2px;">' + (viewTitles[v] || v) + '</span>').join(' ');
+          permBox.innerHTML = '<div><strong>Modul yang Diizinkan:</strong></div><div style="margin-top:6px;">' + labels + '</div>';
+        }
+
+        if (statusText) {
+          const expDate = new Date(p.exp * 1000).toLocaleString('id-ID');
+          statusText.innerHTML = '<strong>Sesi Aktif</strong> &bull; Sub: <code>' + p.sub + '</code> &bull; Exp: ' + expDate;
+        }
+      } catch (e) {
+        console.error('Error opening JWT inspector:', e);
+      }
+
+      openModal('jwtInspectorModal');
+    }
+
+    function copyJwtTokenToClipboard() {
+      const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+      if (token && navigator.clipboard) {
+        navigator.clipboard.writeText(token).then(() => {
+          showToast("Tersalin", "Token JWT berhasil disalin ke clipboard.");
+        });
+      }
+    }
+
+    async function simulateExpireToken() {
+      if (!state.currentUser) return;
+      const expiredPayload = {
+        sub: state.currentUser.id,
+        name: state.currentUser.name,
+        email: state.currentUser.email,
+        username: state.currentUser.username,
+        role: state.currentUser.role,
+        roleTitle: state.currentUser.roleTitle,
+        facility: state.currentUser.facility,
+        avatar: state.currentUser.avatar,
+        iat: Math.floor(Date.now() / 1000) - 7200,
+        exp: Math.floor(Date.now() / 1000) - 3600,
+        iss: 'vaxchain-auth-service',
+        aud: 'vaxchain-client-app'
+      };
+      const expiredToken = await signJwtToken(expiredPayload);
+      if (localStorage.getItem('vaxchain_jwt_token')) {
+        localStorage.setItem('vaxchain_jwt_token', expiredToken);
+      }
+      if (sessionStorage.getItem('vaxchain_jwt_token')) {
+        sessionStorage.setItem('vaxchain_jwt_token', expiredToken);
+      }
+      state.jwtToken = expiredToken;
+
+      closeModal('jwtInspectorModal');
+      showToast("Simulasi Kedaluwarsa", "Token diset telah kedaluwarsa 1 jam lalu. Coba klik menu lain untuk menguji route middleware!");
+    }
+
+    /* ========================================================
+       SESSION INITIALIZATION ON LOAD
+       ======================================================== */
+    async function initAuthSession() {
+      let token = sessionStorage.getItem('vaxchain_jwt_token');
+      if (!token) {
+        token = localStorage.getItem('vaxchain_jwt_token');
+      }
+
+      if (token) {
+        const verification = await verifyJwtToken(token);
+        if (verification.valid) {
+          const p = verification.payload;
+          const user = USER_DATABASE[p.email] || {
+            id: p.sub,
+            name: p.name,
+            email: p.email,
+            username: p.username,
+            role: p.role,
+            roleTitle: p.roleTitle,
+            facility: p.facility,
+            avatar: p.avatar,
+            defaultView: ROLE_DEFAULT_VIEW[p.role] || 'overview',
+            allowedViews: ROLE_PERMISSIONS[p.role] || ['overview']
+          };
+          applySessionToUI(user, token);
+          const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
+          executeNavigate(targetView);
+          return;
+        } else {
+          // Token is invalid/expired - purge stale data
+          localStorage.removeItem('vaxchain_jwt_token');
+          localStorage.removeItem('vaxchain_session_user');
+          sessionStorage.removeItem('vaxchain_jwt_token');
+          sessionStorage.removeItem('vaxchain_session_user');
+        }
+      }
+
+      showAuthScreen();
+      selectDemoRole('dinkes');
     }
 
     // Real-Time Search Across Active Tables
@@ -2155,27 +3410,66 @@
 
     // Requisition Approval
     function approveRequisition(btn, name) {
-      btn.innerText = "Disetujui";
-      btn.disabled = true;
-      btn.style.opacity = "0.6";
+      const row = btn ? btn.closest('tr') : null;
+      const faskesName = name || (row && row.querySelector('strong') ? row.querySelector('strong').innerText.trim() : '');
 
-      const row = btn.closest('tr');
+      if (btn) {
+        btn.innerText = "Disetujui";
+        btn.disabled = true;
+        btn.style.opacity = "0.6";
+      }
+
       if (row) {
-        // Find status cell
         const cells = row.querySelectorAll('td');
         if (cells.length >= 5) {
           cells[cells.length - 2].innerHTML = '<span class="tag tag-success">Disetujui Dinkes</span>';
         }
       }
 
-      // Decrement pending counter
+      // Synchronize with Overview table if approved from Faskes table, and vice versa
+      if (faskesName) {
+        const ovBody = document.getElementById('overviewRequisitionTableBody');
+        if (ovBody) {
+          Array.from(ovBody.querySelectorAll('tr')).forEach(tr => {
+            const strong = tr.querySelector('strong');
+            if (strong && strong.innerText.trim() === faskesName) {
+              const b = tr.querySelector('.btn-table-action');
+              if (b && !b.disabled) {
+                b.innerText = "Disetujui";
+                b.disabled = true;
+                b.style.opacity = "0.6";
+              }
+            }
+          });
+        }
+
+        const faskesBody = document.getElementById('puskesmasTableBody');
+        if (faskesBody) {
+          Array.from(faskesBody.querySelectorAll('tr')).forEach(tr => {
+            const strong = tr.querySelector('strong');
+            if (strong && strong.innerText.trim() === faskesName) {
+              const b = tr.querySelector('.btn-table-action');
+              if (b && !b.disabled) {
+                b.innerText = "Disetujui";
+                b.disabled = true;
+                b.style.opacity = "0.6";
+              }
+              const c = tr.querySelectorAll('td');
+              if (c.length >= 5) {
+                c[c.length - 2].innerHTML = '<span class="tag tag-success">Disetujui Dinkes</span>';
+              }
+            }
+          });
+        }
+      }
+
       if (state.pendingRequests > 0) {
         state.pendingRequests -= 1;
         const kpi = document.getElementById('kpiPendingReq');
-        if (kpi) kpi.innerHTML = `${state.pendingRequests} <span class="metric-unit">Puskesmas</span>`;
+        if (kpi) kpi.innerHTML = state.pendingRequests + ' <span class="metric-unit">Puskesmas</span>';
       }
 
-      showToast("Permohonan Disetujui", `Alokasi kuota imunisasi untuk ${name} berhasil diverifikasi Dinkes.`);
+      showToast("Permohonan Disetujui", "Alokasi kuota imunisasi untuk " + (faskesName || name) + " berhasil diverifikasi Dinkes.");
     }
 
     // Confirm PO Agregasi
@@ -2183,32 +3477,29 @@
       const produsen = document.getElementById('poProdusenSelect').value;
       const volume = document.getElementById('poVolumeInput').value;
       const gudang = document.getElementById('poGudangSelect').value;
-      const poNum = `PO-2026-VK-09${state.activePOs + 1}`;
+      const poNum = 'PO-2026-VK-09' + (state.activePOs + 1);
 
       closeModal('agregasiModal');
 
-      // Prepend to PO table
       const tbody = document.getElementById('produsenTableBody');
       if (tbody) {
         const newRow = document.createElement('tr');
-        newRow.id = `po-row-new-${Date.now()}`;
-        newRow.innerHTML = `
-          <td><strong>${poNum}</strong></td>
-          <td>${produsen}</td>
-          <td>${volume}</td>
-          <td>${gudang}</td>
-          <td><span class="tag tag-teal">PO Terkirim ke Pabrik</span></td>
-          <td><button class="btn-table-action" onclick="showToast('Detail PO', 'Status ${poNum} aktif di feed pabrik.')">Detail</button></td>
-        `;
+        newRow.id = 'po-row-new-' + Date.now();
+        newRow.innerHTML = 
+          '<td><strong>' + poNum + '</strong></td>' +
+          '<td>' + produsen + '</td>' +
+          '<td>' + volume + '</td>' +
+          '<td>' + gudang + '</td>' +
+          '<td><span class="tag tag-teal">PO Terkirim ke Pabrik</span></td>' +
+          '<td><button class="btn-table-action" onclick="showToast(\'Detail PO\', \'Status ' + poNum + ' aktif di feed pabrik.\')">Detail</button></td>';
         tbody.prepend(newRow);
       }
 
-      // Increment PO KPI
       state.activePOs += 1;
       const kpiPO = document.getElementById('kpiActivePO');
-      if (kpiPO) kpiPO.innerHTML = `${state.activePOs} <span class="metric-unit">Batch Pabrik</span>`;
+      if (kpiPO) kpiPO.innerHTML = state.activePOs + ' <span class="metric-unit">Batch Pabrik</span>';
 
-      showToast("PO Berhasil Diterbitkan", `Surat pesanan resmi ${poNum} dikirim via email ke ${produsen}.`);
+      showToast("PO Berhasil Diterbitkan", "Surat pesanan resmi " + poNum + " dikirim via email ke " + produsen + ".");
     }
 
     // Confirm Inbound Batch
@@ -2224,25 +3515,23 @@
       const tbody = document.getElementById('fefoTableBody');
       if (tbody) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td><span class="batch-code">${code}</span></td>
-          <td><strong>${vaccine}</strong></td>
-          <td>${chamber}</td>
-          <td>${expiry}</td>
-          <td><span class="tag tag-neutral">Batch Baru</span></td>
-          <td class="stock-qty">${qty.toLocaleString('id-ID')} Vial</td>
-          <td><span class="tag tag-neutral">Urutan Masuk</span></td>
-          <td><button class="btn-table-action" onclick="quickAllocateFefo('${code}', 500)">Alokasi 500</button></td>
-        `;
+        tr.innerHTML = 
+          '<td><span class="batch-code">' + code + '</span></td>' +
+          '<td><strong>' + vaccine + '</strong></td>' +
+          '<td>' + chamber + '</td>' +
+          '<td>' + expiry + '</td>' +
+          '<td><span class="tag tag-neutral">Batch Baru</span></td>' +
+          '<td class="stock-qty">' + qty.toLocaleString('id-ID') + ' Vial</td>' +
+          '<td><span class="tag tag-neutral">Urutan Masuk</span></td>' +
+          '<td><button class="btn-table-action" onclick="quickAllocateFefo(\'' + code + '\', 500)">Alokasi 500</button></td>';
         tbody.appendChild(tr);
       }
 
-      // Update total stock KPI
       state.totalStok += qty;
       const kpiStok = document.getElementById('kpiTotalStok');
-      if (kpiStok) kpiStok.innerHTML = `${state.totalStok.toLocaleString('id-ID')} <span class="metric-unit">Dosis</span>`;
+      if (kpiStok) kpiStok.innerHTML = state.totalStok.toLocaleString('id-ID') + ' <span class="metric-unit">Dosis</span>';
 
-      showToast("Batch Baru Tercatat", `Batch ${code} (${vaccine}) berhasil didaftarkan ke inventaris.`);
+      showToast("Batch Baru Tercatat", "Batch " + code + " (" + vaccine + ") berhasil didaftarkan ke inventaris.");
     }
 
     // Confirm Outbound FEFO
@@ -2251,34 +3540,33 @@
       const qty = parseInt(document.getElementById('fefoQtyInput').value, 10) || 1000;
 
       closeModal('outboundFefoModal');
-
-      // Deduct from priority 1 row (LOT-BCG-2401-A)
       quickAllocateFefo('LOT-BCG-2401-A', qty);
     }
 
     function quickAllocateFefo(batchId, deductQty) {
-      const row = document.getElementById(`row-${batchId}`);
+      const row = document.getElementById('row-' + batchId);
       if (row) {
         const qtyCell = row.querySelector('.stock-qty');
         if (qtyCell) {
           const currentVal = parseInt(qtyCell.innerText.replace(/\D/g, ''), 10) || 3000;
           const nextVal = Math.max(0, currentVal - deductQty);
-          qtyCell.innerText = `${nextVal.toLocaleString('id-ID')} Vial`;
+          qtyCell.innerText = nextVal.toLocaleString('id-ID') + ' Vial';
         }
       }
 
       if (state.totalStok > deductQty) {
         state.totalStok -= deductQty;
         const kpiStok = document.getElementById('kpiTotalStok');
-        if (kpiStok) kpiStok.innerHTML = `${state.totalStok.toLocaleString('id-ID')} <span class="metric-unit">Dosis</span>`;
+        if (kpiStok) kpiStok.innerHTML = state.totalStok.toLocaleString('id-ID') + ' <span class="metric-unit">Dosis</span>';
       }
 
-      showToast("Alokasi FEFO Sukses", `${deductQty} vial berhasil dialokasikan dari batch ${batchId}.`);
+      showToast("Alokasi FEFO Sukses", deductQty + " vial berhasil dialokasikan dari batch " + batchId + ".");
     }
 
     function updateFefoRecommendation() {
       const v = document.getElementById('fefoVaccineSelect').value;
       const box = document.getElementById('fefoRecommendationBox');
+      if (!box) return;
       if (v === 'BCG') {
         box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-BCG-2401-A</strong> (Kedaluwarsa: 15 Nov 2026, sisa 3.450 vial).</div>';
       } else if (v === 'Polio') {
@@ -2321,6 +3609,12 @@
       const limit = FASKES_LIMITS[name] || 0;
       document.getElementById('reqLimitHint').textContent =
         'Limit kuota ' + name + ': ' + limit.toLocaleString('id-ID') + ' dosis per permohonan';
+      const dosesRaw = (document.getElementById('reqDoses').value || '').trim();
+      if (dosesRaw && Number(dosesRaw) > limit) {
+        setFieldError('reqDoses', 'Melebihi limit kuota faskes (maks. ' + limit.toLocaleString('id-ID') + ' dosis).');
+      } else if (dosesRaw && Number(dosesRaw) <= limit && Number(dosesRaw) > 0) {
+        setFieldError('reqDoses', '');
+      }
     }
 
     function openFaskesReqModal() {
@@ -2370,20 +3664,35 @@
 
       closeModal('faskesReqModal');
 
+      const safePuskesmas = escapeHtml(puskesmas);
+      const safeVaccine = escapeHtml(vaccine);
+      const jsEscapedPuskesmas = safePuskesmas.replace(/'/g, "\\'");
+      const tglPermohonan = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+
       const tbody = document.getElementById('puskesmasTableBody');
       if (tbody) {
         const tr = document.createElement('tr');
         tr.dataset.neededDate = neededDate;
         tr.dataset.justification = justification;
-        const tglPermohonan = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
         tr.innerHTML =
-          '<td><strong>' + escapeHtml(puskesmas) + '</strong></td>' +
-          '<td>' + escapeHtml(vaccine) + '</td>' +
+          '<td><strong>' + safePuskesmas + '</strong><div class="cell-subtext" style="font-size:11px;color:var(--text-muted);margin-top:2px;" title="Justifikasi: ' + escapeHtml(justification) + '">Butuh: ' + escapeHtml(neededDate) + ' &bull; ' + escapeHtml(justification.length > 32 ? justification.slice(0, 32) + '...' : justification) + '</div></td>' +
+          '<td>' + safeVaccine + '</td>' +
           '<td>' + doses.toLocaleString('id-ID') + ' Dosis</td>' +
           '<td>' + tglPermohonan + '</td>' +
           '<td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>' +
-          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + escapeHtml(puskesmas) + '\')">Setujui Kuota</button></td>';
+          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + jsEscapedPuskesmas + '\')">Setujui Kuota</button></td>';
         tbody.prepend(tr);
+      }
+
+      const ovBody = document.getElementById('overviewRequisitionTableBody');
+      if (ovBody) {
+        const ovTr = document.createElement('tr');
+        ovTr.innerHTML =
+          '<td><strong>' + safePuskesmas + '</strong></td>' +
+          '<td>' + safeVaccine + '</td>' +
+          '<td>' + doses.toLocaleString('id-ID') + ' Dosis</td>' +
+          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + jsEscapedPuskesmas + '\')">Setujui</button></td>';
+        ovBody.prepend(ovTr);
       }
 
       state.pendingRequests += 1;
@@ -2400,7 +3709,7 @@
         badge.className = 'tag tag-success';
         badge.innerText = 'Surat Jalan Terbit (Siap Kirim)';
       }
-      showToast("Surat Jalan Diterbitkan", `${vendor} mengonfirmasi jadwal pengiriman dan nomor resi ekspedisi.`);
+      showToast("Surat Jalan Diterbitkan", vendor + " mengonfirmasi jadwal pengiriman dan nomor resi ekspedisi.");
     }
 
     function simulateDispatchNotice() {
@@ -2432,7 +3741,7 @@
 
       const avg = ((parseFloat(temps[0]) + parseFloat(temps[1]) + parseFloat(temps[2]) + parseFloat(temps[3])) / 4).toFixed(1);
       const kpiAvg = document.getElementById('kpiAvgTemp');
-      if (kpiAvg) kpiAvg.innerHTML = `${avg}°C <span class="metric-unit">Rata-rata</span>`;
+      if (kpiAvg) kpiAvg.innerHTML = avg + '°C <span class="metric-unit">Rata-rata</span>';
 
       document.getElementById('sensorTime1').innerText = 'Update: baru saja';
       document.getElementById('sensorTime2').innerText = 'Update: baru saja';
@@ -2455,6 +3764,7 @@
     let toastTimeout;
     function showToast(title, msg) {
       const toast = document.getElementById('toastNotification');
+      if (!toast) return;
       document.getElementById('toastTitle').innerText = title;
       document.getElementById('toastMsg').innerText = msg;
       toast.classList.add('show');
@@ -2463,6 +3773,11 @@
         toast.classList.remove('show');
       }, 3500);
     }
+
+    // Bootstrap Auth on Load
+    document.addEventListener('DOMContentLoaded', () => {
+      initAuthSession();
+    });
   </script>
 </body>
 </html>
