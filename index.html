@@ -348,6 +348,35 @@
       border-color: var(--primary);
     }
 
+    .user-role-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      font-size: 11.5px;
+      background: var(--bg-surface);
+      color: var(--text-body);
+      font-weight: 600;
+      user-select: none;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: background var(--transition-fast), border-color var(--transition-fast);
+    }
+
+    .user-role-badge:hover {
+      background: var(--bg-surface-elevated);
+      border-color: var(--primary);
+    }
+
+    .user-role-badge svg {
+      width: 13px;
+      height: 13px;
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+
     /* BUTTONS */
     .btn {
       display: inline-flex;
@@ -1116,7 +1145,7 @@
 
     .auth-demo-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
     }
 
@@ -1124,7 +1153,7 @@
       background: #ffffff;
       border: 1px solid var(--border-color);
       border-radius: var(--radius-sm);
-      padding: 7px 10px;
+      padding: 9px 10px;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -1132,6 +1161,7 @@
       text-align: left;
       transition: all 0.15s ease;
       font-family: inherit;
+      min-width: 0;
     }
 
     .auth-role-pill:hover {
@@ -1146,8 +1176,8 @@
     }
 
     .role-pill-icon {
-      width: 14px;
-      height: 14px;
+      width: 15px;
+      height: 15px;
       color: var(--primary);
       flex-shrink: 0;
     }
@@ -1156,10 +1186,12 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      min-width: 0;
+      flex: 1;
     }
 
     .role-pill-name {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--text-main);
       white-space: nowrap;
@@ -1639,6 +1671,36 @@
       .gps-grid { grid-template-columns: 1fr; }
       .grid-two-panels { grid-template-columns: 1fr; }
     }
+
+    @media (max-width: 480px) {
+      .auth-screen {
+        padding: 16px 12px;
+      }
+      .auth-card {
+        padding: 20px 14px;
+        gap: 14px;
+      }
+      .auth-demo-section {
+        padding: 10px;
+      }
+      .auth-role-pill {
+        padding: 8px 8px;
+        gap: 6px;
+      }
+      .role-pill-icon {
+        width: 14px;
+        height: 14px;
+      }
+      .role-pill-name {
+        font-size: 11px;
+      }
+    }
+
+    @media (max-width: 330px) {
+      .auth-demo-grid {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1671,7 +1733,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 10v11M19 10v11M9 10v11M15 10v11M12 2L2 7h20L12 2z"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Admin Dinkes</span>
-                <span class="role-pill-sub">Kadek Galih (PM)</span>
               </span>
             </button>
 
@@ -1679,7 +1740,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Gudang Farmasi</span>
-                <span class="role-pill-sub">Aron Ernesto (SBY)</span>
               </span>
             </button>
 
@@ -1687,7 +1747,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Puskesmas</span>
-                <span class="role-pill-sub">Ardian (Wonokromo)</span>
               </span>
             </button>
 
@@ -1695,7 +1754,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Produsen Pabrik</span>
-                <span class="role-pill-sub">Saladin Hanafi (Bio Farma)</span>
               </span>
             </button>
           </div>
@@ -1713,7 +1771,7 @@
             <label class="form-label" for="loginEmail">Email atau Nama Pengguna</label>
             <div class="input-with-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              <input type="text" id="loginEmail" class="form-input" placeholder="contoh: dinkes@vaxchain.go.id" required autocomplete="username">
+              <input type="text" id="loginEmail" class="form-input" placeholder="contoh: dinkes@vaxchain.go.id" required autocomplete="username" oninput="syncLoginRolePill(this.value)">
             </div>
           </div>
 
@@ -1865,13 +1923,11 @@
           <span>Cold Chain: +2.0°C s.d +8.0°C</span>
         </div>
         
-        <!-- Role Switcher -->
-        <select class="role-switcher-select" id="roleSelector" onchange="switchUserRole(this.value)" title="Ganti Peran Pengguna untuk Peninjauan">
-          <option value="dinkes">Role: Admin Dinkes / PM</option>
-          <option value="gudang">Role: Pengelola Gudang</option>
-          <option value="puskesmas">Role: Petugas Puskesmas</option>
-          <option value="produsen">Role: Produsen Bio Farma</option>
-        </select>
+        <!-- Peran Akun Login (Terkunci Sesuai Akun - Tidak Bisa Ganti Role Pasca-Login) -->
+        <div class="user-role-badge" id="userRoleBadge" onclick="showRoleLockedInfo()" title="Peran akun terkunci sesuai akun yang sedang aktif login. Untuk berganti peran, silakan keluar (logout) dan login dengan akun lain di halaman login.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span id="userRoleBadgeText">Peran: Admin Dinkes (PM)</span>
+        </div>
 
         <button class="btn btn-secondary" onclick="openJwtInspectorModal()" title="Inspeksi Session Token JWT & Kriptografi Bcrypt">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-1-1l-3 3m2 2l-3 3m2 2l-3 3M3 13a7 7 0 1 0 14 0 7 7 0 0 0-14 0z"/></svg>
@@ -3488,6 +3544,14 @@
       }
     };
 
+    // Immutability hardening for USER_DATABASE catalog
+    for (const key in USER_DATABASE) {
+      if (Object.prototype.hasOwnProperty.call(USER_DATABASE, key)) {
+        Object.freeze(USER_DATABASE[key]);
+      }
+    }
+    Object.freeze(USER_DATABASE);
+
     const ROLE_PERMISSIONS = {
       dinkes: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps'],
       gudang: ['fefo', 'telemetry', 'overview'],
@@ -3655,9 +3719,16 @@
 
     function findUserByIdentifier(identifier) {
       const q = String(identifier || '').trim().toLowerCase();
+      if (!q) return null;
       for (const email in USER_DATABASE) {
         const u = USER_DATABASE[email];
-        if (u.email.toLowerCase() === q || u.username.toLowerCase() === q) {
+        const emailPrefix = u.email ? u.email.split('@')[0].toLowerCase() : '';
+        if (
+          (u.email && u.email.toLowerCase() === q) ||
+          (u.username && u.username.toLowerCase() === q) ||
+          (u.role && u.role.toLowerCase() === q) ||
+          emailPrefix === q
+        ) {
           return u;
         }
       }
@@ -3757,7 +3828,7 @@
     }
 
     function applySessionToUI(user, token) {
-      state.currentUser = user;
+      state.currentUser = Object.freeze({ ...user });
       state.jwtToken = token;
 
       const avatar = document.getElementById('sidebarAvatar');
@@ -3768,9 +3839,9 @@
       if (name) name.innerText = user.name;
       if (title) title.innerText = user.roleTitle || user.role;
 
-      const selector = document.getElementById('roleSelector');
-      if (selector && selector.value !== user.role) {
-        selector.value = user.role;
+      const roleBadgeText = document.getElementById('userRoleBadgeText');
+      if (roleBadgeText) {
+        roleBadgeText.innerText = 'Peran: ' + (user.roleTitle || user.role);
       }
 
       updateSidebarPermissions(user.role);
@@ -3789,6 +3860,23 @@
        ======================================================== */
     async function handleLoginSubmit(e) {
       if (e) e.preventDefault();
+
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
+      );
+
+      if (hasActiveSession) {
+        showToast(
+          "Sesi Aktif Terdeteksi",
+          "Anda masih dalam sesi akun aktif (" + (state.currentUser ? (state.currentUser.roleTitle || state.currentUser.role) : 'Login') + "). Silakan keluar (logout) terlebih dahulu untuk masuk dengan akun lain.",
+          "warning"
+        );
+        return false;
+      }
+
       const alertBox = document.getElementById('authAlert');
       const alertText = document.getElementById('authAlertText');
       if (alertBox) alertBox.style.display = 'none';
@@ -3854,6 +3942,18 @@
     }
 
     function selectDemoRole(role) {
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
+      );
+
+      if (hasActiveSession) {
+        console.warn("Pemilihan peran ditolak: Sesi akun sedang aktif. Harap logout terlebih dahulu.");
+        return false;
+      }
+
       document.querySelectorAll('.auth-role-pill').forEach(pill => {
         pill.classList.remove('active');
       });
@@ -3874,6 +3974,7 @@
         if (passEl) passEl.value = user.defaultPassword;
         if (alertEl) alertEl.style.display = 'none';
       }
+      return true;
     }
 
     function togglePasswordVisibility() {
@@ -3892,6 +3993,7 @@
     function handleLogout() {
       const user = state.currentUser;
       const userName = user ? user.name : 'Pengguna';
+      const userRole = user ? user.role : 'dinkes';
 
       localStorage.removeItem('vaxchain_jwt_token');
       localStorage.removeItem('vaxchain_session_user');
@@ -3904,7 +4006,13 @@
       // Close any open modals on logout
       document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
 
+      const alertBox = document.getElementById('authAlert');
+      if (alertBox) alertBox.style.display = 'none';
+
       showAuthScreen();
+      // On login screen, synchronize the demo role pill with the logged out user or default
+      selectDemoRole(userRole);
+
       showToast("Logout Berhasil", "Sesi " + userName + " telah ditutup dengan aman. Token JWT telah dihapus.");
     }
 
@@ -3916,57 +4024,56 @@
     }
 
     /* ========================================================
-       ROLE SWITCHER INTERAKTIF
+       ROLE SWITCHER GUARD
+       Peran akun terikat pada sesi login aktif; tidak dapat diubah setelah login.
+       Peran hanya dapat dipilih di halaman login sesuai akun yang digunakan.
        ======================================================== */
     async function switchUserRole(role) {
-      if (!state.currentUser && !state.jwtToken) {
-        showToast("Perhatian", "Silakan login terlebih dahulu untuk mengakses sistem.");
-        return;
-      }
-
-      let targetEmail = 'dinkes@vaxchain.go.id';
-      if (role === 'gudang') targetEmail = 'gudang@vaxchain.go.id';
-      else if (role === 'puskesmas') targetEmail = 'puskesmas@vaxchain.go.id';
-      else if (role === 'produsen') targetEmail = 'produsen@biofarma.co.id';
-
-      const user = USER_DATABASE[targetEmail];
-      if (!user) return;
-
-      const now = Math.floor(Date.now() / 1000);
-      const payload = {
-        sub: user.id,
-        name: user.name,
-        email: user.email,
-        username: user.username,
-        role: user.role,
-        roleTitle: user.roleTitle,
-        facility: user.facility,
-        avatar: user.avatar,
-        iat: now,
-        exp: now + 86400,
-        iss: 'vaxchain-auth-service',
-        aud: 'vaxchain-client-app'
-      };
-
-      const token = await signJwtToken(payload);
-      
-      if (localStorage.getItem('vaxchain_jwt_token')) {
-        localStorage.setItem('vaxchain_jwt_token', token);
-        localStorage.setItem('vaxchain_session_user', JSON.stringify(user));
-      } else {
-        sessionStorage.setItem('vaxchain_jwt_token', token);
-        sessionStorage.setItem('vaxchain_session_user', JSON.stringify(user));
-      }
-
-      applySessionToUI(user, token);
-
-      const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
-      executeNavigate(targetView);
-
-      showToast(
-        "Peran Diperbarui: " + user.roleTitle,
-        "Token JWT baru diterbitkan. Mengalihkan otomatis ke modul " + (viewTitles[targetView] || targetView) + "."
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
       );
+
+      if (hasActiveSession) {
+        showToast(
+          "Peran Terkunci",
+          "Peran tidak dapat diubah saat akun sedang aktif login. Silakan keluar (logout) terlebih dahulu untuk memilih peran/akun lain di halaman login.",
+          "warning"
+        );
+        console.warn("Ganti peran ditolak: Sesi akun " + (state.currentUser ? state.currentUser.email : '') + " sedang aktif. Logout diperlukan untuk berganti peran.");
+        return false;
+      }
+
+      // Jika di halaman login, pilih demo role terkait
+      if (typeof selectDemoRole === 'function') {
+        return selectDemoRole(role);
+      }
+
+      showToast("Perhatian", "Silakan login terlebih dahulu untuk mengakses sistem.");
+      return false;
+    }
+
+    function showRoleLockedInfo() {
+      const user = state.currentUser;
+      const roleTitle = user ? (user.roleTitle || user.role) : 'Pengguna';
+      showToast(
+        "Peran Akun Terkunci",
+        "Peran Anda terkunci sebagai " + roleTitle + " sesuai akun aktif. Untuk berganti peran, silakan klik tombol 'Keluar' (Logout) dan login dengan akun lain di halaman login.",
+        "info"
+      );
+    }
+
+    function syncLoginRolePill(val) {
+      const user = findUserByIdentifier(val);
+      document.querySelectorAll('.auth-role-pill').forEach(pill => {
+        pill.classList.remove('active');
+      });
+      if (user) {
+        const activePill = document.getElementById('demoPill-' + user.role);
+        if (activePill) activePill.classList.add('active');
+      }
     }
 
     /* ========================================================
