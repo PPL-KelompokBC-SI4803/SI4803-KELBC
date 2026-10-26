@@ -942,6 +942,12 @@
       gap: 8px;
     }
 
+    /* VAX-3: validasi form e-Requisition */
+    .form-input.invalid, .form-select.invalid { border-color: var(--temp-danger); }
+    .form-error { font-size: 11px; color: var(--temp-danger); min-height: 14px; }
+    .form-hint { font-size: 11px; color: var(--text-muted); }
+    textarea.form-input { resize: vertical; min-height: 64px; }
+
     /* TOAST */
     .toast {
       position: fixed;
@@ -1817,7 +1823,7 @@
                     <th>Aksi</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody id="overviewRequisitionTableBody">
                   <tr>
                     <td><strong>Puskesmas Tambaksari</strong></td>
                     <td>Polio nOPV2</td>
@@ -2135,7 +2141,7 @@
                   <td>Polio nOPV2</td>
                   <td>3.000 Dosis</td>
                   <td>24 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Tambaksari')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -2143,7 +2149,7 @@
                   <td>Rotavirus</td>
                   <td>1.200 Dosis</td>
                   <td>23 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Kepanjen')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -2151,7 +2157,7 @@
                   <td>BCG Freeze-Dried</td>
                   <td>1.000 Dosis</td>
                   <td>23 Okt 2026</td>
-                  <td><span class="tag tag-warning">Menunggu Review</span></td>
+                  <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
                   <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Ambulu')">Setujui Kuota</button></td>
                 </tr>
                 <tr>
@@ -2552,20 +2558,27 @@
     </div>
   </div>
 
-  <!-- MODAL: PERMOHONAN BARU FASKES (PBI 11) -->
+  <!-- MODAL: PERMOHONAN BARU FASKES (PBI 11 / VAX-3) -->
   <div class="modal-overlay" id="faskesReqModal">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>Formulir Permohonan Pasokan Vaksin Faskes</h3>
+        <h3>Formulir e-Requisition Pasokan Vaksin</h3>
         <button class="btn-table-action" onclick="closeModal('faskesReqModal')">&times;</button>
       </div>
       <div class="modal-body">
         <div class="form-group">
-          <label class="form-label">Nama Faskes / Puskesmas</label>
-          <input type="text" class="form-input" id="reqPuskesmasName" value="Puskesmas Sukolilo Surabaya">
+          <label class="form-label" for="reqPuskesmasName">Nama Faskes / Puskesmas</label>
+          <select class="form-select" id="reqPuskesmasName" onchange="updateFaskesLimitInfo()">
+            <option value="Puskesmas Sukolilo Surabaya">Puskesmas Sukolilo Surabaya</option>
+            <option value="Puskesmas Tambaksari">Puskesmas Tambaksari</option>
+            <option value="Puskesmas Kepanjen">Puskesmas Kepanjen</option>
+            <option value="Puskesmas Ambulu">Puskesmas Ambulu</option>
+            <option value="Puskesmas Wonokromo">Puskesmas Wonokromo</option>
+            <option value="Puskesmas Singosari">Puskesmas Singosari</option>
+          </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Jenis Vaksin yang Diminta</label>
+          <label class="form-label" for="reqVaccineType">Jenis Vaksin yang Diminta</label>
           <select class="form-select" id="reqVaccineType">
             <option value="BCG Freeze-Dried">BCG Freeze-Dried</option>
             <option value="Polio Oral nOPV2">Polio Oral nOPV2</option>
@@ -2574,8 +2587,20 @@
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Jumlah Dosis</label>
-          <input type="number" class="form-input" id="reqDoses" value="2500">
+          <label class="form-label" for="reqDoses">Kuota Dosis</label>
+          <input type="number" class="form-input" id="reqDoses" min="1" step="1" placeholder="contoh: 2500" oninput="setFieldError('reqDoses', '')">
+          <div class="form-hint" id="reqLimitHint"></div>
+          <div class="form-error" id="err-reqDoses"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reqNeededDate">Tanggal Dibutuhkan</label>
+          <input type="date" class="form-input" id="reqNeededDate" oninput="setFieldError('reqNeededDate', '')">
+          <div class="form-error" id="err-reqNeededDate"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reqJustification">Justifikasi Permohonan</label>
+          <textarea class="form-input" id="reqJustification" rows="3" placeholder="contoh: stok menipis, jadwal imunisasi massal sekolah minggu depan" oninput="setFieldError('reqJustification', '')"></textarea>
+          <div class="form-error" id="err-reqJustification"></div>
         </div>
       </div>
       <div class="modal-foot">
@@ -3382,19 +3407,59 @@
     function openAgregasiModal() { openModal('agregasiModal'); }
     function openInboundModal() { openModal('inboundModal'); }
     function openOutboundFefoModal() { openModal('outboundFefoModal'); }
-    function openFaskesReqModal() { openModal('faskesReqModal'); }
 
     // Requisition Approval
     function approveRequisition(btn, name) {
-      btn.innerText = "Disetujui";
-      btn.disabled = true;
-      btn.style.opacity = "0.6";
+      const row = btn ? btn.closest('tr') : null;
+      const faskesName = name || (row && row.querySelector('strong') ? row.querySelector('strong').innerText.trim() : '');
 
-      const row = btn.closest('tr');
+      if (btn) {
+        btn.innerText = "Disetujui";
+        btn.disabled = true;
+        btn.style.opacity = "0.6";
+      }
+
       if (row) {
         const cells = row.querySelectorAll('td');
         if (cells.length >= 5) {
           cells[cells.length - 2].innerHTML = '<span class="tag tag-success">Disetujui Dinkes</span>';
+        }
+      }
+
+      // Synchronize with Overview table if approved from Faskes table, and vice versa
+      if (faskesName) {
+        const ovBody = document.getElementById('overviewRequisitionTableBody');
+        if (ovBody) {
+          Array.from(ovBody.querySelectorAll('tr')).forEach(tr => {
+            const strong = tr.querySelector('strong');
+            if (strong && strong.innerText.trim() === faskesName) {
+              const b = tr.querySelector('.btn-table-action');
+              if (b && !b.disabled) {
+                b.innerText = "Disetujui";
+                b.disabled = true;
+                b.style.opacity = "0.6";
+              }
+            }
+          });
+        }
+
+        const faskesBody = document.getElementById('puskesmasTableBody');
+        if (faskesBody) {
+          Array.from(faskesBody.querySelectorAll('tr')).forEach(tr => {
+            const strong = tr.querySelector('strong');
+            if (strong && strong.innerText.trim() === faskesName) {
+              const b = tr.querySelector('.btn-table-action');
+              if (b && !b.disabled) {
+                b.innerText = "Disetujui";
+                b.disabled = true;
+                b.style.opacity = "0.6";
+              }
+              const c = tr.querySelectorAll('td');
+              if (c.length >= 5) {
+                c[c.length - 2].innerHTML = '<span class="tag tag-success">Disetujui Dinkes</span>';
+              }
+            }
+          });
         }
       }
 
@@ -3404,7 +3469,7 @@
         if (kpi) kpi.innerHTML = state.pendingRequests + ' <span class="metric-unit">Puskesmas</span>';
       }
 
-      showToast("Permohonan Disetujui", "Alokasi kuota imunisasi untuk " + name + " berhasil diverifikasi Dinkes.");
+      showToast("Permohonan Disetujui", "Alokasi kuota imunisasi untuk " + (faskesName || name) + " berhasil diverifikasi Dinkes.");
     }
 
     // Confirm PO Agregasi
@@ -3511,32 +3576,130 @@
       }
     }
 
-    // Confirm Faskes Requisition
+    // ===== VAX-3: e-Requisition Puskesmas =====
+    const FASKES_LIMITS = {
+      'Puskesmas Sukolilo Surabaya': 5000,
+      'Puskesmas Tambaksari': 4000,
+      'Puskesmas Kepanjen': 3000,
+      'Puskesmas Ambulu': 2500,
+      'Puskesmas Wonokromo': 3500,
+      'Puskesmas Singosari': 3000
+    };
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    function todayISO() {
+      return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    }
+
+    function setFieldError(inputId, msg) {
+      const input = document.getElementById(inputId);
+      const err = document.getElementById('err-' + inputId);
+      if (input) input.classList.toggle('invalid', !!msg);
+      if (err) err.textContent = msg || '';
+      return !!msg;
+    }
+
+    function updateFaskesLimitInfo() {
+      const name = document.getElementById('reqPuskesmasName').value;
+      const limit = FASKES_LIMITS[name] || 0;
+      document.getElementById('reqLimitHint').textContent =
+        'Limit kuota ' + name + ': ' + limit.toLocaleString('id-ID') + ' dosis per permohonan';
+      const dosesRaw = (document.getElementById('reqDoses').value || '').trim();
+      if (dosesRaw && Number(dosesRaw) > limit) {
+        setFieldError('reqDoses', 'Melebihi limit kuota faskes (maks. ' + limit.toLocaleString('id-ID') + ' dosis).');
+      } else if (dosesRaw && Number(dosesRaw) <= limit && Number(dosesRaw) > 0) {
+        setFieldError('reqDoses', '');
+      }
+    }
+
+    function openFaskesReqModal() {
+      document.getElementById('reqDoses').value = '';
+      document.getElementById('reqJustification').value = '';
+      const dateInput = document.getElementById('reqNeededDate');
+      dateInput.value = '';
+      dateInput.min = todayISO();
+      ['reqDoses', 'reqNeededDate', 'reqJustification'].forEach(function (id) { setFieldError(id, ''); });
+      updateFaskesLimitInfo();
+      openModal('faskesReqModal');
+    }
+
     function confirmFaskesRequisition() {
       const puskesmas = document.getElementById('reqPuskesmasName').value;
       const vaccine = document.getElementById('reqVaccineType').value;
-      const doses = document.getElementById('reqDoses').value;
+      const dosesRaw = document.getElementById('reqDoses').value.trim();
+      const neededDate = document.getElementById('reqNeededDate').value;
+      const justification = document.getElementById('reqJustification').value.trim();
+      const limit = FASKES_LIMITS[puskesmas] || 0;
+      const doses = Number(dosesRaw);
+
+      // Validasi (AC 2): cegah nol / melebihi limit faskes
+      let dosesMsg = '';
+      if (dosesRaw === '' || isNaN(doses)) dosesMsg = 'Kuota dosis wajib diisi.';
+      else if (!Number.isInteger(doses)) dosesMsg = 'Kuota dosis harus bilangan bulat.';
+      else if (doses <= 0) dosesMsg = 'Kuota dosis tidak boleh nol atau negatif.';
+      else if (doses > limit) dosesMsg = 'Melebihi limit kuota faskes (maks. ' + limit.toLocaleString('id-ID') + ' dosis).';
+
+      let dateMsg = '';
+      if (!neededDate) dateMsg = 'Tanggal dibutuhkan wajib diisi.';
+      else if (neededDate < todayISO()) dateMsg = 'Tanggal tidak boleh sebelum hari ini.';
+
+      let justMsg = '';
+      if (justification.length < 10) justMsg = 'Justifikasi wajib diisi (minimal 10 karakter).';
+
+      const hasError = [
+        setFieldError('reqDoses', dosesMsg),
+        setFieldError('reqNeededDate', dateMsg),
+        setFieldError('reqJustification', justMsg)
+      ].some(Boolean);
+
+      if (hasError) {
+        showToast('Form Belum Valid', 'Periksa kembali kolom yang ditandai merah.');
+        return; // modal tetap terbuka
+      }
 
       closeModal('faskesReqModal');
+
+      const safePuskesmas = escapeHtml(puskesmas);
+      const safeVaccine = escapeHtml(vaccine);
+      const jsEscapedPuskesmas = safePuskesmas.replace(/'/g, "\\'");
+      const tglPermohonan = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 
       const tbody = document.getElementById('puskesmasTableBody');
       if (tbody) {
         const tr = document.createElement('tr');
-        tr.innerHTML = 
-          '<td><strong>' + puskesmas + '</strong></td>' +
-          '<td>' + vaccine + '</td>' +
-          '<td>' + parseInt(doses, 10).toLocaleString('id-ID') + ' Dosis</td>' +
-          '<td>Hari ini</td>' +
-          '<td><span class="tag tag-warning">Menunggu Review</span></td>' +
-          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + puskesmas + '\')">Setujui Kuota</button></td>';
+        tr.dataset.neededDate = neededDate;
+        tr.dataset.justification = justification;
+        tr.innerHTML =
+          '<td><strong>' + safePuskesmas + '</strong><div class="cell-subtext" style="font-size:11px;color:var(--text-muted);margin-top:2px;" title="Justifikasi: ' + escapeHtml(justification) + '">Butuh: ' + escapeHtml(neededDate) + ' &bull; ' + escapeHtml(justification.length > 32 ? justification.slice(0, 32) + '...' : justification) + '</div></td>' +
+          '<td>' + safeVaccine + '</td>' +
+          '<td>' + doses.toLocaleString('id-ID') + ' Dosis</td>' +
+          '<td>' + tglPermohonan + '</td>' +
+          '<td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>' +
+          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + jsEscapedPuskesmas + '\')">Setujui Kuota</button></td>';
         tbody.prepend(tr);
+      }
+
+      const ovBody = document.getElementById('overviewRequisitionTableBody');
+      if (ovBody) {
+        const ovTr = document.createElement('tr');
+        ovTr.innerHTML =
+          '<td><strong>' + safePuskesmas + '</strong></td>' +
+          '<td>' + safeVaccine + '</td>' +
+          '<td>' + doses.toLocaleString('id-ID') + ' Dosis</td>' +
+          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + jsEscapedPuskesmas + '\')">Setujui</button></td>';
+        ovBody.prepend(ovTr);
       }
 
       state.pendingRequests += 1;
       const kpi = document.getElementById('kpiPendingReq');
       if (kpi) kpi.innerHTML = state.pendingRequests + ' <span class="metric-unit">Puskesmas</span>';
 
-      showToast("Permohonan Terkirim", "Permohonan imunisasi dari " + puskesmas + " telah masuk ke sistem.");
+      showToast('Permohonan Terkirim', 'Permohonan dari ' + puskesmas + ' berstatus "Menunggu Review Dinkes".');
     }
 
     // Dispatch PO
