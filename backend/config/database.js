@@ -1,0 +1,87 @@
+const Database = require('better-sqlite3');
+const path = require('path');
+const fs = require('fs');
+
+const DB_DIR = path.resolve(__dirname, '../db');
+if (!fs.existsSync(DB_DIR)) {
+  fs.mkdirSync(DB_DIR, { recursive: true });
+}
+
+const DB_PATH = path.join(DB_DIR, 'vaxchain.sqlite');
+const db = new Database(DB_PATH);
+
+// Configure SQLite pragmas for high performance & ACID integrity
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
+
+function initDb() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS roles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      role_name VARCHAR(50) NOT NULL UNIQUE
+    );
+
+    CREATE TABLE IF NOT EXISTS permissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      action VARCHAR(50) NOT NULL,
+      resource VARCHAR(50) NOT NULL,
+      UNIQUE(action, resource)
+    );
+
+    CREATE TABLE IF NOT EXISTS role_permissions (
+      role_id INTEGER NOT NULL,
+      permission_id INTEGER NOT NULL,
+      FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE,
+      FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE CASCADE,
+      PRIMARY KEY (role_id, permission_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS regions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      region_name VARCHAR(100) NOT NULL UNIQUE
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username VARCHAR(100) NOT NULL UNIQUE,
+      email VARCHAR(100) UNIQUE NOT NULL,
+      password_hash VARCHAR(255) NOT NULL,
+      role_id INTEGER NOT NULL,
+      region_id INTEGER,
+      name VARCHAR(150),
+      role_title VARCHAR(150),
+      facility VARCHAR(150),
+      avatar VARCHAR(10),
+      default_view VARCHAR(50),
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (role_id) REFERENCES roles(id),
+      FOREIGN KEY (region_id) REFERENCES regions(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS batches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_code VARCHAR(50) NOT NULL UNIQUE,
+      vaccine_name VARCHAR(100) NOT NULL,
+      manufacturer VARCHAR(100) NOT NULL,
+      quantity INTEGER NOT NULL,
+      expiry_date TEXT NOT NULL,
+      arrival_temp REAL NOT NULL,
+      chamber VARCHAR(50) NOT NULL,
+      status VARCHAR(50) NOT NULL DEFAULT 'Tersedia',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN role_title VARCHAR(150)');
+  } catch (e) {
+    // Column already exists or error ignored
+  }
+}
+
+module.exports = {
+  db,
+  DB_PATH,
+  initDb
+};
