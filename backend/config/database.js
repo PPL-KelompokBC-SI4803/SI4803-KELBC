@@ -1,4 +1,3 @@
-const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 
@@ -8,7 +7,45 @@ if (!fs.existsSync(DB_DIR)) {
 }
 
 const DB_PATH = path.join(DB_DIR, 'vaxchain.sqlite');
-const db = new Database(DB_PATH);
+
+let db;
+
+// 1. Prioritize Node.js built-in node:sqlite (Node 22.5+, Node 24+)
+// Reason: Zero external C++ native build dependency, works out-of-the-box on all machines!
+try {
+  const { DatabaseSync } = require('node:sqlite');
+  db = new DatabaseSync(DB_PATH);
+
+  // Polyfill better-sqlite3 compatibility methods
+  db.pragma = function (pragmaStr) {
+    return db.exec(`PRAGMA ${pragmaStr};`);
+  };
+
+  db.transaction = function (fn) {
+    return function (...args) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const result = fn(...args);
+        db.exec('COMMIT');
+        return result;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    };
+  };
+  console.log('[Database] Connected using built-in node:sqlite engine (zero C++ compilation required)');
+} catch (e1) {
+  // 2. Fallback to better-sqlite3 if node:sqlite is not supported (Node < 22)
+  try {
+    const Database = require('better-sqlite3');
+    db = new Database(DB_PATH);
+    console.log('[Database] Connected using better-sqlite3 engine');
+  } catch (e2) {
+    console.error('[Database Error] Failed to initialize SQLite engine:', e1.message, e2.message);
+    throw new Error('No compatible SQLite engine found. Please use Node.js v22+ or install build tools.');
+  }
+}
 
 // Configure SQLite pragmas for high performance & ACID integrity
 db.pragma('journal_mode = WAL');
