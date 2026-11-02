@@ -84,16 +84,34 @@ async function run() {
     console.log('STEP 1: INITIAL STATE & BCRYPT RUNTIME VERIFICATION');
     console.log('=============================================');
     const initCheck = await sendCommand('Runtime.evaluate', {
-      expression: `({
-        title: document.title,
-        authScreenVisible: document.getElementById('authScreen').style.display !== 'none',
-        appLayoutVisible: document.getElementById('appLayout').style.display !== 'none',
-        bcryptLoaded: typeof dcodeIO !== 'undefined' && typeof dcodeIO.bcrypt !== 'undefined',
-        webCryptoAvailable: typeof window.crypto !== 'undefined' && typeof window.crypto.subtle !== 'undefined'
-      })`,
+      expression: `(() => {
+        const bodyText = document.body.innerText;
+        const authCard = document.querySelector('.auth-card');
+        const authCardStyle = authCard ? window.getComputedStyle(authCard) : null;
+        const hasCssLeak = bodyText.includes('PBI 17') ||
+                           bodyText.includes('.po-document') ||
+                           bodyText.includes('.auth-screen') ||
+                           bodyText.includes('.app-layout');
+        return {
+          title: document.title,
+          authScreenVisible: document.getElementById('authScreen').style.display !== 'none',
+          appLayoutVisible: document.getElementById('appLayout').style.display !== 'none',
+          bcryptLoaded: typeof dcodeIO !== 'undefined' && typeof dcodeIO.bcrypt !== 'undefined',
+          webCryptoAvailable: typeof window.crypto !== 'undefined' && typeof window.crypto.subtle !== 'undefined',
+          hasCssLeak: hasCssLeak,
+          authCardStyled: authCardStyle ? (authCardStyle.borderRadius === '14px' && authCardStyle.backgroundColor === 'rgb(255, 255, 255)') : false
+        };
+      })()`,
       returnByValue: true
     });
     console.log('Initial Page State:', initCheck.result.value);
+
+    if (initCheck.result.value.hasCssLeak) {
+      throw new Error('FATAL: CSS rules or comment headers leaked as plain text into document.body!');
+    }
+    if (!initCheck.result.value.authCardStyled) {
+      throw new Error('FATAL: CSS styling not properly applied to .auth-card!');
+    }
 
     // Capture screenshot of the Login Screen
     console.log('\n--- Capturing Login Screen screenshot in Chrome ---');

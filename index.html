@@ -348,6 +348,35 @@
       border-color: var(--primary);
     }
 
+    .user-role-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      font-size: 11.5px;
+      background: var(--bg-surface);
+      color: var(--text-body);
+      font-weight: 600;
+      user-select: none;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: background var(--transition-fast), border-color var(--transition-fast);
+    }
+
+    .user-role-badge:hover {
+      background: var(--bg-surface-elevated);
+      border-color: var(--primary);
+    }
+
+    .user-role-badge svg {
+      width: 13px;
+      height: 13px;
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+
     /* BUTTONS */
     .btn {
       display: inline-flex;
@@ -1020,6 +1049,53 @@
     .rbac-matrix-table th:first-child, .rbac-matrix-table td:first-child {
       text-align: left;
     }
+        /* PBI 12 / VAX-4: REVIEW & ALOKASI KUOTA DINKES */
+    .tag-danger {
+      background: var(--temp-danger-bg);
+      color: var(--temp-danger);
+      border: 1px solid var(--temp-danger-border);
+    }
+    .btn-danger {
+      background: #ffffff;
+      color: var(--temp-danger);
+      border-color: var(--temp-danger-border);
+    }
+    .btn-danger:hover { background: var(--temp-danger-bg); }
+    .form-textarea {
+      padding: 7px 10px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+      color: var(--text-main);
+      resize: vertical;
+      min-height: 64px;
+    }
+    .form-textarea:focus { border-color: var(--primary); }
+    .alloc-note { font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
+    .review-info {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+    }
+    .review-info small { display: block; font-size: 11px; color: var(--text-muted); font-weight: 600; }
+    .review-info strong { font-size: 13px; color: var(--text-main); }
+    .form-hint { font-size: 11px; color: var(--text-muted); }
+    .form-error { font-size: 11.5px; font-weight: 600; color: var(--temp-danger); min-height: 14px; }
+    .notif-list { display: flex; flex-direction: column; }
+    .notif-item {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 10px 16px; border-top: 1px solid var(--border-light);
+      font-size: 12px; color: var(--text-body);
+    }
+    .notif-item:first-child { border-top: none; }
+    .notif-time { font-size: 11px; color: var(--text-muted); white-space: nowrap; min-width: 52px; }
+    .notif-empty { padding: 16px; font-size: 12px; color: var(--text-muted); }
 
     /* PBI 17: Official PO Document Styling */
     .po-document {
@@ -1182,7 +1258,7 @@
 
     .auth-demo-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
     }
 
@@ -1190,7 +1266,7 @@
       background: #ffffff;
       border: 1px solid var(--border-color);
       border-radius: var(--radius-sm);
-      padding: 7px 10px;
+      padding: 9px 10px;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -1198,6 +1274,7 @@
       text-align: left;
       transition: all 0.15s ease;
       font-family: inherit;
+      min-width: 0;
     }
 
     .auth-role-pill:hover {
@@ -1212,8 +1289,8 @@
     }
 
     .role-pill-icon {
-      width: 14px;
-      height: 14px;
+      width: 15px;
+      height: 15px;
       color: var(--primary);
       flex-shrink: 0;
     }
@@ -1222,10 +1299,12 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      min-width: 0;
+      flex: 1;
     }
 
     .role-pill-name {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--text-main);
       white-space: nowrap;
@@ -1705,6 +1784,48 @@
       .gps-grid { grid-template-columns: 1fr; }
       .grid-two-panels { grid-template-columns: 1fr; }
     }
+
+    @media (max-width: 480px) {
+      .auth-screen {
+        padding: 16px 12px;
+      }
+      .auth-card {
+        padding: 20px 14px;
+        gap: 14px;
+      }
+      .auth-demo-section {
+        padding: 10px;
+      }
+      .auth-role-pill {
+        padding: 8px 8px;
+        gap: 6px;
+      }
+      .role-pill-icon {
+        width: 14px;
+        height: 14px;
+      }
+      .role-pill-name {
+        font-size: 11px;
+      }
+    }
+
+    @media (max-width: 330px) {
+      .auth-demo-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    /* ===== PBI 5 / VAX-6: SCANNER BARCODE / QR VAKSIN ===== */
+.scan-viewport{position:relative;background:#0c1e1c;border-radius:var(--radius-md);height:190px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--sidebar-muted);font-size:12px;text-align:center}
+.scan-viewport video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.scan-frame{position:absolute;inset:28px 60px;border:2px solid var(--accent);border-radius:var(--radius-sm);pointer-events:none;box-shadow:0 0 0 9999px rgba(12,30,28,.35)}
+.scan-line{position:absolute;left:0;right:0;height:2px;background:var(--accent);animation:scanMove 1.8s ease-in-out infinite}
+@keyframes scanMove{0%{top:0}50%{top:100%}100%{top:0}}
+.scan-chip-row{display:flex;flex-wrap:wrap;gap:6px}
+.scan-result{border:1px solid var(--border-color);border-radius:var(--radius-sm);padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--bg-subtle)}
+.scan-result.ok{background:var(--temp-safe-bg);border-color:var(--temp-safe-border)}
+.scan-result.err{background:var(--temp-danger-bg);border-color:var(--temp-danger-border)}
+.scan-result-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px}
+.scan-result-grid small{display:block;font-size:11px;color:var(--text-muted);font-weight:600}
   </style>
 </head>
 <body>
@@ -1737,7 +1858,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 10h18M5 10v11M19 10v11M9 10v11M15 10v11M12 2L2 7h20L12 2z"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Admin Dinkes</span>
-                <span class="role-pill-sub">Kadek Galih (PM)</span>
               </span>
             </button>
 
@@ -1745,7 +1865,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Gudang Farmasi</span>
-                <span class="role-pill-sub">Aron Ernesto (SBY)</span>
               </span>
             </button>
 
@@ -1753,7 +1872,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Puskesmas</span>
-                <span class="role-pill-sub">Ardian (Wonokromo)</span>
               </span>
             </button>
 
@@ -1761,7 +1879,6 @@
               <svg class="role-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
               <span class="role-pill-info">
                 <span class="role-pill-name">Produsen Pabrik</span>
-                <span class="role-pill-sub">Saladin Hanafi (Bio Farma)</span>
               </span>
             </button>
           </div>
@@ -1779,7 +1896,7 @@
             <label class="form-label" for="loginEmail">Email atau Nama Pengguna</label>
             <div class="input-with-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              <input type="text" id="loginEmail" class="form-input" placeholder="contoh: dinkes@vaxchain.go.id" required autocomplete="username">
+              <input type="text" id="loginEmail" class="form-input" placeholder="contoh: dinkes@vaxchain.go.id" required autocomplete="username" oninput="syncLoginRolePill(this.value)">
             </div>
           </div>
 
@@ -1936,13 +2053,11 @@
         <span>RBAC Matrix</span>
       </button>
         
-        <!-- Role Switcher -->
-        <select class="role-switcher-select" id="roleSelector" onchange="switchUserRole(this.value)" title="Ganti Peran Pengguna untuk Peninjauan">
-          <option value="dinkes">Role: Admin Dinkes / PM</option>
-          <option value="gudang">Role: Pengelola Gudang</option>
-          <option value="puskesmas">Role: Petugas Puskesmas</option>
-          <option value="produsen">Role: Produsen Bio Farma</option>
-        </select>
+        <!-- Peran Akun Login (Terkunci Sesuai Akun - Tidak Bisa Ganti Role Pasca-Login) -->
+        <div class="user-role-badge" id="userRoleBadge" onclick="showRoleLockedInfo()" title="Peran akun terkunci sesuai akun yang sedang aktif login. Untuk berganti peran, silakan keluar (logout) dan login dengan akun lain di halaman login.">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span id="userRoleBadgeText">Peran: Admin Dinkes (PM)</span>
+        </div>
 
         <button class="btn btn-secondary" onclick="openJwtInspectorModal()" title="Inspeksi Session Token JWT & Kriptografi Bcrypt">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-1-1l-3 3m2 2l-3 3m2 2l-3 3M3 13a7 7 0 1 0 14 0 7 7 0 0 0-14 0z"/></svg>
@@ -2447,6 +2562,10 @@
             <p>Urutan pengeluaran otomatis berbasis First-Expired, First-Out demi meminimalkan risiko kedaluwarsa</p>
           </div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="openScanModal('inbound')" id="btnScanInbound">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+              <span>Scan Barcode / QR</span>
+            </button>
             <button class="btn btn-secondary" onclick="openInboundModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
               <span>Catat Stok Masuk (Inbound)</span>
@@ -2541,6 +2660,10 @@
           <div class="page-actions">
             <button class="btn btn-secondary" onclick="openBastModal()" id="btnOpenBastModalHeader">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+              <button class="btn btn-secondary" onclick="openScanModal('receive')" id="btnScanReceive">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+              <span>Scan Barcode / QR</span>
+            </button>
               <span>Verifikasi BAST Digital</span>
             </button>
             <button class="btn btn-primary" onclick="openFaskesReqModal()">
@@ -2550,13 +2673,45 @@
           </div>
         </div>
 
+        <!-- PBI 12: ringkasan feed -->
+        <div class="metrics-row">
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Menunggu Review</span></div>
+            <div class="metric-number" id="alokMenunggu">0</div>
+            <div class="metric-sub" id="alokMenungguSub">0 dosis diminta</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Disetujui / Disesuaikan</span></div>
+            <div class="metric-number" id="alokDisetujui">0</div>
+            <div class="metric-sub" id="alokDisetujuiSub">0 dosis dialokasikan</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Ditolak</span></div>
+            <div class="metric-number" id="alokDitolak">0</div>
+            <div class="metric-sub">Dengan catatan Dinkes</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-top"><span class="metric-label">Total Permohonan</span></div>
+            <div class="metric-number" id="alokTotal">0</div>
+            <div class="metric-sub">Seluruh faskes</div>
+          </div>
+        </div>
+
         <div class="panel">
           <div class="panel-header">
             <div class="panel-title">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-              <span>Daftar Permohonan Pasokan Vaksin Aktif</span>
+              <span>Feed Permohonan Pasokan Vaksin (Terpusat)</span>
             </div>
-            <span class="tag tag-teal">Puskesmas se-Jawa Timur</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <select class="form-select" id="filterStatusAlokasi" onchange="renderAlokasi()" title="Filter status">
+                <option value="semua">Semua status</option>
+                <option value="menunggu">Menunggu Review</option>
+                <option value="disetujui">Disetujui / Disesuaikan</option>
+                <option value="ditolak">Ditolak</option>
+              </select>
+              <span class="tag tag-teal">Puskesmas se-Jawa Timur</span>
+            </div>
           </div>
 
           <div class="table-wrap">
@@ -2572,31 +2727,40 @@
                 </tr>
               </thead>
               <tbody id="puskesmasTableBody">
-                <tr>
+                <tr data-needed-date="2026-10-28" data-justification="Imunisasi rutin bayi baru lahir">
                   <td><strong>Puskesmas Tambaksari</strong></td>
                   <td>Polio nOPV2</td>
                   <td>3.000 Dosis</td>
                   <td>24 Okt 2026</td>
                   <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
-                  <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Tambaksari')">Setujui Kuota</button></td>
+                  <td>
+                    <button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Tambaksari')">Setujui Kuota</button>
+                    <button class="btn-table-action btn-secondary" onclick="openReviewModal('REQ-01')" style="margin-left:4px;">Tinjau</button>
+                  </td>
                 </tr>
-                <tr>
+                <tr data-needed-date="2026-10-29" data-justification="Stok pengaman drop">
                   <td><strong>Puskesmas Kepanjen</strong></td>
                   <td>Rotavirus</td>
                   <td>1.200 Dosis</td>
                   <td>23 Okt 2026</td>
                   <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
-                  <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Kepanjen')">Setujui Kuota</button></td>
+                  <td>
+                    <button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Kepanjen')">Setujui Kuota</button>
+                    <button class="btn-table-action btn-secondary" onclick="openReviewModal('REQ-02')" style="margin-left:4px;">Tinjau</button>
+                  </td>
                 </tr>
-                <tr>
+                <tr data-needed-date="2026-10-30" data-justification="Program imunisasi dasar balita">
                   <td><strong>Puskesmas Ambulu</strong></td>
                   <td>BCG Freeze-Dried</td>
                   <td>1.000 Dosis</td>
                   <td>23 Okt 2026</td>
                   <td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>
-                  <td><button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Ambulu')">Setujui Kuota</button></td>
+                  <td>
+                    <button class="btn-table-action" onclick="approveRequisition(this, 'Puskesmas Ambulu')">Setujui Kuota</button>
+                    <button class="btn-table-action btn-secondary" onclick="openReviewModal('REQ-03')" style="margin-left:4px;">Tinjau</button>
+                  </td>
                 </tr>
-                <tr id="faskesRowWonokromo">
+                <tr id="faskesRowWonokromo" data-needed-date="2026-10-25" data-justification="Stok darurat posyandu">
                   <td><strong>Puskesmas Wonokromo</strong></td>
                   <td>BCG Freeze-Dried</td>
                   <td>1.500 Dosis</td>
@@ -2604,7 +2768,7 @@
                   <td><span class="tag tag-success" id="wonokromoAllocStatus">Disetujui Dinkes (Tiba di Faskes)</span></td>
                   <td><button class="btn-table-action" onclick="openBastModal()" id="btnBastWonokromo" style="background:var(--primary); color:#fff; border-color:var(--primary);">Verifikasi BAST</button></td>
                 </tr>
-                <tr>
+                <tr data-needed-date="2026-10-24" data-justification="Alokasi terpusat dinkes">
                   <td><strong>Puskesmas Singosari</strong></td>
                   <td>Campak-Rubella (MR)</td>
                   <td>2.000 Dosis</td>
@@ -2615,6 +2779,14 @@
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title"><span>Notifikasi Status ke Puskesmas (Real-time)</span></div>
+            <span class="tag tag-neutral">Tersinkron antar tab</span>
+          </div>
+          <div class="notif-list" id="notifList"></div>
         </div>
 
         <!-- ==============================================
@@ -3684,6 +3856,90 @@
     </div>
   </div>
 
+  <!-- MODAL: REVIEW & ALOKASI KUOTA DINKES (PBI 12) -->
+  <div class="modal-overlay" id="reviewModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Review Permohonan &amp; Alokasi Kuota</h3>
+        <button class="btn-table-action" onclick="closeModal('reviewModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="review-info">
+          <div><small>Faskes Pemohon</small><strong id="rvFaskes">-</strong></div>
+          <div><small>Jenis Vaksin</small><strong id="rvVaksin">-</strong></div>
+          <div><small>Dosis Diminta</small><strong id="rvDiminta">-</strong></div>
+          <div><small>Stok Pusat Tersedia</small><strong id="rvStok">-</strong></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Jumlah Dosis Disetujui</label>
+          <input type="number" class="form-input" id="rvQty" min="1" oninput="updateReviewButton()">
+          <span class="form-hint">Kurangi dari jumlah diminta untuk menyesuaikan kuota (catatan wajib diisi).</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Catatan Dinkes</label>
+          <textarea class="form-textarea" id="rvNote" placeholder="Wajib diisi jika menolak atau menyesuaikan kuota"></textarea>
+        </div>
+        <div class="form-error" id="rvError"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('reviewModal')">Batal</button>
+        <button class="btn btn-danger" onclick="submitReview('tolak')">Tolak</button>
+        <button class="btn btn-primary" id="rvApproveBtn" onclick="submitReview('setuju')">Setujui Kuota</button>
+      </div>
+    </div>
+  </div>
+  
+  <!-- MODAL: SCANNER BARCODE / QR VAKSIN (PBI 5 / VAX-6) -->
+<div class="modal-overlay" id="scanModal">
+  <div class="modal-box" style="max-width:560px;">
+    <div class="modal-head">
+      <h3>Scanner Barcode / QR Kemasan Vaksin (GS1)</h3>
+      <button class="btn-table-action" onclick="closeScanModal()">&times;</button>
+    </div>
+    <div class="modal-body" style="max-height:78vh;overflow-y:auto;">
+      <div class="scan-viewport" id="scanViewport">
+        <video id="scanVideo" playsinline muted style="display:none"></video>
+        <span id="scanPlaceholder">Kamera belum aktif. Klik "Aktifkan Kamera" atau gunakan input manual / scanner USB.</span>
+        <div class="scan-frame" id="scanFrame" style="display:none"><div class="scan-line"></div></div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-secondary" onclick="startScanCamera()" id="btnScanCam">Aktifkan Kamera</button>
+        <button class="btn btn-secondary" onclick="stopScanCamera()">Matikan Kamera</button>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="scanManualInput">Input Manual / Scanner USB (tekan Enter)</label>
+        <div style="display:flex;gap:8px;">
+          <input type="text" class="form-input" id="scanManualInput" style="flex:1"
+                 placeholder="(01)08999999000011(17)270820(10)LOT-BCG-2412-F"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();processScanValue(this.value);}">
+          <button class="btn btn-primary" onclick="processScanValue(document.getElementById('scanManualInput').value)">Proses</button>
+        </div>
+        <span class="form-hint">Format GS1: (01) GTIN-14, (17) Exp YYMMDD, (10) Nomor Lot.</span>
+      </div>
+
+      <div>
+        <div class="form-label" style="margin-bottom:4px;">Contoh barcode uji (demo)</div>
+        <div class="scan-chip-row">
+          <button class="btn-table-action" onclick="scanDemo(0)">BCG valid</button>
+          <button class="btn-table-action" onclick="scanDemo(1)">MR valid</button>
+          <button class="btn-table-action" onclick="scanDemo(2)">Tidak terdaftar</button>
+          <button class="btn-table-action" onclick="scanDemo(3)">Rusak / terpotong</button>
+          <button class="btn-table-action" onclick="scanDemo(4)">Kedaluwarsa</button>
+        </div>
+      </div>
+
+      <div class="scan-result" id="scanResult">
+        <span style="color:var(--text-muted);font-size:12px;">Hasil pemindaian akan tampil di sini.</span>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" onclick="closeScanModal()">Tutup</button>
+      <button class="btn btn-primary" id="btnScanUse" onclick="useScanResult()" disabled>Gunakan Hasil Scan</button>
+    </div>
+  </div>
+</div>
+
   <!-- TOAST NOTIFICATION -->
   <div class="toast" id="toastNotification">
     <svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
@@ -3786,6 +4042,14 @@
         allowedViews: ['procurement', 'overview']
       }
     };
+
+    // Immutability hardening for USER_DATABASE catalog
+    for (const key in USER_DATABASE) {
+      if (Object.prototype.hasOwnProperty.call(USER_DATABASE, key)) {
+        Object.freeze(USER_DATABASE[key]);
+      }
+    }
+    Object.freeze(USER_DATABASE);
 
     const ROLE_PERMISSIONS = {
       dinkes: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps'],
@@ -3954,9 +4218,16 @@
 
     function findUserByIdentifier(identifier) {
       const q = String(identifier || '').trim().toLowerCase();
+      if (!q) return null;
       for (const email in USER_DATABASE) {
         const u = USER_DATABASE[email];
-        if (u.email.toLowerCase() === q || u.username.toLowerCase() === q) {
+        const emailPrefix = u.email ? u.email.split('@')[0].toLowerCase() : '';
+        if (
+          (u.email && u.email.toLowerCase() === q) ||
+          (u.username && u.username.toLowerCase() === q) ||
+          (u.role && u.role.toLowerCase() === q) ||
+          emailPrefix === q
+        ) {
           return u;
         }
       }
@@ -4056,7 +4327,7 @@
     }
 
     function applySessionToUI(user, token) {
-      state.currentUser = user;
+      state.currentUser = Object.freeze({ ...user });
       state.jwtToken = token;
 
       const avatar = document.getElementById('sidebarAvatar');
@@ -4067,9 +4338,9 @@
       if (name) name.innerText = user.name;
       if (title) title.innerText = user.roleTitle || user.role;
 
-      const selector = document.getElementById('roleSelector');
-      if (selector && selector.value !== user.role) {
-        selector.value = user.role;
+      const roleBadgeText = document.getElementById('userRoleBadgeText');
+      if (roleBadgeText) {
+        roleBadgeText.innerText = 'Peran: ' + (user.roleTitle || user.role);
       }
 
       updateSidebarPermissions(user.role);
@@ -4088,6 +4359,23 @@
        ======================================================== */
     async function handleLoginSubmit(e) {
       if (e) e.preventDefault();
+
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
+      );
+
+      if (hasActiveSession) {
+        showToast(
+          "Sesi Aktif Terdeteksi",
+          "Anda masih dalam sesi akun aktif (" + (state.currentUser ? (state.currentUser.roleTitle || state.currentUser.role) : 'Login') + "). Silakan keluar (logout) terlebih dahulu untuk masuk dengan akun lain.",
+          "warning"
+        );
+        return false;
+      }
+
       const alertBox = document.getElementById('authAlert');
       const alertText = document.getElementById('authAlertText');
       if (alertBox) alertBox.style.display = 'none';
@@ -4153,6 +4441,18 @@
     }
 
     function selectDemoRole(role) {
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
+      );
+
+      if (hasActiveSession) {
+        console.warn("Pemilihan peran ditolak: Sesi akun sedang aktif. Harap logout terlebih dahulu.");
+        return false;
+      }
+
       document.querySelectorAll('.auth-role-pill').forEach(pill => {
         pill.classList.remove('active');
       });
@@ -4173,6 +4473,7 @@
         if (passEl) passEl.value = user.defaultPassword;
         if (alertEl) alertEl.style.display = 'none';
       }
+      return true;
     }
 
     function togglePasswordVisibility() {
@@ -4191,6 +4492,7 @@
     function handleLogout() {
       const user = state.currentUser;
       const userName = user ? user.name : 'Pengguna';
+      const userRole = user ? user.role : 'dinkes';
 
       localStorage.removeItem('vaxchain_jwt_token');
       localStorage.removeItem('vaxchain_session_user');
@@ -4203,7 +4505,13 @@
       // Close any open modals on logout
       document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
 
+      const alertBox = document.getElementById('authAlert');
+      if (alertBox) alertBox.style.display = 'none';
+
       showAuthScreen();
+      // On login screen, synchronize the demo role pill with the logged out user or default
+      selectDemoRole(userRole);
+
       showToast("Logout Berhasil", "Sesi " + userName + " telah ditutup dengan aman. Token JWT telah dihapus.");
     }
 
@@ -4215,57 +4523,56 @@
     }
 
     /* ========================================================
-       ROLE SWITCHER INTERAKTIF
+       ROLE SWITCHER GUARD
+       Peran akun terikat pada sesi login aktif; tidak dapat diubah setelah login.
+       Peran hanya dapat dipilih di halaman login sesuai akun yang digunakan.
        ======================================================== */
     async function switchUserRole(role) {
-      if (!state.currentUser && !state.jwtToken) {
-        showToast("Perhatian", "Silakan login terlebih dahulu untuk mengakses sistem.");
-        return;
-      }
-
-      let targetEmail = 'dinkes@vaxchain.go.id';
-      if (role === 'gudang') targetEmail = 'gudang@vaxchain.go.id';
-      else if (role === 'puskesmas') targetEmail = 'puskesmas@vaxchain.go.id';
-      else if (role === 'produsen') targetEmail = 'produsen@biofarma.co.id';
-
-      const user = USER_DATABASE[targetEmail];
-      if (!user) return;
-
-      const now = Math.floor(Date.now() / 1000);
-      const payload = {
-        sub: user.id,
-        name: user.name,
-        email: user.email,
-        username: user.username,
-        role: user.role,
-        roleTitle: user.roleTitle,
-        facility: user.facility,
-        avatar: user.avatar,
-        iat: now,
-        exp: now + 86400,
-        iss: 'vaxchain-auth-service',
-        aud: 'vaxchain-client-app'
-      };
-
-      const token = await signJwtToken(payload);
-      
-      if (localStorage.getItem('vaxchain_jwt_token')) {
-        localStorage.setItem('vaxchain_jwt_token', token);
-        localStorage.setItem('vaxchain_session_user', JSON.stringify(user));
-      } else {
-        sessionStorage.setItem('vaxchain_jwt_token', token);
-        sessionStorage.setItem('vaxchain_session_user', JSON.stringify(user));
-      }
-
-      applySessionToUI(user, token);
-
-      const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
-      executeNavigate(targetView);
-
-      showToast(
-        "Peran Diperbarui: " + user.roleTitle,
-        "Token JWT baru diterbitkan. Mengalihkan otomatis ke modul " + (viewTitles[targetView] || targetView) + "."
+      const hasActiveSession = !!(
+        state.currentUser ||
+        state.jwtToken ||
+        localStorage.getItem('vaxchain_jwt_token') ||
+        sessionStorage.getItem('vaxchain_jwt_token')
       );
+
+      if (hasActiveSession) {
+        showToast(
+          "Peran Terkunci",
+          "Peran tidak dapat diubah saat akun sedang aktif login. Silakan keluar (logout) terlebih dahulu untuk memilih peran/akun lain di halaman login.",
+          "warning"
+        );
+        console.warn("Ganti peran ditolak: Sesi akun " + (state.currentUser ? state.currentUser.email : '') + " sedang aktif. Logout diperlukan untuk berganti peran.");
+        return false;
+      }
+
+      // Jika di halaman login, pilih demo role terkait
+      if (typeof selectDemoRole === 'function') {
+        return selectDemoRole(role);
+      }
+
+      showToast("Perhatian", "Silakan login terlebih dahulu untuk mengakses sistem.");
+      return false;
+    }
+
+    function showRoleLockedInfo() {
+      const user = state.currentUser;
+      const roleTitle = user ? (user.roleTitle || user.role) : 'Pengguna';
+      showToast(
+        "Peran Akun Terkunci",
+        "Peran Anda terkunci sebagai " + roleTitle + " sesuai akun aktif. Untuk berganti peran, silakan klik tombol 'Keluar' (Logout) dan login dengan akun lain di halaman login.",
+        "info"
+      );
+    }
+
+    function syncLoginRolePill(val) {
+      const user = findUserByIdentifier(val);
+      document.querySelectorAll('.auth-role-pill').forEach(pill => {
+        pill.classList.remove('active');
+      });
+      if (user) {
+        const activePill = document.getElementById('demoPill-' + user.role);
+        if (activePill) activePill.classList.add('active');
+      }
     }
 
     /* ========================================================
@@ -4683,25 +4990,9 @@
 
       closeModal('faskesReqModal');
 
-      const safePuskesmas = escapeHtml(puskesmas);
-      const safeVaccine = escapeHtml(vaccine);
-      const jsEscapedPuskesmas = safePuskesmas.replace(/'/g, "\\'");
-      const tglPermohonan = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-
-      const tbody = document.getElementById('puskesmasTableBody');
-      if (tbody) {
-        const tr = document.createElement('tr');
-        tr.dataset.neededDate = neededDate;
-        tr.dataset.justification = justification;
-        tr.innerHTML =
-          '<td><strong>' + safePuskesmas + '</strong><div class="cell-subtext" style="font-size:11px;color:var(--text-muted);margin-top:2px;" title="Justifikasi: ' + escapeHtml(justification) + '">Butuh: ' + escapeHtml(neededDate) + ' &bull; ' + escapeHtml(justification.length > 32 ? justification.slice(0, 32) + '...' : justification) + '</div></td>' +
-          '<td>' + safeVaccine + '</td>' +
-          '<td>' + doses.toLocaleString('id-ID') + ' Dosis</td>' +
-          '<td>' + tglPermohonan + '</td>' +
-          '<td><span class="tag tag-warning">Menunggu Review Dinkes</span></td>' +
-          '<td><button class="btn-table-action" onclick="approveRequisition(this, \'' + jsEscapedPuskesmas + '\')">Setujui Kuota</button></td>';
-        tbody.prepend(tr);
-      }
+      addPermohonanBaru(puskesmas, vaccine, parseInt(doses, 10), neededDate, justification);
+      showToast('Permohonan Terkirim', 'Permohonan dari ' + puskesmas + ' berstatus "Menunggu Review Dinkes".');
+      return;
 
       const ovBody = document.getElementById('overviewRequisitionTableBody');
       if (ovBody) {
@@ -4806,6 +5097,258 @@
         toast.classList.remove('show');
       }, 3500);
     }
+
+    // ==========================================================
+    // PBI 12 / VAX-4: REVIEW & ALOKASI KUOTA DINKES
+    // ==========================================================
+    const ALOKASI_KEY = 'vaxchain_alokasi_v1';
+    const fmt = n => Number(n).toLocaleString('id-ID');
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    function defaultAlokasi() {
+      return {
+        stokPusat: {
+          'BCG Freeze-Dried': 8000,
+          'Polio Oral nOPV2': 12800,
+          'Rotavirus': 4000,
+          'Campak-Rubella (MR)': 8200,
+          'Pentavalen DPT-HB-Hib': 6000
+        },
+        requests: [
+          { id: 'REQ-01', faskes: 'Puskesmas Tambaksari', vaksin: 'Polio Oral nOPV2', dosis: 3000, neededDate: '2026-10-28', justification: 'Imunisasi rutin bayi baru lahir', tanggal: '24 Okt 2026', status: 'menunggu' },
+          { id: 'REQ-02', faskes: 'Puskesmas Kepanjen', vaksin: 'Rotavirus', dosis: 1200, neededDate: '2026-10-29', justification: 'Stok pengaman drop', tanggal: '23 Okt 2026', status: 'menunggu' },
+          { id: 'REQ-03', faskes: 'Puskesmas Ambulu', vaksin: 'BCG Freeze-Dried', dosis: 1000, neededDate: '2026-10-30', justification: 'Program imunisasi dasar balita', tanggal: '23 Okt 2026', status: 'menunggu' },
+          { id: 'REQ-04', faskes: 'Puskesmas Wonokromo', vaksin: 'BCG Freeze-Dried', dosis: 1500, neededDate: '2026-10-25', justification: 'Stok darurat posyandu', tanggal: '22 Okt 2026', status: 'disetujui', disetujui: 1500, catatan: '' },
+          { id: 'REQ-05', faskes: 'Puskesmas Singosari', vaksin: 'Campak-Rubella (MR)', dosis: 2000, neededDate: '2026-10-24', justification: 'Alokasi terpusat dinkes', tanggal: '21 Okt 2026', status: 'agregasi', disetujui: 2000, catatan: '' }
+        ],
+        notifications: []
+      };
+    }
+
+    function loadAlokasi() {
+      try {
+        const raw = localStorage.getItem(ALOKASI_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) { /* storage tidak tersedia / rusak: pakai data awal */ }
+      return defaultAlokasi();
+    }
+
+    function saveAlokasi() {
+      try {
+        localStorage.setItem(ALOKASI_KEY, JSON.stringify({
+          stokPusat: state.stokPusat, requests: state.requests, notifications: state.notifications
+        }));
+      } catch (e) { /* abaikan */ }
+    }
+
+    function applyAlokasiData(d) {
+      state.stokPusat = d.stokPusat;
+      state.requests = d.requests;
+      state.notifications = d.notifications || [];
+    }
+
+    state.role = 'dinkes';
+    applyAlokasiData(loadAlokasi());
+    let reviewingId = null;
+
+    function updatePendingKpi(delta) {
+      state.pendingRequests = Math.max(0, state.pendingRequests + delta);
+      const kpi = document.getElementById('kpiPendingReq');
+      if (kpi) kpi.innerHTML = `${state.pendingRequests} <span class="metric-unit">Puskesmas</span>`;
+    }
+
+    function statusTag(r) {
+      if (r.id === 'REQ-04' || r.faskes === 'Puskesmas Wonokromo') {
+        const text = r.bastVerified ? 'BAST Digital Sah &amp; Diterima' : 'Disetujui Dinkes (Tiba di Faskes)';
+        return '<span class="tag tag-success" id="wonokromoAllocStatus">' + text + '</span>';
+      }
+      if (r.status === 'menunggu') return '<span class="tag tag-warning">Menunggu Review Dinkes</span>';
+      if (r.status === 'ditolak') return '<span class="tag tag-danger">Ditolak Dinkes</span>';
+      if (r.status === 'agregasi') return '<span class="tag tag-teal">Diagregasi ke PO</span>';
+      if (r.status === 'disesuaikan') return '<span class="tag tag-warning">Disetujui Sebagian</span>';
+      return '<span class="tag tag-success">Disetujui Dinkes</span>';
+    }
+
+    function statusNote(r) {
+      let n = '';
+      if (r.status === 'disesuaikan') n = `${fmt(r.disetujui)} dari ${fmt(r.dosis)} dosis`;
+      if (r.catatan) n += (n ? ' &middot; ' : '') + 'Catatan: ' + esc(r.catatan);
+      return n ? `<div class="alloc-note">${n}</div>` : '';
+    }
+
+    function actionCell(r) {
+      if (r.id === 'REQ-04' || r.faskes === 'Puskesmas Wonokromo') {
+        const btnText = r.bastVerified ? 'Lihat / Cetak BAST' : 'Verifikasi BAST';
+        return '<button class="btn-table-action" onclick="openBastModal()" id="btnBastWonokromo" style="background:var(--primary); color:#fff; border-color:var(--primary);">' + btnText + '</button>';
+      }
+      if (r.status === 'menunggu') {
+        const jsEsc = esc(r.faskes).replace(/'/g, "\\'");
+        return `<button class="btn-table-action" onclick="approveRequisition(this, '${jsEsc}')">Setujui Kuota</button> ` +
+               `<button class="btn-table-action btn-secondary" onclick="openReviewModal('${r.id}')" style="margin-left:4px;">Tinjau</button>`;
+      }
+      if (r.status === 'agregasi') return '<button class="btn-table-action" disabled style="opacity:0.6">PO Terbit</button>';
+      if (r.status === 'ditolak') return '<button class="btn-table-action" disabled style="opacity:0.6">Selesai</button>';
+      return '<button class="btn-table-action" disabled style="opacity:0.6">Siap Kirim</button>';
+    }
+
+    function renderAlokasi() {
+      const rq = state.requests;
+      const filter = (document.getElementById('filterStatusAlokasi') || {}).value || 'semua';
+      const match = r => filter === 'semua'
+        || (filter === 'menunggu' && r.status === 'menunggu')
+        || (filter === 'ditolak' && r.status === 'ditolak')
+        || (filter === 'disetujui' && ['disetujui', 'disesuaikan', 'agregasi'].includes(r.status));
+
+      // Feed Puskesmas Table
+      const body = document.getElementById('puskesmasTableBody');
+      if (body) {
+        const rows = rq.filter(match);
+        body.innerHTML = rows.length ? rows.map(r => `
+          <tr id="${(r.id === 'REQ-04' || r.faskes === 'Puskesmas Wonokromo') ? 'faskesRowWonokromo' : (r.id ? 'faskesRow-' + esc(r.id) : '')}" data-needed-date="${esc(r.neededDate || '')}" data-justification="${esc(r.justification || '')}">
+            <td><strong>${esc(r.faskes)}</strong>${r.neededDate || r.justification ? `<div class="cell-subtext" style="font-size:11px;color:var(--text-muted);margin-top:2px;" title="Justifikasi: ${esc(r.justification || '')}">Butuh: ${esc(r.neededDate || '-')} &bull; ${esc((r.justification && r.justification.length > 32) ? r.justification.slice(0, 32) + '...' : (r.justification || ''))}</div>` : ''}</td>
+            <td>${esc(r.vaksin)}</td>
+            <td>${fmt(r.dosis)} Dosis</td>
+            <td>${esc(r.tanggal)}</td>
+            <td>${statusTag(r)}${statusNote(r)}</td>
+            <td>${actionCell(r)}</td>
+          </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">Tidak ada permohonan pada filter ini.</td></tr>';
+      }
+
+      // Ringkasan
+      const pending = rq.filter(r => r.status === 'menunggu');
+      const approved = rq.filter(r => ['disetujui', 'disesuaikan', 'agregasi'].includes(r.status));
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+      set('alokMenunggu', pending.length);
+      set('alokMenungguSub', fmt(pending.reduce((a, r) => a + r.dosis, 0)) + ' dosis diminta');
+      set('alokDisetujui', approved.length);
+      set('alokDisetujuiSub', fmt(approved.reduce((a, r) => a + (r.disetujui || r.dosis), 0)) + ' dosis dialokasikan');
+      set('alokDitolak', rq.filter(r => r.status === 'ditolak').length);
+      set('alokTotal', rq.length);
+
+      // Stok pusat vs permintaan menunggu
+      set('stokPusatBody', Object.keys(state.stokPusat).map(v => {
+        const minta = pending.filter(r => r.vaksin === v).reduce((a, r) => a + r.dosis, 0);
+        const kurang = minta > state.stokPusat[v];
+        return `<tr><td><strong>${esc(v)}</strong></td><td>${fmt(state.stokPusat[v])} Dosis</td><td>${fmt(minta)} Dosis</td>
+          <td>${kurang ? '<span class="tag tag-danger">Stok tidak cukup</span>' : '<span class="tag tag-success">Mencukupi</span>'}</td></tr>`;
+      }).join(''));
+
+      // Notifikasi
+      set('notifList', state.notifications.length
+        ? state.notifications.slice(0, 8).map(n => `<div class="notif-item"><span class="notif-time">${esc(n.waktu)}</span><span>${n.html}</span></div>`).join('')
+        : '<div class="notif-empty">Belum ada pembaruan status. Keputusan Dinkes akan muncul di sini dan di akun Puskesmas terkait.</div>');
+
+      // Antrean ringkas di Dashboard Utama
+      const ov = document.getElementById('overviewRequisitionTableBody');
+      if (ov) {
+        ov.innerHTML = rq.slice(0, 4).map(r => {
+          const jsEsc = esc(r.faskes).replace(/'/g, "\\'");
+          return `<tr><td><strong>${esc(r.faskes)}</strong></td><td>${esc(r.vaksin)}</td><td>${fmt(r.dosis)} Dosis</td>
+          <td>${r.status === 'menunggu'
+              ? `<button class="btn-table-action" onclick="approveRequisition(this, '${jsEsc}')">Setujui</button>`
+              : statusTag(r)}</td></tr>`;
+        }).join('');
+      }
+
+      // pertahankan hasil pencarian global
+      const q = document.getElementById('globalSearch');
+      if (q && q.value) handleSearch(q.value);
+    }
+
+    function openReviewModal(id) {
+      const r = state.requests.find(x => x.id === id);
+      if (!r || r.status !== 'menunggu') return;
+      reviewingId = id;
+      document.getElementById('rvFaskes').innerText = r.faskes;
+      document.getElementById('rvVaksin').innerText = r.vaksin;
+      document.getElementById('rvDiminta').innerText = fmt(r.dosis) + ' dosis';
+      document.getElementById('rvStok').innerText = fmt(state.stokPusat[r.vaksin] || 0) + ' dosis';
+      document.getElementById('rvQty').value = r.dosis;
+      document.getElementById('rvNote').value = '';
+      document.getElementById('rvError').innerText = '';
+      updateReviewButton();
+      openModal('reviewModal');
+    }
+
+    function updateReviewButton() {
+      const r = state.requests.find(x => x.id === reviewingId);
+      const btn = document.getElementById('rvApproveBtn');
+      if (!r || !btn) return;
+      const qty = parseInt(document.getElementById('rvQty').value, 10);
+      btn.innerText = (qty && qty < r.dosis) ? 'Setujui dengan Penyesuaian' : 'Setujui Kuota';
+    }
+
+    function pushNotif(r, html) {
+      const waktu = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      state.notifications.unshift({ waktu, html });
+      state.notifications = state.notifications.slice(0, 20);
+    }
+
+    function submitReview(action) {
+      const r = state.requests.find(x => x.id === reviewingId);
+      if (!r || r.status !== 'menunggu') return;
+      const err = msg => { document.getElementById('rvError').innerText = msg; };
+      const note = document.getElementById('rvNote').value.trim();
+
+      if (action === 'tolak') {
+        if (!note) return err('Catatan wajib diisi saat menolak permohonan.');
+        r.status = 'ditolak';
+        r.catatan = note;
+        pushNotif(r, `<strong>${esc(r.faskes)}</strong>: permohonan ${fmt(r.dosis)} dosis ${esc(r.vaksin)} <strong>ditolak</strong>. Catatan: ${esc(note)}`);
+        showToast('Permohonan Ditolak', `Status ${r.faskes} diperbarui dan dikirim ke akun Puskesmas.`);
+      } else {
+        const qty = parseInt(document.getElementById('rvQty').value, 10);
+        const stok = state.stokPusat[r.vaksin] || 0;
+        if (!qty || qty < 1) return err('Jumlah dosis disetujui harus lebih dari 0.');
+        if (qty > r.dosis) return err('Jumlah disetujui tidak boleh melebihi jumlah yang diminta.');
+        if (qty > stok) return err(`Melebihi stok pusat (${fmt(stok)} dosis tersedia).`);
+        if (qty < r.dosis && !note) return err('Catatan wajib diisi saat menyesuaikan kuota.');
+        state.stokPusat[r.vaksin] = stok - qty;
+        r.disetujui = qty;
+        r.catatan = note;
+        r.status = qty < r.dosis ? 'disesuaikan' : 'disetujui';
+        const teks = qty < r.dosis ? `disetujui sebagian (${fmt(qty)} dari ${fmt(r.dosis)} dosis)` : `<strong>disetujui</strong> penuh (${fmt(qty)} dosis)`;
+        pushNotif(r, `<strong>${esc(r.faskes)}</strong>: permohonan ${esc(r.vaksin)} ${teks}.${note ? ' Catatan: ' + esc(note) : ''}`);
+        showToast('Kuota Disetujui', `Alokasi ${fmt(qty)} dosis untuk ${r.faskes} dikirim ke akun Puskesmas.`);
+      }
+
+      updatePendingKpi(-1);
+      saveAlokasi();
+      closeModal('reviewModal');
+      renderAlokasi();
+    }
+
+    // Dipanggil dari formulir permohonan Puskesmas (PBI 11)
+    function addPermohonanBaru(faskes, vaksin, dosis, neededDate = '', justification = '') {
+      const nomor = String(state.requests.length + 1).padStart(2, '0');
+      state.requests.unshift({
+        id: 'REQ-' + nomor + '-' + Date.now().toString(36),
+        faskes, vaksin, dosis,
+        neededDate: neededDate || '',
+        justification: justification || '',
+        tanggal: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
+        status: 'menunggu'
+      });
+      if (!(vaksin in state.stokPusat)) state.stokPusat[vaksin] = 0;
+      updatePendingKpi(1);
+      saveAlokasi();
+      renderAlokasi();
+    }
+
+    // Sinkronisasi real-time antar tab (mis. tab Dinkes -> tab Puskesmas)
+    window.addEventListener('storage', e => {
+      if (e.key !== ALOKASI_KEY || !e.newValue) return;
+      const before = Object.fromEntries(state.requests.map(r => [r.id, r.status]));
+      applyAlokasiData(JSON.parse(e.newValue));
+      renderAlokasi();
+      state.requests.forEach(r => {
+        if (before[r.id] && before[r.id] !== r.status) {
+          showToast('Status Permohonan Diperbarui', `${r.faskes}: ${statusTag(r).replace(/<[^>]+>/g, '')}`);
+        }
+      });
+    });
+
+    renderAlokasi();
 
     /* ========================================================
        PBI S1-07: PEMANTAUAN SUHU & IOT COLD CHAIN (SENSOR PAIRING)
@@ -5774,6 +6317,211 @@
       
       showToast("Dispatch Notice Terkirim", `Surat Jalan ${doNum} terkirim. Kapasitas Gudang SBY otomatis direservasi.`);
     }
+    /* ========================================================
+   PBI 5 / VAX-6: SCANNER BARCODE / QR VAKSIN (GS1)
+   ======================================================== */
+const GTIN_REGISTRY = {
+  '08999999000011': { name: 'BCG (Bacillus Calmette-Guérin)', producer: 'PT Kimia Farma Tbk' },
+  '08999999000028': { name: 'Polio Oral nOPV2',               producer: 'PT Bio Farma (Persero)' },
+  '08999999000035': { name: 'Measles-Rubella (MR)',           producer: 'PT Bio Farma (Persero)' },
+  '08999999000042': { name: 'Pentavalen DPT-HB-Hib',          producer: 'PT Sanofi Indonesia' }
+};
+
+const SCAN_DEMO_CODES = [
+  '(01)08999999000011(17)270820(10)LOT-BCG-2412-F',
+  '(01)08999999000035(17)280115(10)LOT-MR-2412-E',
+  '(01)08999999000099(17)270820(10)LOT-XXX-0001',
+  '(01)0899999900001(10)LOT-RUSAK',
+  '(01)08999999000028(17)260101(10)LOT-POL-2501-X'
+];
+
+let scanContext = 'inbound';
+let scanLastResult = null;
+let scanStream = null;
+let scanTimer = null;
+
+function gs1CheckDigitValid(gtin) {
+  if (!/^\d{14}$/.test(gtin)) return false;
+  let sum = 0;
+  for (let i = 0; i < 13; i++) {
+    sum += Number(gtin[12 - i]) * (i % 2 === 0 ? 3 : 1);
+  }
+  return (10 - (sum % 10)) % 10 === Number(gtin[13]);
+}
+
+function parseGS1(raw) {
+  const out = {};
+  const s = String(raw || '').trim();
+  if (s.includes('(')) {
+    const re = /\((\d{2})\)([^(]+)/g;
+    let m;
+    while ((m = re.exec(s))) out[m[1]] = m[2].trim();
+    return out;
+  }
+  const t = s.replace(/\x1d/g, '|');
+  let i = 0;
+  while (i < t.length) {
+    const ai = t.substr(i, 2);
+    if (ai === '01') { out['01'] = t.substr(i + 2, 14); i += 16; }
+    else if (ai === '17') { out['17'] = t.substr(i + 2, 6); i += 8; }
+    else if (ai === '10') {
+      const rest = t.substr(i + 2);
+      const end = rest.indexOf('|');
+      out['10'] = end >= 0 ? rest.slice(0, end) : rest;
+      i += 2 + (end >= 0 ? end + 1 : rest.length);
+    } else break;
+  }
+  return out;
+}
+
+function openScanModal(ctx) {
+  const role = state.currentUser ? state.currentUser.role : null;
+  if (!['gudang', 'puskesmas', 'dinkes'].includes(role)) {
+    showToast('Akses Ditolak', 'Scanner hanya untuk Pengelola Gudang dan Petugas Puskesmas.');
+    return;
+  }
+  scanContext = ctx || 'inbound';
+  scanLastResult = null;
+  document.getElementById('btnScanUse').disabled = true;
+  document.getElementById('btnScanUse').innerText =
+    scanContext === 'inbound' ? 'Isi ke Form Inbound' : 'Catat Verifikasi Penerimaan';
+  document.getElementById('scanManualInput').value = '';
+  const box = document.getElementById('scanResult');
+  box.className = 'scan-result';
+  box.innerHTML = '<span style="color:var(--text-muted);font-size:12px;">Hasil pemindaian akan tampil di sini.</span>';
+  openModal('scanModal');
+  setTimeout(() => document.getElementById('scanManualInput').focus(), 200);
+}
+
+function closeScanModal() {
+  stopScanCamera();
+  closeModal('scanModal');
+}
+
+async function startScanCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast('Kamera Tidak Tersedia', 'Browser tidak mendukung kamera. Gunakan input manual / scanner USB.');
+    return;
+  }
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const video = document.getElementById('scanVideo');
+    video.srcObject = scanStream;
+    video.style.display = 'block';
+    await video.play();
+    document.getElementById('scanPlaceholder').style.display = 'none';
+    document.getElementById('scanFrame').style.display = 'block';
+
+    if ('BarcodeDetector' in window) {
+      const detector = new BarcodeDetector({ formats: ['qr_code', 'data_matrix', 'code_128', 'ean_13'] });
+      scanTimer = setInterval(async () => {
+        try {
+          const codes = await detector.detect(video);
+          if (codes.length) { processScanValue(codes[0].rawValue); }
+        } catch (e) { /* abaikan frame gagal */ }
+      }, 500);
+    } else {
+      showToast('Deteksi Otomatis Tidak Didukung', 'Browser belum mendukung BarcodeDetector. Pakai input manual / scanner USB.');
+    }
+  } catch (err) {
+    showToast('Izin Kamera Ditolak', 'Izinkan akses kamera di browser, atau gunakan input manual.');
+  }
+}
+
+function stopScanCamera() {
+  clearInterval(scanTimer);
+  scanTimer = null;
+  if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
+  const video = document.getElementById('scanVideo');
+  if (video) { video.style.display = 'none'; video.srcObject = null; }
+  const ph = document.getElementById('scanPlaceholder');
+  const fr = document.getElementById('scanFrame');
+  if (ph) ph.style.display = '';
+  if (fr) fr.style.display = 'none';
+}
+
+function scanDemo(i) {
+  document.getElementById('scanManualInput').value = SCAN_DEMO_CODES[i];
+  processScanValue(SCAN_DEMO_CODES[i]);
+}
+
+function scanShowError(title, detail) {
+  scanLastResult = null;
+  document.getElementById('btnScanUse').disabled = true;
+  const box = document.getElementById('scanResult');
+  box.className = 'scan-result err';
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+    '<strong style="color:var(--temp-danger);">' + escapeHtml(title) + '</strong>' +
+    '<span class="tag tag-danger">Scan Gagal</span></div>' +
+    '<div style="font-size:12px;color:var(--text-body);">' + escapeHtml(detail) + '</div>';
+  showToast('Barcode Bermasalah', title);
+}
+
+function processScanValue(raw) {
+  raw = String(raw || '').trim();
+  if (!raw) { showToast('Input Kosong', 'Masukkan atau pindai barcode terlebih dahulu.'); return; }
+  const d = parseGS1(raw);
+  const gtin = d['01'], lot = d['10'], exp = d['17'];
+
+  // 1. Barcode rusak / format tidak lengkap
+  if (!gtin || !lot) {
+    return scanShowError('Barcode rusak / tidak terbaca', 'Elemen GS1 (01) GTIN dan (10) Nomor Lot tidak lengkap. Bersihkan kemasan lalu pindai ulang.');
+  }
+  if (!gs1CheckDigitValid(gtin)) {
+    return scanShowError('Barcode rusak / GTIN tidak valid', 'GTIN "' + gtin + '" gagal verifikasi check digit GS1. Kemungkinan barcode terpotong atau salah cetak.');
+  }
+  // 2. Tidak terdaftar
+  const product = GTIN_REGISTRY[gtin];
+  if (!product) {
+    return scanShowError('Barcode tidak terdaftar', 'GTIN ' + gtin + ' tidak ada di katalog vaksin sistem. Periksa keaslian kemasan / hubungi Dinkes.');
+  }
+  // 3. Expired date
+  let expISO = '';
+  if (exp && /^\d{6}$/.test(exp)) {
+    const dd = exp.slice(4) === '00' ? '28' : exp.slice(4);
+    expISO = '20' + exp.slice(0, 2) + '-' + exp.slice(2, 4) + '-' + dd;
+  }
+  const expired = expISO && expISO < todayISO();
+
+  stopScanCamera();
+  scanLastResult = { gtin, lot, expISO, name: product.name, producer: product.producer, expired };
+
+  const box = document.getElementById('scanResult');
+  box.className = 'scan-result ' + (expired ? 'err' : 'ok');
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+    '<strong>' + (expired ? 'Barcode terbaca, tetapi vaksin KEDALUWARSA' : 'Scan Berhasil (Autofill Siap)') + '</strong>' +
+    '<span class="tag ' + (expired ? 'tag-danger' : 'tag-success') + '">' + (expired ? 'Expired' : 'Valid') + '</span></div>' +
+    '<div class="scan-result-grid">' +
+    '<div><small>Nama Vaksin</small><strong>' + escapeHtml(product.name) + '</strong></div>' +
+    '<div><small>Produsen</small><strong>' + escapeHtml(product.producer) + '</strong></div>' +
+    '<div><small>Nomor Lot</small><span class="batch-code">' + escapeHtml(lot) + '</span></div>' +
+    '<div><small>Kedaluwarsa</small><strong>' + escapeHtml(expISO || '-') + '</strong></div>' +
+    '<div style="grid-column:span 2;"><small>GTIN-14</small><span class="batch-code">' + escapeHtml(gtin) + '</span></div></div>';
+
+  document.getElementById('btnScanUse').disabled = !!expired;
+  if (expired) showToast('Vaksin Kedaluwarsa', 'Lot ' + lot + ' sudah melewati masa kedaluwarsa (' + expISO + ').');
+  else showToast('Scan Berhasil', product.name + ' • Lot ' + lot + ' terdeteksi.');
+}
+
+function useScanResult() {
+  const r = scanLastResult;
+  if (!r) return;
+  stopScanCamera();
+  closeModal('scanModal');
+
+  if (scanContext === 'inbound') {
+    // Autofill form Inbound (PBI 3)
+    document.getElementById('inboundBatchCode').value = r.lot;
+    document.getElementById('inboundVaccineName').value = r.name;
+    if (r.expISO) document.getElementById('inboundExpiryDate').value = r.expISO;
+    openModal('inboundModal');
+    showToast('Autofill Berhasil', 'Lot ' + r.lot + ' & ' + r.name + ' terisi otomatis di form Inbound.');
+  } else {
+    showToast('Penerimaan Terverifikasi', r.name + ' (Lot ' + r.lot + ') sesuai dengan data kemasan. Lanjutkan ke BAST Digital.');
+  }
+}
 
     // Bootstrap Auth on Load
     document.addEventListener('DOMContentLoaded', () => {
