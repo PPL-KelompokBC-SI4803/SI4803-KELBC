@@ -3153,9 +3153,19 @@
         <button class="btn-table-action" onclick="closeModal('inboundModal')">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="form-group">
-          <label class="form-label">Nomor Lot / Batch</label>
-          <input type="text" class="form-input" id="inboundBatchCode" placeholder="misal: LOT-MR-2412-E" value="LOT-MR-2412-E">
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px">
+          <div class="form-group">
+            <label class="form-label">Nomor Lot / Batch</label>
+            <input type="text" class="form-input" id="inboundBatchCode" placeholder="misal: LOT-MR-2412-E" value="LOT-MR-2412-E">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Produsen Pengirim</label>
+            <select class="form-select" id="inboundManufacturer">
+              <option value="Bio Farma (Persero)">Bio Farma (Persero)</option>
+              <option value="Kimia Farma">Kimia Farma</option>
+              <option value="Sanofi Pasteur">Sanofi Pasteur</option>
+            </select>
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label">Nama Vaksin</label>
@@ -3174,7 +3184,7 @@
             <option value="Gudang Regional Jember (Chamber 3)">Gudang Regional Jember (Chamber 3)</option>
           </select>
         </div>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px">
+        <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px">
           <div class="form-group">
             <label class="form-label">Masa Kedaluwarsa</label>
             <input type="date" class="form-input" id="inboundExpiryDate" value="2027-08-20">
@@ -3182,6 +3192,10 @@
           <div class="form-group">
             <label class="form-label">Jumlah (Vial)</label>
             <input type="number" class="form-input" id="inboundQty" value="5000">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Suhu Tiba (°C)</label>
+            <input type="number" step="0.1" class="form-input" id="inboundArrivalTemp" placeholder="+2.0 s/d +8.0" value="4.5">
           </div>
         </div>
       </div>
@@ -4828,36 +4842,52 @@
       showToast("PO Berhasil Diterbitkan", "Surat pesanan resmi " + poNum + " dikirim via email ke " + produsen + ".");
     }
 
-    // Confirm Inbound Batch
+    // Confirm Inbound Batch (PBI 3 Aron - Penerimaan Batch Baru & Registrasi Expiry)
     function confirmInboundBatch() {
-      const code = document.getElementById('inboundBatchCode').value;
+      const code = (document.getElementById('inboundBatchCode').value || '').trim();
+      const manufacturerElem = document.getElementById('inboundManufacturer');
+      const manufacturer = manufacturerElem ? manufacturerElem.value : 'Bio Farma (Persero)';
       const vaccine = document.getElementById('inboundVaccineName').value;
       const chamber = document.getElementById('inboundChamber').value;
       const expiry = document.getElementById('inboundExpiryDate').value;
       const qty = parseInt(document.getElementById('inboundQty').value, 10) || 5000;
+      const tempElem = document.getElementById('inboundArrivalTemp');
+      const arrivalTemp = tempElem ? parseFloat(tempElem.value) : 4.5;
+
+      if (!code) {
+        showToast("Validasi Gagal", "Nomor lot / batch vaksin wajib diisi.");
+        return;
+      }
+
+      // Validasi suhu fisik saat tiba (+2°C s.d +8°C)
+      if (isNaN(arrivalTemp) || arrivalTemp < 2.0 || arrivalTemp > 8.0) {
+        showToast("Peringatan Suhu Tiba", "Suhu fisik saat tiba (" + arrivalTemp + "°C) di luar rentang aman (+2°C s.d +8°C). Batch dialihkan ke Karantina!", "error");
+        return;
+      }
 
       closeModal('inboundModal');
 
       const tbody = document.getElementById('fefoTableBody');
       if (tbody) {
         const tr = document.createElement('tr');
+        tr.id = 'row-' + code;
         tr.innerHTML = 
-          '<td><span class="batch-code">' + code + '</span></td>' +
-          '<td><strong>' + vaccine + '</strong></td>' +
-          '<td>' + chamber + '</td>' +
-          '<td>' + expiry + '</td>' +
-          '<td><span class="tag tag-neutral">Batch Baru</span></td>' +
+          '<td><span class="batch-code">' + escapeHtml(code) + '</span></td>' +
+          '<td><strong>' + escapeHtml(vaccine) + '</strong><br><small style="color:var(--text-muted); font-size:11px;">' + escapeHtml(manufacturer) + ' &bull; Suhu: +' + arrivalTemp.toFixed(1) + '°C</small></td>' +
+          '<td>' + escapeHtml(chamber) + '</td>' +
+          '<td>' + escapeHtml(expiry) + '</td>' +
+          '<td><span class="tag tag-success">Aman (+2°C s/d +8°C)</span></td>' +
           '<td class="stock-qty">' + qty.toLocaleString('id-ID') + ' Vial</td>' +
           '<td><span class="tag tag-neutral">Urutan Masuk</span></td>' +
-          '<td><button class="btn-table-action" onclick="quickAllocateFefo(\'' + code + '\', 500)">Alokasi 500</button></td>';
-        tbody.appendChild(tr);
+          '<td><button class="btn-table-action" onclick="quickAllocateFefo(\'' + escapeHtml(code) + '\', 500)">Alokasi 500</button></td>';
+        tbody.prepend(tr);
       }
 
       state.totalStok += qty;
       const kpiStok = document.getElementById('kpiTotalStok');
       if (kpiStok) kpiStok.innerHTML = state.totalStok.toLocaleString('id-ID') + ' <span class="metric-unit">Dosis</span>';
 
-      showToast("Batch Baru Tercatat", "Batch " + code + " (" + vaccine + ") berhasil didaftarkan ke inventaris.");
+      showToast("Batch Inbound Tercatat", "Batch " + code + " (" + vaccine + ") dari " + manufacturer + " berhasil didaftarkan ke inventaris FEFO.");
     }
 
     // Confirm Outbound FEFO

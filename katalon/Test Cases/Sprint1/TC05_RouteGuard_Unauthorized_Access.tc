@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>Verifikasi proteksi rute middleware (HTTP 403 Forbidden) saat peran mencoba mengakses modul terlarang (PBI 1 / VAX-1)</description>
+   <name>TC05_RouteGuard_Unauthorized_Access</name>
+   <tag>sprint1, auth, pbi1, routeguard, security</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>8269d9c2-7b58-4ca7-9e73-b5f7e34ef005</testCaseGuid>
+</TestCaseEntity>
