@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>Verifikasi login peran Gudang Farmasi otomatis dialihkan ke modul Inventaris &amp; FEFO (PBI 1 &amp; PBI 4)</description>
+   <name>TC02_Login_Gudang_Redirect_FEFO</name>
+   <tag>sprint1, auth, pbi1, fefo</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>8269d9c2-7b58-4ca7-9e73-b5f7e34ef002</testCaseGuid>
+</TestCaseEntity>

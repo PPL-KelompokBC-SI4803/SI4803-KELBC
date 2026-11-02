@@ -6,12 +6,15 @@
   "scripts": {
     "dev": "node dev-server.js",
     "start": "node dev-server.js",
-    "test": "node validate_html.js && node test_in_chrome.js"
+    "test": "node validate_html.js && node test_pbi3_inbound.js",
+    "test:chrome": "node test_in_chrome.js",
+    "test:katalon": "run_katalon_tests.bat"
   },
   "keywords": [
     "vaxchain",
     "cold-chain",
-    "vaccine-distribution"
+    "vaccine-distribution",
+    "katalon-testing"
   ],
   "author": "Kelompok BC - SI4803",
   "license": "ISC"
