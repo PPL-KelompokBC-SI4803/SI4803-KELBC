@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GlobalVariableEntities>
+   <description>Profil default pengujian otomatis VaxChain ID</description>
+   <name>default</name>
+   <tag></tag>
+   <defaultProfile>true</defaultProfile>
+   <GlobalVariableEntity>
+      <description>URL aplikasi VaxChain ID (server lokal atau file path)</description>
+      <initValue>'http://localhost:5173'</initValue>
+      <name>BASE_URL</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Default timeout tunggu elemen (detik)</description>
+      <initValue>10</initValue>
+      <name>TIMEOUT</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Kredensial email Admin Dinkes</description>
+      <initValue>'dinkes@vaxchain.go.id'</initValue>
+      <name>ADMIN_EMAIL</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Kredensial email Gudang Farmasi</description>
+      <initValue>'gudang@vaxchain.go.id'</initValue>
+      <name>GUDANG_EMAIL</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Kredensial email Puskesmas</description>
+      <initValue>'puskesmas@vaxchain.go.id'</initValue>
+      <name>PUSKESMAS_EMAIL</name>
+   </GlobalVariableEntity>
+   <GlobalVariableEntity>
+      <description>Password demo valid untuk semua akun</description>
+      <initValue>'VaxChainAdmin2026!'</initValue>
+      <name>VALID_PASSWORD</name>
+   </GlobalVariableEntity>
+</GlobalVariableEntities>
