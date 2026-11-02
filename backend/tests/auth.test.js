@@ -96,12 +96,13 @@ async function runTests() {
       assert(loginRes.status === 200, `Login ${acc.email} returns 200 OK`);
       assert(loginRes.body.success === true, `Login ${acc.email} success is true`);
       assert(loginRes.body.user.role === acc.expectedRole, `User role is ${acc.expectedRole}`);
+      assert(typeof loginRes.body.user.roleTitle === 'string' && loginRes.body.user.roleTitle.length > 5, `Role title returned: "${loginRes.body.user.roleTitle}"`);
       assert(typeof loginRes.body.token === 'string' && loginRes.body.token.length > 20, `Valid JWT returned for ${acc.email}`);
       tokens[acc.expectedRole] = loginRes.body.token;
     }
 
-    // 3. Login Failure cases
-    console.log('\n[3/7] Testing Login Rejections (Security Boundaries)...');
+    // 3. Login Failure cases & edge inputs
+    console.log('\n[3/8] Testing Login Rejections (Security Boundaries & Type Safety)...');
     const wrongPassRes = await request('POST', '/auth/login', {
       email: 'admin@dinkes.go.id',
       password: 'WrongPassword999!'
@@ -115,19 +116,29 @@ async function runTests() {
     });
     assert(unknownUserRes.status === 401, 'Unknown user returns 401 Unauthorized');
 
+    const emptyLoginRes = await request('POST', '/auth/login', {});
+    assert(emptyLoginRes.status === 400, 'Empty login payload returns 400 Bad Request');
+
+    const nonStringPassRes = await request('POST', '/auth/login', {
+      email: 'admin@dinkes.go.id',
+      password: 12345
+    });
+    assert(nonStringPassRes.status === 400, 'Non-string password returns 400 Bad Request');
+
     // 4. GET /api/auth/me
-    console.log('\n[4/7] Testing /api/auth/me with Bearer Token...');
+    console.log('\n[4/8] Testing /api/auth/me with Bearer Token...');
     const meRes = await request('GET', '/auth/me', null, {
       'Authorization': `Bearer ${tokens['dinkes']}`
     });
     assert(meRes.status === 200, 'GET /api/auth/me with valid token returns 200 OK');
     assert(meRes.body.user.email === 'admin@dinkes.go.id', 'Profile email matches authenticated user');
+    assert(typeof meRes.body.user.roleTitle === 'string', 'Profile contains valid roleTitle');
 
     const meUnauthorizedRes = await request('GET', '/auth/me');
     assert(meUnauthorizedRes.status === 401, 'GET /api/auth/me without token returns 401 Unauthorized');
 
     // 5. Protected Inventory FEFO & RoleGuard
-    console.log('\n[5/7] Testing FEFO Inventory & RoleGuard Protection...');
+    console.log('\n[5/8] Testing FEFO Inventory & RoleGuard Protection...');
     const fefoGudangRes = await request('GET', '/inventory/batches', null, {
       'Authorization': `Bearer ${tokens['gudang']}`
     });
@@ -140,8 +151,8 @@ async function runTests() {
     });
     assert(fefoPuskesmasRes.status === 403, 'Puskesmas role is blocked (403 Forbidden) from warehouse FEFO inventory');
 
-    // 6. Inbound Batch Registration (PBI 3)
-    console.log('\n[6/7] Testing Inbound Batch Receipt (PBI 3) & Physical Cold Chain Validation...');
+    // 6. Inbound Batch Registration (PBI 3) & Boundaries
+    console.log('\n[6/8] Testing Inbound Batch Receipt (PBI 3) & Cold Chain Boundaries...');
     const testBatchCode = 'TEST-INB-' + Date.now();
     const validInboundRes = await request('POST', '/inbound/batch', {
       batchCode: testBatchCode,
@@ -156,21 +167,140 @@ async function runTests() {
     });
     assert(validInboundRes.status === 201, 'Valid batch with temp 4.5°C registered successfully (201 Created)');
 
-    // 7. Unsafe Cold Chain Temp Rejection
-    console.log('\n[7/7] Testing Cold Chain Breach Rejection (<2°C or >8°C)...');
-    const breachedInboundRes = await request('POST', '/inbound/batch', {
-      batchCode: 'BREACH-' + Date.now(),
-      vaccineName: 'CoronaVac 0.5ml',
+    // Cold chain lower boundary: exact 2.0°C (safe)
+    const lowerBoundaryRes = await request('POST', '/inbound/batch', {
+      batchCode: testBatchCode + '-LOW',
+      vaccineName: 'Polio Oral',
       manufacturer: 'PT Bio Farma',
-      quantity: 500,
-      expiryDate: '2026-12-31',
-      arrivalTemp: 1.5, // Unsafe! Under 2°C
+      quantity: 800,
+      expiryDate: '2026-10-15',
+      arrivalTemp: 2.0,
       chamber: 'Cold Room A (2-8°C)'
     }, {
       'Authorization': `Bearer ${tokens['gudang']}`
     });
-    assert(breachedInboundRes.status === 400, 'Cold-chain breached batch (1.5°C) correctly rejected with 400 Bad Request');
-    assert(breachedInboundRes.body.message.includes('ambang batas aman'), 'Error message warns about cold-chain threshold');
+    assert(lowerBoundaryRes.status === 201, 'Exact lower boundary (2.0°C) accepted with 201 Created');
+
+    // Cold chain upper boundary: exact 8.0°C (safe)
+    const upperBoundaryRes = await request('POST', '/inbound/batch', {
+      batchCode: testBatchCode + '-HIGH',
+      vaccineName: 'Hepatitis B',
+      manufacturer: 'PT Bio Farma',
+      quantity: 1200,
+      expiryDate: '2027-01-20',
+      arrivalTemp: 8.0,
+      chamber: 'Cold Room B (2-8°C)'
+    }, {
+      'Authorization': `Bearer ${tokens['gudang']}`
+    });
+    assert(upperBoundaryRes.status === 201, 'Exact upper boundary (8.0°C) accepted with 201 Created');
+
+    // Duplicate batch code rejection
+    const duplicateRes = await request('POST', '/inbound/batch', {
+      batchCode: testBatchCode,
+      vaccineName: 'Duplicate Test',
+      manufacturer: 'PT Bio Farma',
+      quantity: 100,
+      expiryDate: '2026-12-31',
+      arrivalTemp: 5.0,
+      chamber: 'Cold Room A (2-8°C)'
+    }, {
+      'Authorization': `Bearer ${tokens['gudang']}`
+    });
+    assert(duplicateRes.status === 409, 'Duplicate batch code rejected with 409 Conflict');
+
+    // 7. Unsafe Cold Chain Temp Rejections & Validation Boundaries
+    console.log('\n[7/8] Testing Cold Chain Breach & Input Validation Rejections...');
+    const breachedLowRes = await request('POST', '/inbound/batch', {
+      batchCode: 'BREACH-LOW-' + Date.now(),
+      vaccineName: 'CoronaVac 0.5ml',
+      manufacturer: 'PT Bio Farma',
+      quantity: 500,
+      expiryDate: '2026-12-31',
+      arrivalTemp: 1.9, // Unsafe! Under 2.0°C
+      chamber: 'Cold Room A (2-8°C)'
+    }, {
+      'Authorization': `Bearer ${tokens['gudang']}`
+    });
+    assert(breachedLowRes.status === 400, 'Sub-threshold temperature (1.9°C) rejected with 400 Bad Request');
+
+    const breachedHighRes = await request('POST', '/inbound/batch', {
+      batchCode: 'BREACH-HIGH-' + Date.now(),
+      vaccineName: 'CoronaVac 0.5ml',
+      manufacturer: 'PT Bio Farma',
+      quantity: 500,
+      expiryDate: '2026-12-31',
+      arrivalTemp: 8.1, // Unsafe! Over 8.0°C
+      chamber: 'Cold Room A (2-8°C)'
+    }, {
+      'Authorization': `Bearer ${tokens['gudang']}`
+    });
+    assert(breachedHighRes.status === 400, 'Over-threshold temperature (8.1°C) rejected with 400 Bad Request');
+
+    const invalidDateRes = await request('POST', '/inbound/batch', {
+      batchCode: 'INVALID-DATE-' + Date.now(),
+      vaccineName: 'CoronaVac',
+      manufacturer: 'PT Bio Farma',
+      quantity: 500,
+      expiryDate: 'invalid-date-format',
+      arrivalTemp: 4.0,
+      chamber: 'Cold Room A'
+    }, {
+      'Authorization': `Bearer ${tokens['gudang']}`
+    });
+    assert(invalidDateRes.status === 400, 'Invalid expiry date format rejected with 400 Bad Request');
+
+    const invalidQtyRes = await request('POST', '/inbound/batch', {
+      batchCode: 'INVALID-QTY-' + Date.now(),
+      vaccineName: 'CoronaVac',
+      manufacturer: 'PT Bio Farma',
+      quantity: -50,
+      expiryDate: '2026-12-31',
+      arrivalTemp: 4.0,
+      chamber: 'Cold Room A'
+    }, {
+      'Authorization': `Bearer ${tokens['gudang']}`
+    });
+    assert(invalidQtyRes.status === 400, 'Negative quantity rejected with 400 Bad Request');
+
+    const forbiddenInboundRes = await request('POST', '/inbound/batch', {
+      batchCode: 'FORBIDDEN-' + Date.now(),
+      vaccineName: 'CoronaVac',
+      manufacturer: 'PT Bio Farma',
+      quantity: 500,
+      expiryDate: '2026-12-31',
+      arrivalTemp: 4.0,
+      chamber: 'Cold Room A'
+    }, {
+      'Authorization': `Bearer ${tokens['puskesmas']}`
+    });
+    assert(forbiddenInboundRes.status === 403, 'Puskesmas role blocked (403 Forbidden) from registering inbound warehouse batches');
+
+    // 8. High Concurrency Load Test on SQLite WAL Mode
+    console.log('\n[8/8] Testing Concurrent SQLite Writes (WAL Mode & Busy Timeout)...');
+    const concurrentCount = 10;
+    const concurrentPromises = [];
+    const baseCode = 'CONCUR-' + Date.now() + '-';
+
+    for (let i = 0; i < concurrentCount; i++) {
+      concurrentPromises.push(
+        request('POST', '/inbound/batch', {
+          batchCode: `${baseCode}${i}`,
+          vaccineName: `Concurrency Vaccine ${i}`,
+          manufacturer: 'PT Bio Farma',
+          quantity: 100 * (i + 1),
+          expiryDate: '2027-06-30',
+          arrivalTemp: 4.0 + (i * 0.1),
+          chamber: 'Cold Room A (2-8°C)'
+        }, {
+          'Authorization': `Bearer ${tokens['gudang']}`
+        })
+      );
+    }
+
+    const concurrentResults = await Promise.all(concurrentPromises);
+    const all201 = concurrentResults.every(r => r.status === 201);
+    assert(all201, `All ${concurrentCount} concurrent batch writes succeeded with 201 Created without SQLITE_BUSY lock errors`);
 
   } catch (err) {
     console.error('Unexpected test error:', err);

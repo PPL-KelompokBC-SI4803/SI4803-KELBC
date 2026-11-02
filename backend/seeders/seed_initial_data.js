@@ -105,6 +105,7 @@ function seedDatabase() {
       role_id: 1, // dinkes
       region_id: 1,
       name: 'Admin Dinkes Jatim',
+      role_title: 'Admin Dinkes Provinsi Jawa Timur',
       facility: 'Dinas Kesehatan Provinsi Jawa Timur',
       avatar: 'AD',
       default_view: 'overview'
@@ -116,6 +117,7 @@ function seedDatabase() {
       role_id: 2, // gudang
       region_id: 2,
       name: 'Petugas Gudang Farmasi',
+      role_title: 'Pengelola Gudang Farmasi Surabaya',
       facility: 'UPTD Gudang Farmasi Surabaya',
       avatar: 'PG',
       default_view: 'fefo'
@@ -127,6 +129,7 @@ function seedDatabase() {
       role_id: 3, // puskesmas
       region_id: 2,
       name: 'Petugas Puskesmas Wonokromo',
+      role_title: 'Petugas Puskesmas Wonokromo',
       facility: 'Puskesmas Wonokromo Surabaya',
       avatar: 'PW',
       default_view: 'faskes'
@@ -138,6 +141,7 @@ function seedDatabase() {
       role_id: 4, // kurir
       region_id: 2,
       name: 'Kurir Cold Chain Logistik',
+      role_title: 'Kurir Rantai Dingin Jatim',
       facility: 'Logistik Rantai Dingin Surabaya',
       avatar: 'KL',
       default_view: 'telemetry'
@@ -150,6 +154,7 @@ function seedDatabase() {
       role_id: 1,
       region_id: 1,
       name: 'Kadek Galih Mahotama',
+      role_title: 'Admin Dinkes Jawa Timur (PM)',
       facility: 'Dinas Kesehatan Provinsi Jawa Timur',
       avatar: 'KG',
       default_view: 'overview'
@@ -161,6 +166,7 @@ function seedDatabase() {
       role_id: 2,
       region_id: 2,
       name: 'Aron Ernesto Siregar',
+      role_title: 'Pengelola Gudang Farmasi Surabaya',
       facility: 'UPTD Gudang Farmasi Surabaya',
       avatar: 'AR',
       default_view: 'fefo'
@@ -172,6 +178,7 @@ function seedDatabase() {
       role_id: 3,
       region_id: 2,
       name: 'Ardian Nugroho Jati',
+      role_title: 'Petugas Puskesmas Wonokromo',
       facility: 'Puskesmas Wonokromo Surabaya',
       avatar: 'AJ',
       default_view: 'faskes'
@@ -183,6 +190,7 @@ function seedDatabase() {
       role_id: 5, // produsen
       region_id: 1,
       name: 'M. Saladin Hanafi',
+      role_title: 'Supply Chain Manager PT Bio Farma',
       facility: 'PT Bio Farma (Persero) Bandung',
       avatar: 'SH',
       default_view: 'procurement'
@@ -190,14 +198,15 @@ function seedDatabase() {
   ];
 
   const insertUser = db.prepare(`
-    INSERT INTO users (username, email, password_hash, role_id, region_id, name, facility, avatar, default_view)
-    VALUES (@username, @email, @password_hash, @role_id, @region_id, @name, @facility, @avatar, @default_view)
+    INSERT INTO users (username, email, password_hash, role_id, region_id, name, role_title, facility, avatar, default_view)
+    VALUES (@username, @email, @password_hash, @role_id, @region_id, @name, @role_title, @facility, @avatar, @default_view)
     ON CONFLICT(email) DO UPDATE SET
       username = excluded.username,
       password_hash = excluded.password_hash,
       role_id = excluded.role_id,
       region_id = excluded.region_id,
       name = excluded.name,
+      role_title = excluded.role_title,
       facility = excluded.facility,
       avatar = excluded.avatar,
       default_view = excluded.default_view

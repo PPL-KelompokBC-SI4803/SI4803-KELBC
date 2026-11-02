@@ -7,6 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script src="assets/js/bcrypt.min.js"></script>
+    <link rel="stylesheet" href="public/css/tokens.css">
+    <link rel="stylesheet" href="public/css/layout.css">
+    <link rel="stylesheet" href="public/css/components.css">
     <script src="public/js/config.js"></script>
     <script src="public/js/modules/auth.js"></script>
     <script src="public/js/modules/fefo.js"></script>
@@ -4488,7 +4491,7 @@
               "Peran: " + (apiUser.roleTitle || apiUser.role) + ". Dialihkan otomatis ke " + (viewTitles[targetView] || targetView) + ". Session Token JWT valid terbit."
             );
             return true;
-          } else if (apiRes && apiRes.status === 401 && apiRes.data && apiRes.data.message) {
+          } else if (apiRes && apiRes.status >= 400 && apiRes.status < 500 && apiRes.data && apiRes.data.message) {
             if (alertText) alertText.innerText = apiRes.data.message;
             if (alertBox) alertBox.style.display = 'flex';
             return;
@@ -4578,6 +4581,7 @@
       if (role === 'gudang') email = 'gudang@vaxchain.go.id';
       else if (role === 'puskesmas') email = 'puskesmas@vaxchain.go.id';
       else if (role === 'produsen') email = 'produsen@biofarma.co.id';
+      else if (role === 'kurir') email = 'kurir@logistik.id';
 
       const user = USER_DATABASE[email];
       if (user) {
@@ -4989,6 +4993,22 @@
       if (kpiStok) kpiStok.innerHTML = state.totalStok.toLocaleString('id-ID') + ' <span class="metric-unit">Dosis</span>';
 
       showToast("Batch Inbound Tercatat", "Batch " + code + " (" + vaccine + ") dari " + manufacturer + " berhasil didaftarkan ke inventaris FEFO.");
+
+      // Asynchronous backend persistence to SQLite (PBI 3)
+      if (typeof VaxChainInbound !== 'undefined' && VaxChainInbound.submitInboundBatch) {
+        const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+        VaxChainInbound.submitInboundBatch({
+          batchCode: code,
+          vaccineName: vaccine,
+          manufacturer: manufacturer,
+          quantity: qty,
+          expiryDate: expiry,
+          arrivalTemp: arrivalTemp,
+          chamber: chamber
+        }, token).catch(e => {
+          console.warn('[Inbound] Persistence to backend API failed:', e);
+        });
+      }
     }
 
     // Confirm Outbound FEFO

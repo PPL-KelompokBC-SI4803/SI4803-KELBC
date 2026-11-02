@@ -28,8 +28,9 @@ const ROLE_VIEWS_CONFIG = {
 
 function login(req, res) {
   try {
-    const { email, username, identifier, password } = req.body;
-    const searchIdentifier = (email || username || identifier || '').trim();
+    const body = req.body || {};
+    const searchIdentifier = String(body.email || body.username || body.identifier || '').trim();
+    const password = typeof body.password === 'string' ? body.password : '';
 
     if (!searchIdentifier || !password) {
       return res.status(400).json({
@@ -42,7 +43,7 @@ function login(req, res) {
     const userQuery = db.prepare(`
       SELECT 
         u.id, u.username, u.email, u.password_hash, u.role_id, u.region_id,
-        u.name, u.facility, u.avatar, u.default_view,
+        u.name, u.role_title, u.facility, u.avatar, u.default_view,
         r.role_name, reg.region_name
       FROM users u
       LEFT JOIN roles r ON u.role_id = r.id
@@ -85,6 +86,7 @@ function login(req, res) {
 
     const defaultView = user.default_view || roleConfig.defaultView;
     const allowedViews = roleConfig.allowedViews;
+    const resolvedRoleTitle = user.role_title || `${user.name || user.username} (${user.role_name})`;
 
     const now = Math.floor(Date.now() / 1000);
     const tokenPayload = {
@@ -94,7 +96,7 @@ function login(req, res) {
       email: user.email,
       username: user.username,
       role: user.role_name,
-      roleTitle: `${user.name || user.username} (${user.role_name})`,
+      roleTitle: resolvedRoleTitle,
       facility: user.facility,
       avatar: user.avatar,
       region: user.region_name,
@@ -117,7 +119,7 @@ function login(req, res) {
         email: user.email,
         name: user.name,
         role: user.role_name,
-        roleTitle: tokenPayload.roleTitle,
+        roleTitle: resolvedRoleTitle,
         facility: user.facility,
         avatar: user.avatar,
         region: user.region_name,
@@ -140,7 +142,7 @@ function me(req, res) {
     const userId = req.user.id || req.user.sub;
     const userQuery = db.prepare(`
       SELECT 
-        u.id, u.username, u.email, u.name, u.facility, u.avatar, u.default_view,
+        u.id, u.username, u.email, u.name, u.role_title, u.facility, u.avatar, u.default_view,
         r.role_name, reg.region_name
       FROM users u
       LEFT JOIN roles r ON u.role_id = r.id
@@ -156,6 +158,8 @@ function me(req, res) {
       });
     }
 
+    const resolvedRoleTitle = user.role_title || `${user.name} (${user.role_name})`;
+
     return res.status(200).json({
       success: true,
       user: {
@@ -164,7 +168,7 @@ function me(req, res) {
         email: user.email,
         name: user.name,
         role: user.role_name,
-        roleTitle: `${user.name} (${user.role_name})`,
+        roleTitle: resolvedRoleTitle,
         facility: user.facility,
         avatar: user.avatar,
         region: user.region_name,

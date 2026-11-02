@@ -2,17 +2,16 @@ const { db } = require('../config/database');
 
 function createBatch(req, res) {
   try {
-    const {
-      batchCode,
-      vaccineName,
-      manufacturer,
-      quantity,
-      expiryDate,
-      arrivalTemp,
-      chamber
-    } = req.body;
+    const body = req.body || {};
+    const batchCode = typeof body.batchCode === 'string' ? body.batchCode.trim() : String(body.batchCode || '').trim();
+    const vaccineName = typeof body.vaccineName === 'string' ? body.vaccineName.trim() : String(body.vaccineName || '').trim();
+    const manufacturer = typeof body.manufacturer === 'string' ? body.manufacturer.trim() : String(body.manufacturer || '').trim();
+    const chamber = typeof body.chamber === 'string' ? body.chamber.trim() : String(body.chamber || '').trim();
+    const expiryDate = typeof body.expiryDate === 'string' ? body.expiryDate.trim() : String(body.expiryDate || '').trim();
+    const arrivalTemp = body.arrivalTemp;
+    const quantity = body.quantity;
 
-    if (!batchCode || !vaccineName || !manufacturer || !quantity || !expiryDate || arrivalTemp === undefined || !chamber) {
+    if (!batchCode || !vaccineName || !manufacturer || quantity === undefined || !expiryDate || arrivalTemp === undefined || !chamber) {
       return res.status(400).json({
         success: false,
         message: 'Semua kolom formulir penerimaan batch inbound (PBI 3) wajib diisi!'
@@ -43,7 +42,15 @@ function createBatch(req, res) {
       });
     }
 
-    const checkExisting = db.prepare('SELECT id FROM batches WHERE batch_code = ?').get(batchCode.trim());
+    // Expiry date format check (YYYY-MM-DD)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || isNaN(Date.parse(expiryDate))) {
+      return res.status(400).json({
+        success: false,
+        message: 'Format tanggal kedaluwarsa tidak valid (gunakan format YYYY-MM-DD).'
+      });
+    }
+
+    const checkExisting = db.prepare('SELECT id FROM batches WHERE UPPER(batch_code) = ?').get(batchCode.toUpperCase());
     if (checkExisting) {
       return res.status(409).json({
         success: false,
@@ -57,13 +64,13 @@ function createBatch(req, res) {
     `);
 
     const result = insertStmt.run(
-      batchCode.trim().toUpperCase(),
-      vaccineName.trim(),
-      manufacturer.trim(),
+      batchCode.toUpperCase(),
+      vaccineName,
+      manufacturer,
       qtyNum,
       expiryDate,
       tempNum,
-      chamber.trim()
+      chamber
     );
 
     const createdBatch = db.prepare('SELECT * FROM batches WHERE id = ?').get(result.lastInsertRowid);

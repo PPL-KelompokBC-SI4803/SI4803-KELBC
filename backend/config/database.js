@@ -13,6 +13,7 @@ const db = new Database(DB_PATH);
 // Configure SQLite pragmas for high performance & ACID integrity
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
 
 function initDb() {
   db.exec(`
@@ -49,6 +50,7 @@ function initDb() {
       role_id INTEGER NOT NULL,
       region_id INTEGER,
       name VARCHAR(150),
+      role_title VARCHAR(150),
       facility VARCHAR(150),
       avatar VARCHAR(10),
       default_view VARCHAR(50),
@@ -70,6 +72,12 @@ function initDb() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN role_title VARCHAR(150)');
+  } catch (e) {
+    // Column already exists or error ignored
+  }
 }
 
 module.exports = {
