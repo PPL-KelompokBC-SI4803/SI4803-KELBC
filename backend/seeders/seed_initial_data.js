@@ -260,6 +260,46 @@ function seedDatabase() {
       arrival_temp: 4.0,
       chamber: 'Cold Room A (2-8°C)',
       status: 'Tersedia'
+    },
+    {
+      batch_code: 'LOT-BCG-2401-A',
+      vaccine_name: 'BCG (Bacillus Calmette-Guérin)',
+      manufacturer: 'PT Bio Farma',
+      quantity: 3450,
+      expiry_date: '2026-11-15',
+      arrival_temp: 4.5,
+      chamber: 'Gudang Regional Surabaya (Chamber 1)',
+      status: 'Tersedia'
+    },
+    {
+      batch_code: 'LOT-POL-2403-B',
+      vaccine_name: 'Polio Oral nOPV2',
+      manufacturer: 'PT Bio Farma',
+      quantity: 12800,
+      expiry_date: '2027-01-28',
+      arrival_temp: 4.0,
+      chamber: 'Gudang Regional Surabaya (Chamber 2)',
+      status: 'Tersedia'
+    },
+    {
+      batch_code: 'LOT-MR-2408-C',
+      vaccine_name: 'Measles-Rubella (MR)',
+      manufacturer: 'PT Bio Farma',
+      quantity: 8200,
+      expiry_date: '2027-07-14',
+      arrival_temp: 4.8,
+      chamber: 'Gudang Regional Malang (Chamber 1)',
+      status: 'Tersedia'
+    },
+    {
+      batch_code: 'LOT-PNT-2410-D',
+      vaccine_name: 'Pentavalen DPT-HB-Hib',
+      manufacturer: 'PT Bio Farma',
+      quantity: 15100,
+      expiry_date: '2027-12-19',
+      arrival_temp: 4.2,
+      chamber: 'Gudang Regional Jember (Chamber 3)',
+      status: 'Tersedia'
     }
   ];
 
@@ -276,7 +316,34 @@ function seedDatabase() {
   });
   insertBatchesTx();
 
-  console.log('[Seed] Database successfully seeded with roles, regions, permissions, users, and batches.');
+  // 7. Seed Initial Temperature Incidents (PBI 10)
+  const incidentCount = db.prepare('SELECT COUNT(*) AS count FROM temperature_incidents').get();
+  if (!incidentCount || incidentCount.count === 0) {
+    const insertInc = db.prepare(`
+      INSERT INTO temperature_incidents (
+        batch_code, vaccine_name, sensor_id, cause, extreme_temp,
+        exposure_duration, notes, photo_url, action_taken,
+        reported_by, reporter_role, facility, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertInc.run(
+      'LOT-POL-2403-B',
+      'Polio Oral nOPV2',
+      'BOX-JBR-02',
+      'Kerusakan Unit Kompresor Chiller',
+      9.4,
+      '45 Menit',
+      'Terdeteksi ekskursi suhu di atas batas aman 8°C selama pengiriman rute Surabaya-Jember.',
+      '',
+      'Karantina Sementara untuk Uji Laboratorium Dinkes',
+      'Petugas Gudang Farmasi',
+      'gudang',
+      'UPTD Gudang Farmasi Surabaya',
+      'Terkarantina'
+    );
+  }
+
+  console.log('[Seed] Database successfully seeded with roles, regions, permissions, users, batches, and incidents.');
 }
 
 if (require.main === module) {

@@ -14,6 +14,7 @@
     <script src="public/js/modules/auth.js"></script>
     <script src="public/js/modules/fefo.js"></script>
     <script src="public/js/modules/inbound.js"></script>
+    <script src="public/js/modules/incident.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     /* ========================================================
@@ -1833,6 +1834,48 @@
 .scan-result.err{background:var(--temp-danger-bg);border-color:var(--temp-danger-border)}
 .scan-result-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px}
 .scan-result-grid small{display:block;font-size:11px;color:var(--text-muted);font-weight:600}
+    /* ===== PBI 10 / PPLBC-10: TEMPERATURE INCIDENT & QUARANTINE LOCK ===== */
+    .btn-table-quarantine {
+      color: var(--temp-danger);
+      border-color: var(--temp-danger-border);
+      margin-left: 4px;
+    }
+    .btn-table-quarantine:hover {
+      background: var(--temp-danger-bg);
+      border-color: var(--temp-danger);
+    }
+    .row-quarantined {
+      background-color: rgba(254, 242, 242, 0.45) !important;
+    }
+    .incident-photo-preview {
+      width: 100%;
+      max-height: 180px;
+      object-fit: cover;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+    }
+    .incident-meta-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 12px;
+    }
+    .incident-meta-box small {
+      display: block;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .incident-meta-box strong {
+      color: var(--text-main);
+      font-size: 12px;
+    }
   </style>
 </head>
 <body>
@@ -2328,6 +2371,10 @@
             <p>Standar rentang keamanan vaksin rantai dingin: +2.0°C hingga +8.0°C</p>
           </div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="openIncidentReportModal()" id="btnOpenIncidentReportTelemetry" style="color:var(--temp-danger); border-color:var(--temp-danger-border);">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+              <span>Lapor Insiden Suhu</span>
+            </button>
             <button class="btn btn-secondary" onclick="simulateTempFluctuation()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
               <span>Simulasi Ping Sensor</span>
@@ -2569,6 +2616,10 @@
             <p>Urutan pengeluaran otomatis berbasis First-Expired, First-Out demi meminimalkan risiko kedaluwarsa</p>
           </div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="openIncidentReportModal()" id="btnOpenIncidentReportFefo" style="color:var(--temp-danger); border-color:var(--temp-danger-border);">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+              <span>Laporkan Insiden & Lock Batch</span>
+            </button>
             <button class="btn btn-secondary" onclick="openScanModal('inbound')" id="btnScanInbound">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
               <span>Scan Barcode / QR</span>
@@ -2616,7 +2667,7 @@
                   <td><span class="tag tag-fefo-1">22 Hari Lagi</span></td>
                   <td class="stock-qty">3.450 Vial</td>
                   <td><span class="tag tag-fefo-1">Urutan 1 &bull; Alokasi Utama</span></td>
-                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-BCG-2401-A', 500)">Alokasi 500</button></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-BCG-2401-A', 500)">Alokasi 500</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal('LOT-BCG-2401-A')">Lock</button></td>
                 </tr>
                 <tr id="row-LOT-POL-2403-B">
                   <td><span class="batch-code">LOT-POL-2403-B</span></td>
@@ -2626,7 +2677,7 @@
                   <td>96 Hari</td>
                   <td class="stock-qty">12.800 Vial</td>
                   <td><span class="tag tag-neutral">Urutan 2</span></td>
-                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-POL-2403-B', 1000)">Alokasi 1.000</button></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-POL-2403-B', 1000)">Alokasi 1.000</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal('LOT-POL-2403-B')">Lock</button></td>
                 </tr>
                 <tr id="row-LOT-MR-2408-C">
                   <td><span class="batch-code">LOT-MR-2408-C</span></td>
@@ -2636,7 +2687,7 @@
                   <td>263 Hari</td>
                   <td class="stock-qty">8.200 Vial</td>
                   <td><span class="tag tag-neutral">Urutan 3</span></td>
-                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-MR-2408-C', 1000)">Alokasi 1.000</button></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-MR-2408-C', 1000)">Alokasi 1.000</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal('LOT-MR-2408-C')">Lock</button></td>
                 </tr>
                 <tr id="row-LOT-PNT-2410-D">
                   <td><span class="batch-code">LOT-PNT-2410-D</span></td>
@@ -2646,7 +2697,7 @@
                   <td>421 Hari</td>
                   <td class="stock-qty">15.100 Vial</td>
                   <td><span class="tag tag-neutral">Urutan 4</span></td>
-                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-PNT-2410-D', 1000)">Alokasi 1.000</button></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-PNT-2410-D', 1000)">Alokasi 1.000</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal('LOT-PNT-2410-D')">Lock</button></td>
                 </tr>
               </tbody>
             </table>
@@ -2665,13 +2716,17 @@
             <p>Verifikasi kuota alokasi oleh Dinkes sebelum agregasi ke Purchase Order Produsen</p>
           </div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="openIncidentReportModal()" id="btnOpenIncidentReportFaskes" style="color:var(--temp-danger); border-color:var(--temp-danger-border);">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+              <span>Lapor Insiden Suhu Faskes</span>
+            </button>
             <button class="btn btn-secondary" onclick="openBastModal()" id="btnOpenBastModalHeader">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-              <button class="btn btn-secondary" onclick="openScanModal('receive')" id="btnScanReceive">
+              <span>Verifikasi BAST Digital</span>
+            </button>
+            <button class="btn btn-secondary" onclick="openScanModal('receive')" id="btnScanReceive">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
               <span>Scan Barcode / QR</span>
-            </button>
-              <span>Verifikasi BAST Digital</span>
             </button>
             <button class="btn btn-primary" onclick="openFaskesReqModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
@@ -3243,7 +3298,7 @@
       </div>
       <div class="modal-foot">
         <button class="btn btn-secondary" onclick="closeModal('outboundFefoModal')">Batal</button>
-        <button class="btn btn-primary" onclick="confirmOutboundFefo()">Konfirmasi Pengeluaran FEFO</button>
+        <button class="btn btn-primary" id="btnConfirmOutboundFefo" onclick="confirmOutboundFefo()">Konfirmasi Pengeluaran FEFO</button>
       </div>
     </div>
   </div>
@@ -3961,6 +4016,121 @@
   </div>
 </div>
 
+  <!-- ==============================================
+       MODAL: LAPORAN INSIDEN SUHU & LOCK KARANTINA BATCH (PBI 10 / PPLBC-10)
+       ============================================== -->
+  <div class="modal-overlay" id="incidentReportModal">
+    <div class="modal-box" style="max-width: 620px;">
+      <div class="modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;color:var(--temp-danger);"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+          <h3 style="margin:0;">Laporan Insiden Suhu & Lock Karantina Batch</h3>
+        </div>
+        <button class="btn-table-action" onclick="closeModal('incidentReportModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-banner" style="background:var(--temp-danger-bg); border-color:var(--temp-danger-border); color:var(--temp-danger); margin-bottom:12px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <div>
+            <strong>Peringatan Keamanan Cold Chain (PBI 10):</strong> Penguncian batch seketika mengubah status inventaris menjadi <strong>Terkarantina</strong>. Seluruh alokasi FEFO dan transaksi distribusi atas batch ini otomatis diblokir demi melindungi keselamatan pasien.
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="incidentBatchSelect">Batch Vaksin Terdampak *</label>
+          <select class="form-select" id="incidentBatchSelect" onchange="onIncidentBatchSelectChange()"></select>
+          <div class="info-banner" id="incidentBatchStockInfo" style="margin-top:6px; font-size:11.5px; display:none;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="incidentCauseSelect">Akar Penyebab Kerusakan Suhu *</label>
+          <select class="form-select" id="incidentCauseSelect">
+            <option value="">-- Pilih Akar Penyebab Insiden --</option>
+            <option value="Kerusakan Unit Kompresor Chiller">Kerusakan Unit Kompresor Chiller</option>
+            <option value="Pemadaman Listrik Berkepanjangan">Pemadaman Listrik Berkepanjangan</option>
+            <option value="Pintu Cold Room / Thermo-box Terbuka">Pintu Cold Room / Thermo-box Terbuka</option>
+            <option value="Kegagalan Thermostat / Sensor Rusak">Kegagalan Thermostat / Sensor Rusak</option>
+            <option value="Ice-Gel Pack Habis / Meleleh Saat Distribusi">Ice-Gel Pack Habis / Meleleh Saat Distribusi</option>
+            <option value="Human Error / Penanganan Lapangan">Human Error / Penanganan Lapangan</option>
+          </select>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;" class="form-group">
+          <div>
+            <label class="form-label" for="incidentExtremeTemp">Suhu Ekstrem Tercatat (°C) *</label>
+            <input type="number" step="0.1" class="form-input" id="incidentExtremeTemp" placeholder="Misal: 9.4 atau 0.8" oninput="validateIncidentTempInput()">
+            <div class="form-hint" id="incidentTempHint" style="font-size:11px; color:var(--text-muted); margin-top:3px;">Rentang aman cold chain: +2.0°C s.d +8.0°C.</div>
+          </div>
+          <div>
+            <label class="form-label" for="incidentExposureDuration">Durasi Paparan Suhu *</label>
+            <div style="display:flex; gap:6px;">
+              <input type="number" min="1" class="form-input" id="incidentExposureDuration" placeholder="Misal: 45" style="flex:1;">
+              <select class="form-select" id="incidentDurationUnit" style="width:95px;">
+                <option value="Menit">Menit</option>
+                <option value="Jam">Jam</option>
+                <option value="Hari">Hari</option>
+              </select>
+            </div>
+            <div class="form-hint" style="font-size:11px; color:var(--text-muted); margin-top:3px;">Total waktu vaksin terpapar suhu abnormal.</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Bukti Foto / Lampiran Dokumentasi Lapangan</label>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+            <input type="file" id="incidentPhotoInput" accept="image/*" style="display:none;" onchange="handleIncidentPhotoUpload(this)">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('incidentPhotoInput').click()" id="btnUploadPhoto">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Unggah Foto Bukti</span>
+            </button>
+            <button type="button" class="btn btn-secondary" onclick="attachSampleIncidentPhoto()" id="btnSamplePhoto">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+              <span>Lampirkan Contoh Bukti Suhu</span>
+            </button>
+            <span id="incidentPhotoFileName" style="font-size:11px; color:var(--text-muted); max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Belum ada file dipilih</span>
+          </div>
+          <div id="incidentPhotoPreviewWrap" style="display:none; margin-top:6px; position:relative;">
+            <img id="incidentPhotoPreviewImg" class="incident-photo-preview" src="" alt="Bukti Foto Kerusakan Suhu">
+            <button type="button" id="btnRemovePhoto" class="btn btn-secondary btn-table-action" onclick="removeIncidentPhoto()" style="position:absolute; top:6px; right:6px; background:rgba(255,255,255,0.95); font-weight:600; color:var(--temp-danger);">&times; Hapus Foto</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="incidentNotes">Catatan Lapangan & Investigasi Fisik *</label>
+          <textarea class="form-textarea" id="incidentNotes" placeholder="Deskripsikan kondisi fisik kemasan, indikator VVM (Vaccine Vial Monitor), suhu kompresor saat dicek, serta tindakan pengamanan awal..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Tindakan Penguncian Inventaris *</label>
+          <div style="display:flex; flex-direction:column; gap:6px; font-size:12px; background:var(--bg-subtle); padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--border-color);">
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer;">
+              <input type="radio" name="incidentActionTaken" value="Karantina Sementara untuk Uji Laboratorium Dinkes" checked style="margin-top:3px;">
+              <span><strong>Karantina Sementara</strong> &mdash; Batch dibekukan dari distribusi untuk uji laboratorium mutu dan verifikasi BPOM/Dinkes.</span>
+            </label>
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer;">
+              <input type="radio" name="incidentActionTaken" value="Pemusnahan Batch Rusak Total" style="margin-top:3px;">
+              <span><strong>Rekomendasi Pemusnahan</strong> &mdash; Vaksin rusak permanen akibat paparan ekstrem (siapkan Berita Acara Pemusnahan).</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="incident-meta-box">
+          <div><small>Petugas Pelapor</small><strong id="incidentReporterName">-</strong></div>
+          <div><small>Peran Akun</small><strong id="incidentReporterRole">-</strong></div>
+          <div><small>Fasilitas / Lokasi</small><strong id="incidentReporterFacility">-</strong></div>
+          <div><small>Waktu Pelaporan</small><strong id="incidentReportTime">-</strong></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeModal('incidentReportModal')">Batal</button>
+        <button class="btn btn-primary" id="btnConfirmLockQuarantine" onclick="confirmLockBatchAndQuarantine()" style="background:#dc2626; color:#ffffff; border-color:#dc2626;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Lock Batch & Karantina</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST NOTIFICATION -->
   <div class="toast" id="toastNotification">
     <svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
@@ -3985,6 +4155,8 @@
       totalStok: 184250,
       pendingRequests: 14,
       activePOs: 2,
+      quarantinedBatches: {},
+      incidents: [],
       sensors: [
         { id: 'BOX-SBY-01', temp: 3.6, status: 'Aman' },
         { id: 'BOX-MLG-04', temp: 4.8, status: 'Aman' },
@@ -4851,7 +5023,7 @@
 
     function openAgregasiModal() { openModal('agregasiModal'); }
     function openInboundModal() { openModal('inboundModal'); }
-    function openOutboundFefoModal() { openModal('outboundFefoModal'); }
+    function openOutboundFefoModal() { openModal('outboundFefoModal'); updateFefoRecommendation(); }
 
     // Requisition Approval
     function approveRequisition(btn, name) {
@@ -5012,7 +5184,7 @@
           '<td>' + sisaWaktuHtml + '</td>' +
           '<td class="stock-qty">' + qty.toLocaleString('id-ID') + ' Vial</td>' +
           '<td><span class="tag tag-neutral">Urutan Masuk</span></td>' +
-          '<td><button class="btn-table-action" onclick="quickAllocateFefo(\'' + escapeHtml(code) + '\', 500)">Alokasi 500</button></td>';
+          '<td><button class="btn-table-action" onclick="quickAllocateFefo(\'' + escapeHtml(code) + '\', 500)">Alokasi 500</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal(\'' + escapeHtml(code) + '\')">Lock</button></td>';
         tbody.prepend(tr);
       }
 
@@ -5039,16 +5211,35 @@
       }
     }
 
-    // Confirm Outbound FEFO
+    // Confirm Outbound FEFO (PBI 10 AC#3: Memblokir jika batch terkarantina)
     function confirmOutboundFefo() {
       const vaccine = document.getElementById('fefoVaccineSelect').value;
       const qty = parseInt(document.getElementById('fefoQtyInput').value, 10) || 1000;
+      let targetBatch = 'LOT-BCG-2401-A';
+      if (vaccine === 'Polio') targetBatch = 'LOT-POL-2403-B';
+      else if (vaccine === 'MR') targetBatch = 'LOT-MR-2408-C';
+
+      if (isBatchQuarantined(targetBatch)) {
+        showToast(
+          "Distribusi Ditolak (PBI 10)",
+          "Batch " + targetBatch + " sedang dalam status TERKARANTINA akibat insiden suhu! Seluruh transaksi pengeluaran dan distribusi otomatis diblokir demi keamanan pasien."
+        );
+        return;
+      }
 
       closeModal('outboundFefoModal');
-      quickAllocateFefo('LOT-BCG-2401-A', qty);
+      quickAllocateFefo(targetBatch, qty);
     }
 
     function quickAllocateFefo(batchId, deductQty) {
+      if (isBatchQuarantined(batchId)) {
+        showToast(
+          "Alokasi Ditolak (PBI 10)",
+          "Batch " + batchId + " sedang dalam status TERKARANTINA. Seluruh transaksi distribusi dan pemakaian diblokir demi keamanan pasien!"
+        );
+        return false;
+      }
+
       const row = document.getElementById('row-' + batchId);
       if (row) {
         const qtyCell = row.querySelector('.stock-qty');
@@ -5066,18 +5257,47 @@
       }
 
       showToast("Alokasi FEFO Sukses", deductQty + " vial berhasil dialokasikan dari batch " + batchId + ".");
+      return true;
     }
 
     function updateFefoRecommendation() {
       const v = document.getElementById('fefoVaccineSelect').value;
       const box = document.getElementById('fefoRecommendationBox');
+      const confirmBtn = document.getElementById('btnConfirmOutboundFefo');
       if (!box) return;
-      if (v === 'BCG') {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-BCG-2401-A</strong> (Kedaluwarsa: 15 Nov 2026, sisa 3.450 vial).</div>';
-      } else if (v === 'Polio') {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-POL-2403-B</strong> (Kedaluwarsa: 28 Jan 2027, sisa 12.800 vial).</div>';
+
+      let batchCode = 'LOT-BCG-2401-A';
+      let batchDesc = 'Dialokasikan dari batch <strong>LOT-BCG-2401-A</strong> (Kedaluwarsa: 15 Nov 2026, sisa 3.450 vial).';
+      if (v === 'Polio') {
+        batchCode = 'LOT-POL-2403-B';
+        batchDesc = 'Dialokasikan dari batch <strong>LOT-POL-2403-B</strong> (Kedaluwarsa: 28 Jan 2027, sisa 12.800 vial).';
+      } else if (v === 'MR') {
+        batchCode = 'LOT-MR-2408-C';
+        batchDesc = 'Dialokasikan dari batch <strong>LOT-MR-2408-C</strong> (Kedaluwarsa: 14 Jul 2027, sisa 8.200 vial).';
+      }
+
+      if (isBatchQuarantined(batchCode)) {
+        box.style.background = 'var(--temp-danger-bg)';
+        box.style.borderColor = 'var(--temp-danger-border)';
+        box.style.color = 'var(--temp-danger)';
+        box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><div><strong>TRANSAKSI DIBLOKIR (PBI 10):</strong> Batch <strong>' + batchCode + '</strong> berstatus <strong>TERKARANTINA</strong> akibat insiden kerusakan suhu! Seluruh pengeluaran stok untuk batch ini dibekukan.</div></div>';
+        if (confirmBtn) {
+          confirmBtn.disabled = true;
+          confirmBtn.style.opacity = '0.5';
+          confirmBtn.style.cursor = 'not-allowed';
+          confirmBtn.title = 'Batch ini sedang terkarantina';
+        }
       } else {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-MR-2408-C</strong> (Kedaluwarsa: 14 Jul 2027, sisa 8.200 vial).</div>';
+        box.style.background = '';
+        box.style.borderColor = '';
+        box.style.color = '';
+        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> ' + batchDesc + '</div>';
+        if (confirmBtn) {
+          confirmBtn.disabled = false;
+          confirmBtn.style.opacity = '1';
+          confirmBtn.style.cursor = 'pointer';
+          confirmBtn.title = '';
+        }
       }
     }
 
@@ -5994,48 +6214,307 @@
       );
     }
 
-    function quarantineAffectedBatch() {
-      const alarm = activeAlarm || {
-        sensorId: 'BOX-JBR-02',
-        batchCode: 'LOT-POL-2403-B'
-      };
-      const batchCode = alarm.batchCode || 'LOT-POL-2403-B';
-      const sensorId = alarm.sensorId || 'BOX-JBR-02';
-      const safeId = sensorId.replace(/[^a-zA-Z0-9]/g, '_');
+    /* ========================================================
+       PBI 10 / PPLBC-10: TEMPERATURE INCIDENT REPORT & QUARANTINE LOCK
+       Fitur: Validasi Insiden Suhu, Penguncian Karantina Batch & Pemblokiran Transaksi Distribusi
+       ======================================================== */
+    let currentIncidentPhotoData = '';
 
-      // Update sensor badge
-      if (sensorId === 'BOX-JBR-02') {
+    function isBatchQuarantined(batchId) {
+      if (!batchId) return false;
+      const cleanId = String(batchId).trim().toUpperCase();
+      if (state.quarantinedBatches && state.quarantinedBatches[cleanId]) return true;
+      const row = document.getElementById('row-' + cleanId);
+      if (row && (row.classList.contains('row-quarantined') || row.innerText.includes('Terkarantina'))) {
+        return true;
+      }
+      return false;
+    }
+
+    function openIncidentReportModal(preselectedBatch, customDetails) {
+      syncIncidentBatchDropdown(preselectedBatch);
+
+      const user = state.currentUser || {};
+      const reporterName = user.name || 'Petugas Puskesmas / Gudang';
+      const reporterRole = user.roleTitle || user.role || 'Pengelola Gudang';
+      const reporterFacility = user.facility || 'UPTD Gudang Farmasi Surabaya';
+      const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+
+      const nameEl = document.getElementById('incidentReporterName');
+      const roleEl = document.getElementById('incidentReporterRole');
+      const facEl = document.getElementById('incidentReporterFacility');
+      const timeEl = document.getElementById('incidentReportTime');
+      if (nameEl) nameEl.textContent = reporterName;
+      if (roleEl) roleEl.textContent = reporterRole;
+      if (facEl) facEl.textContent = reporterFacility;
+      if (timeEl) timeEl.textContent = nowStr;
+
+      const details = customDetails || {};
+      const causeEl = document.getElementById('incidentCauseSelect');
+      const tempEl = document.getElementById('incidentExtremeTemp');
+      const durEl = document.getElementById('incidentExposureDuration');
+      const unitEl = document.getElementById('incidentDurationUnit');
+      const notesEl = document.getElementById('incidentNotes');
+
+      if (causeEl) causeEl.value = details.cause || '';
+      if (tempEl) tempEl.value = details.extremeTemp !== undefined ? details.extremeTemp : '';
+      if (durEl) durEl.value = details.duration !== undefined ? details.duration : '';
+      if (unitEl) unitEl.value = details.durationUnit || 'Menit';
+      if (notesEl) notesEl.value = details.notes || '';
+
+      removeIncidentPhoto();
+      validateIncidentTempInput();
+      onIncidentBatchSelectChange();
+
+      openModal('incidentReportModal');
+    }
+
+    function syncIncidentBatchDropdown(selectedCode) {
+      const select = document.getElementById('incidentBatchSelect');
+      if (!select) return;
+      select.innerHTML = '';
+
+      const defaultBatches = [
+        { code: 'LOT-BCG-2401-A', name: 'BCG (Bacillus Calmette-Guérin)' },
+        { code: 'LOT-POL-2403-B', name: 'Polio Oral nOPV2' },
+        { code: 'LOT-MR-2408-C', name: 'Measles-Rubella (MR)' },
+        { code: 'LOT-PNT-2410-D', name: 'Pentavalen DPT-HB-Hib' }
+      ];
+
+      const tbody = document.getElementById('fefoTableBody');
+      const addedCodes = new Set();
+
+      if (tbody) {
+        const rows = tbody.querySelectorAll('tr');
+        rows.forEach(r => {
+          const codeEl = r.querySelector('.batch-code');
+          if (codeEl) {
+            const c = codeEl.innerText.trim();
+            if (c && !addedCodes.has(c)) {
+              addedCodes.add(c);
+              const opt = document.createElement('option');
+              opt.value = c;
+              const nameEl = r.querySelector('strong');
+              const name = nameEl ? nameEl.innerText.trim() : c;
+              const isQ = isBatchQuarantined(c);
+              opt.textContent = c + ' - ' + name + (isQ ? ' [TERKARANTINA]' : '');
+              select.appendChild(opt);
+            }
+          }
+        });
+      }
+
+      defaultBatches.forEach(b => {
+        if (!addedCodes.has(b.code)) {
+          addedCodes.add(b.code);
+          const opt = document.createElement('option');
+          opt.value = b.code;
+          const isQ = isBatchQuarantined(b.code);
+          opt.textContent = b.code + ' - ' + b.name + (isQ ? ' [TERKARANTINA]' : '');
+          select.appendChild(opt);
+        }
+      });
+
+      if (selectedCode) {
+        const cleanTarget = String(selectedCode).trim().toUpperCase();
+        for (let i = 0; i < select.options.length; i++) {
+          if (select.options[i].value.toUpperCase() === cleanTarget) {
+            select.selectedIndex = i;
+            break;
+          }
+        }
+      }
+    }
+
+    function onIncidentBatchSelectChange() {
+      const select = document.getElementById('incidentBatchSelect');
+      const banner = document.getElementById('incidentBatchStockInfo');
+      if (!select || !banner) return;
+
+      const code = select.value;
+      if (!code) {
+        banner.style.display = 'none';
+        return;
+      }
+
+      banner.style.display = 'flex';
+      const isQ = isBatchQuarantined(code);
+      if (isQ) {
+        banner.style.background = 'var(--temp-danger-bg)';
+        banner.style.borderColor = 'var(--temp-danger-border)';
+        banner.style.color = 'var(--temp-danger)';
+        banner.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div><strong>Status Saat Ini: TERKARANTINA.</strong> Batch ini sudah terkunci dari distribusi. Anda dapat melaporkan insiden lanjutan atau mencatat detail investigasi.</div>';
+      } else {
+        banner.style.background = 'var(--bg-subtle)';
+        banner.style.borderColor = 'var(--border-color)';
+        banner.style.color = 'var(--text-main)';
+        banner.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;flex-shrink:0;"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg><div>Batch <strong>' + escapeHtml(code) + '</strong> aktif di inventaris. Mengunci batch akan seketika membekukan seluruh alokasi FEFO dan transaksi distribusi.</div>';
+      }
+    }
+
+    function validateIncidentTempInput() {
+      const tempInput = document.getElementById('incidentExtremeTemp');
+      const hint = document.getElementById('incidentTempHint');
+      if (!tempInput || !hint) return;
+
+      const val = parseFloat(tempInput.value);
+      if (isNaN(val)) {
+        hint.style.color = 'var(--text-muted)';
+        hint.textContent = 'Rentang aman cold chain: +2.0°C s.d +8.0°C. Masukkan suhu di bawah 2°C atau di atas 8°C.';
+        return;
+      }
+
+      if (val >= 2.0 && val <= 8.0) {
+        hint.style.color = 'var(--temp-warning)';
+        hint.textContent = 'PERHATIAN: Suhu ' + val + '°C masih dalam rentang aman (+2.0°C s.d +8.0°C). Pelaporan insiden hanya valid untuk suhu ekskursi < 2.0°C atau > 8.0°C.';
+      } else {
+        hint.style.color = 'var(--temp-danger)';
+        hint.textContent = 'VALIDASI EKSKURSI: Suhu ' + val + '°C berada di luar toleransi keamanan (' + (val < 2.0 ? 'Pembekuan/Freezing' : 'Panas/Overheating') + '). Wajib dikarantina!';
+      }
+    }
+
+    function handleIncidentPhotoUpload(fileInput) {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+
+      const nameEl = document.getElementById('incidentPhotoFileName');
+      const wrapEl = document.getElementById('incidentPhotoPreviewWrap');
+      const imgEl = document.getElementById('incidentPhotoPreviewImg');
+
+      if (nameEl) nameEl.textContent = file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)';
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        currentIncidentPhotoData = e.target.result;
+        if (imgEl) imgEl.src = currentIncidentPhotoData;
+        if (wrapEl) wrapEl.style.display = 'block';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function attachSampleIncidentPhoto() {
+      const sampleSvg = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200"><rect width="100%" height="100%" fill="%23fee2e2"/><text x="20" y="40" font-family="Arial" font-size="16" font-weight="bold" fill="%23991b1b">BUKTI KERUSAKAN SUHU (EKSKURSI)</text><text x="20" y="80" font-family="Arial" font-size="13" fill="%237f1d1d">Log Sensor: BOX-JBR-02</text><text x="20" y="110" font-family="Arial" font-size="13" fill="%237f1d1d">Suhu Tercatat: +9.4 C (Batas Maksimal: +8.0 C)</text><text x="20" y="140" font-family="Arial" font-size="13" fill="%237f1d1d">Indikator VVM Tahap 3 (Segi empat lebih gelap)</text><rect x="20" y="160" width="360" height="24" rx="4" fill="%23dc2626"/><text x="110" y="177" font-family="Arial" font-size="12" font-weight="bold" fill="%23ffffff">STATUS: LOCK KARANTINA OTOMATIS</text></svg>';
+
+      currentIncidentPhotoData = sampleSvg;
+      const nameEl = document.getElementById('incidentPhotoFileName');
+      const wrapEl = document.getElementById('incidentPhotoPreviewWrap');
+      const imgEl = document.getElementById('incidentPhotoPreviewImg');
+
+      if (nameEl) nameEl.textContent = 'bukti_ekskursi_suhu_chiller_9.4c.svg';
+      if (imgEl) imgEl.src = sampleSvg;
+      if (wrapEl) wrapEl.style.display = 'block';
+
+      showToast("Foto Dilampirkan", "Bukti foto contoh suhu ekskursi +9.4°C berhasil dilampirkan.");
+    }
+
+    function removeIncidentPhoto() {
+      currentIncidentPhotoData = '';
+      const input = document.getElementById('incidentPhotoInput');
+      const nameEl = document.getElementById('incidentPhotoFileName');
+      const wrapEl = document.getElementById('incidentPhotoPreviewWrap');
+      const imgEl = document.getElementById('incidentPhotoPreviewImg');
+
+      if (input) input.value = '';
+      if (nameEl) nameEl.textContent = 'Belum ada file dipilih';
+      if (imgEl) imgEl.src = '';
+      if (wrapEl) wrapEl.style.display = 'none';
+    }
+
+    function confirmLockBatchAndQuarantine() {
+      const batchCode = (document.getElementById('incidentBatchSelect').value || '').trim();
+      const cause = (document.getElementById('incidentCauseSelect').value || '').trim();
+      const tempVal = parseFloat(document.getElementById('incidentExtremeTemp').value);
+      const durationVal = (document.getElementById('incidentExposureDuration').value || '').trim();
+      const durationUnit = (document.getElementById('incidentDurationUnit').value || 'Menit').trim();
+      const notes = (document.getElementById('incidentNotes').value || '').trim();
+      const actionRadio = document.querySelector('input[name="incidentActionTaken"]:checked');
+      const actionTaken = actionRadio ? actionRadio.value : 'Karantina Sementara untuk Uji Laboratorium Dinkes';
+
+      if (!batchCode) {
+        showToast("Validasi Gagal", "Pilih batch vaksin yang terdampak insiden suhu.");
+        return;
+      }
+      if (!cause) {
+        showToast("Validasi Gagal", "Penyebab insiden kerusakan suhu wajib dipilih.");
+        return;
+      }
+      if (isNaN(tempVal)) {
+        showToast("Validasi Gagal", "Suhu ekstrem tercatat wajib diisi dengan format angka valid.");
+        return;
+      }
+      if (tempVal >= 2.0 && tempVal <= 8.0) {
+        showToast("Suhu Masih Aman", "Suhu " + tempVal + "°C masih dalam batas aman (+2.0°C s.d +8.0°C). Pelaporan insiden hanya untuk suhu < 2.0°C atau > 8.0°C.");
+        return;
+      }
+      if (!durationVal) {
+        showToast("Validasi Gagal", "Durasi paparan suhu ekstrem wajib diisi.");
+        return;
+      }
+      if (!notes || notes.length < 5) {
+        showToast("Validasi Gagal", "Catatan lapangan dan rekomendasi investigasi wajib diisi minimal 5 karakter.");
+        return;
+      }
+
+      const user = state.currentUser || {};
+      const incidentPayload = {
+        batchCode: batchCode,
+        cause: cause,
+        extremeTemp: tempVal,
+        exposureDuration: durationVal + ' ' + durationUnit,
+        notes: notes,
+        photoUrl: currentIncidentPhotoData,
+        actionTaken: actionTaken,
+        reportedBy: user.name || 'Petugas Puskesmas / Gudang',
+        reporterRole: user.roleTitle || user.role || 'gudang',
+        facility: user.facility || 'UPTD Gudang Farmasi Surabaya',
+        sensorId: 'BOX-JBR-02'
+      };
+
+      executeQuarantineBatch(batchCode, incidentPayload);
+      closeModal('incidentReportModal');
+
+      showToast(
+        "Batch Dikarantina (PBI 10)",
+        "Batch " + batchCode + " resmi dikunci dan berstatus TERKARANTINA! Transaksi distribusi otomatis diblokir."
+      );
+    }
+
+    function executeQuarantineBatch(batchCode, incidentData) {
+      const code = String(batchCode || '').trim().toUpperCase();
+      if (!code) return;
+
+      if (!state.quarantinedBatches) state.quarantinedBatches = {};
+      state.quarantinedBatches[code] = true;
+
+      // Update FEFO row if present
+      const fefoRow = document.getElementById('row-' + code);
+      if (fefoRow) {
+        fefoRow.classList.add('row-quarantined');
+        const priorityCell = fefoRow.children[6];
+        const actionCell = fefoRow.children[7];
+        if (priorityCell) {
+          priorityCell.innerHTML = '<span class="tag tag-danger" style="background:#fee2e2; color:#991b1b; border-color:#fca5a5;">Terkarantina (PBI 10)</span>';
+        }
+        if (actionCell) {
+          actionCell.innerHTML = '<button class="btn-table-action" disabled style="opacity:0.5; color:#991b1b; cursor:not-allowed;" title="Batch Terkarantina">Terkunci</button>';
+        }
+      }
+
+      // Update sensor badges
+      if (code === 'LOT-POL-2403-B' || (incidentData && incidentData.sensorId === 'BOX-JBR-02')) {
         const sBadge3 = document.getElementById('sensorBadge3');
         if (sBadge3) {
           sBadge3.innerText = 'Terkarantina (Suhu Rusak)';
           sBadge3.style.background = '#fee2e2';
           sBadge3.style.color = '#991b1b';
         }
-      } else if (sensorId === 'BOX-SBY-01') {
-        const sBadge1 = document.getElementById('sensorBadge1');
-        if (sBadge1) { sBadge1.innerText = 'Terkarantina (Suhu Rusak)'; sBadge1.style.background = '#fee2e2'; sBadge1.style.color = '#991b1b'; }
-      } else if (sensorId === 'BOX-MLG-04') {
-        const sBadge2 = document.getElementById('sensorBadge2');
-        if (sBadge2) { sBadge2.innerText = 'Terkarantina (Suhu Rusak)'; sBadge2.style.background = '#fee2e2'; sBadge2.style.color = '#991b1b'; }
-      } else {
-        const cBadge = document.getElementById('sensorBadge_' + safeId);
-        if (cBadge) { cBadge.innerText = 'Terkarantina (Suhu Rusak)'; cBadge.style.background = '#fee2e2'; cBadge.style.color = '#991b1b'; }
       }
 
-      // Update FEFO Table row if exists
-      const fefoRow = document.getElementById('row-' + batchCode);
-      if (fefoRow) {
-        const priorityCell = fefoRow.children[6];
-        const actionCell = fefoRow.children[7];
-        if (priorityCell) priorityCell.innerHTML = '<span class="tag tag-warning" style="background:#fee2e2; color:#991b1b; border-color:#fca5a5;">Terkarantina</span>';
-        if (actionCell) actionCell.innerHTML = '<button class="btn-table-action" disabled style="opacity:0.5; color:#991b1b;">Terkunci</button>';
-      }
-
-      // Update incident audit log status
+      const safeId = (incidentData && incidentData.sensorId ? incidentData.sensorId : 'BOX_JBR_02').replace(/[^a-zA-Z0-9]/g, '_');
       const incStatus = document.getElementById('inc-status-' + safeId);
       const incAction = document.getElementById('inc-action-' + safeId);
       if (incStatus) {
-        incStatus.className = 'tag tag-warning';
+        incStatus.className = 'tag tag-danger';
         incStatus.style.background = '#fee2e2';
         incStatus.style.color = '#991b1b';
         incStatus.innerText = 'Terkarantina (PBI 10)';
@@ -6044,8 +6523,46 @@
         incAction.innerText = 'Muatan batch dikunci dari sistem FEFO demi keamanan pasien.';
       }
 
-      dismissTempAlarmBanner();
-      showToast("Muatan Dikarantina (PBI 10)", "Batch " + batchCode + " resmi dikunci dan dikarantina dari sistem FEFO demi keamanan pasien.");
+      if (typeof dismissTempAlarmBanner === 'function') {
+        dismissTempAlarmBanner();
+      }
+
+      if (incidentData) {
+        if (!state.incidents) state.incidents = [];
+        state.incidents.unshift(incidentData);
+      }
+
+      // Async backend persistence to SQLite
+      if (typeof VaxChainIncident !== 'undefined' && VaxChainIncident.lockQuarantineBatch) {
+        const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+        VaxChainIncident.lockQuarantineBatch(incidentData || { batchCode: code, cause: 'Insiden Suhu Ekstrem', extremeTemp: 9.4, exposureDuration: '45 Menit' }, token)
+          .then(res => {
+            console.log('[Incident] Backend quarantine synced:', res);
+          })
+          .catch(e => {
+            console.warn('[Incident] Backend sync warning:', e);
+          });
+      }
+    }
+
+    function quarantineAffectedBatch() {
+      const alarm = activeAlarm || {
+        sensorId: 'BOX-JBR-02',
+        batchCode: 'LOT-POL-2403-B',
+        breachTemp: 9.4
+      };
+      const batchCode = alarm.batchCode || 'LOT-POL-2403-B';
+      const sensorId = alarm.sensorId || 'BOX-JBR-02';
+      const breachTemp = alarm.breachTemp || 9.4;
+
+      openIncidentReportModal(batchCode, {
+        sensorId: sensorId,
+        extremeTemp: breachTemp,
+        cause: 'Kerusakan Unit Kompresor Chiller',
+        duration: 45,
+        durationUnit: 'Menit',
+        notes: 'Terdeteksi alarm sensor ' + sensorId + ' suhu ekskursi ' + breachTemp + '°C di atas batas aman cold chain.'
+      });
     }
 
     /* ========================================================
