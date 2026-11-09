@@ -4,6 +4,7 @@ node_modules/
 .env.local
 .chrome_test_profile/
 .chrome_test_profile*/
+backend/db/*.sqlite*
 
 # OS Artifacts
 Thumbs.db
@@ -22,6 +23,15 @@ $RECYCLE.BIN/
 .idea/
 *.swp
 *.swo
+
+# Katalon Studio Temp & Generated Artifacts
+katalon/bin/
+katalon/Libs/
+katalon/Reports/
+katalon/.cache/
+katalon/.classpath_bak
+katalon/temp/
+katalon/*.log
 
 # Explicitly ensure .agents directory is tracked in Git
 !.agents/

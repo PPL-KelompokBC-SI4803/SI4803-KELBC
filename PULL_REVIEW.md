@@ -1,8 +1,8 @@
-# 🔍 Pull Review: Inisialisasi Repositori, Implementasi PBI 1 (VAX-1 Auth Bcrypt & JWT), Redesain UI Minimalis SaaS HealthTech, & Framework AI Agent (.agents)
+# 🔍 Pull Review: Inisialisasi Repositori, Implementasi PBI 1 (VAX-1 Auth Bcrypt & JWT), Redesain UI Minimalis SaaS HealthTech, Framework AI Agent (.agents), & Integrasi PR #1, PR #2, PR #3 (PBI 12), PR #4
 
-**Target Branch**: `main` &larr; **Source Branches**: `galih` & `ardian` (PR #1)  
-**Author / Reviewer**: Kadek Galih Mahotama (Project Manager / Kelompok B-C SI4803) & Ardian Nugroho Jati  
-**Status**: Successfully Merged into `main` with Conflict Resolution & Chrome E2E Verified
+**Target Branch**: `main` &larr; **Source Branches**: `galih`, `ardian` (PR #1), `Aufaa` (PR #2), `maulana` (PR #3), `hanafi` (PR #4)  
+**Author / Reviewer**: Kadek Galih Mahotama (Project Manager / Kelompok B-C SI4803), Ardian Nugroho Jati, Aufaa Zhafir Wicaksana, Muhammad Maulana, & Muhammad Saladin Hanafi  
+**Status**: Successfully Merged into `galih` & `main` with Conflict Resolution & Chrome E2E Verified
 
 ---
 
@@ -239,3 +239,55 @@ Berdasarkan tinjauan kritis mendalam terhadap implementasi hasil merge PR #2, di
    git push origin main
    ```
 
+
+---
+
+### 4. Penyelesaian Merge Conflicts & Integrasi Penuh PR #3 (PBI 12 / VAX-4: Dashboard Alokasi Kuota Dinkes)
+
+Pull Request #3 diajukan oleh Muhammad Maulana (`muhammadmaulana39229-art`) dari branch `maulana` ke `galih` untuk mengimplementasikan **PBI 12 (Approval Kuota Alokasi Dinkes)**.
+
+#### A. Analisis Konflik & Resolusi Bersih (Zero-Regression)
+- **Titik Konflik di `index.html`**:
+  1. **CSS Kelas PBI 12 vs Responsivitas Mobile**: Menggabungkan styling badge bahaya (`.tag-danger`, `.btn-danger`), textarea formulir catatan (`.form-textarea`), kartu ringkasan review (`.review-info`), dan daftar notifikasi (`.notif-list`) dengan media query adaptif mobile login screen (`@media (max-width: 480px)` & `330px`).
+  2. **Antrean Dashboard Utama (`overviewRequisitionTableBody`)**: Menjaga markup awal tetap terisi untuk ketahanan SSR/DOM statis, sekaligus mengikatnya secara reaktif ke `renderAlokasi()` agar pembaruan data permohonan tersinkronkan langsung di Dashboard Utama.
+  3. **Tabel Permohonan Puskesmas (`puskesmasTableBody`)**: Mengintegrasikan atribut `data-needed-date` dan `data-justification` (dari VAX-3 Ardian) bersama tombol ganda: *"Setujui Kuota"* (aksi 1-klik instan) dan *"Tinjau"* (membuka modal telaah mendalam Dinkes), serta mempertahankan baris Puskesmas Wonokromo dengan aksi verifikasi BAST digital (PBI 15 Aufaa).
+  4. **Panel Komplementer**: Menyatukan panel *"Stok Pusat vs Permintaan Menunggu"* (`#stokPusatBody`), *"Notifikasi Status ke Puskesmas (Real-time)"* (`#notifList`), dan *"Panel Status BAST Digital"* (`#bastFaskesPanel`).
+  5. **Modal Review & Alokasi Kuota (`#reviewModal`)**: Memasang modal review lengkap dengan info faskes pemohon, stok pusat tersedia, input kuota dosis yang disetujui (`#rvQty`), catatan justifikasi Dinkes (`#rvNote`), tombol *"Tolak"* (wajib catatan), dan tombol dinamis *"Setujui Kuota"* / *"Setujui dengan Penyesuaian"*.
+  6. **Sinkronisasi Sesi & State Peran**: Mengintegrasikan `state.role = user.role` dan re-rendering `renderAlokasi()` ke dalam fungsi sesi terenkripsi `applySessionToUI(user, token)` dan `switchUserRole(role)`.
+  7. **Form Pengajuan Puskesmas (`confirmFaskesRequisition`)**: Mengarahkan submission form ke fungsi `addPermohonanBaru(puskesmas, vaccine, doses, neededDate, justification)` sehingga permohonan baru tercatat di state, tersimpan ke `localStorage`, dan tersinkronisasi otomatis antar-tab browser via StorageEvent.
+
+#### B. Kriteria Penerimaan (Acceptance Criteria) PBI 12 Teruji 100%
+1. **Feed Permohonan Terpusat**: Dashboard menampilkan feed seluruh permohonan faskes dengan 4 metrik agregat: *Menunggu Review*, *Disetujui / Disesuaikan*, *Ditolak*, dan *Total Permohonan*.
+2. **Aksi Review Tiga Mode**:
+   - *Approve Penuh*: Mengalokasikan 100% dosis sesuai permohonan dan mengurangi stok gudang pusat.
+   - *Sesuaikan Kuota (Partial Approval)*: Menyetujui sebagian kuota dengan catatan wajib bagi Puskesmas.
+   - *Reject (Tolak)*: Menolak permohonan dengan alasan wajib (misal: stok faskes masih mencukupi).
+3. **Validasi Batas Ketat**:
+   - Mencegah persetujuan kuota bernilai 0 atau negatif.
+   - Mencegah persetujuan kuota melebihi permintaan faskes pemohon.
+   - Mencegah persetujuan kuota melebihi sisa stok vaksin di cold storage pusat.
+4. **Trigger Real-time & Notifikasi Antar-Tab**:
+   - Keputusan Dinkes langsung menghasilkan feed notifikasi audit trail di panel bawah.
+   - Event `window.addEventListener('storage', ...)` mendistribusikan pembaruan status ke seluruh tab/perangkat faskes secara instan tanpa perlu refresh halaman.
+
+#### C. Verifikasi E2E Real Chrome CDP (`node test_vax4_pbi12_chrome.js`)
+- Seluruh 7 langkah pengujian otomatis berhasil lolos 100%:
+  - ✅ **STEP 1**: Login Dinkes & Verifikasi Feed Awal (5 permohonan awal, 3 menunggu, 2 disetujui).
+  - ✅ **STEP 2**: Filter Status Permohonan (Semua, Menunggu, Disetujui/Disesuaikan).
+  - ✅ **STEP 3**: Boundary Guard Modal Review (validasi melebihi batas diminta & penolakan tanpa catatan dicegat).
+  - ✅ **STEP 4**: Alokasi Kuota Disesuaikan (3.000 &rarr; 2.500 dosis dengan catatan justifikasi tahap 1).
+  - ✅ **STEP 5**: Penolakan Permohonan dengan Alasan Resmi (status berubah menjadi `ditolak`).
+  - ✅ **STEP 6**: Sinkronisasi Storage Event Antar-Tab (permohonan baru dari tab eksternal langsung terefleksi).
+  - ✅ **STEP 7**: Screenshot Bukti Verifikasi tersimpan di `chrome_verified_pbi12_alokasi.png`.
+
+---
+
+## 🚀 Status Merge & Publikasi Terkini
+
+1. Branch `maulana` telah diselesaikan merge conflicts-nya, diuji, dan di-push ke `origin/maulana`.
+2. Pull Request #3 telah **resmi di-merge** di GitHub ke branch `galih` (Merge commit `07bd8bb`).
+3. Branch `galih` telah di-pull secara lokal dan **di-merge ke branch `main`** (Merge commit `b9ac327`).
+4. Branch `main` telah di-push dan tersinkronisasi 100% di remote repository `origin/main`.
+5. Jira Issue **PPLBC-19** (PBI 12 Muhammad Maulana) telah ditransisikan ke status **Done**.
+6. Dokumen resmi **`Product Backlog.xlsx`** sheet *Sprint 1* baris S1-04 telah diperbarui menjadi **Done (Progress 1.0)**.
+7. Seluruh rangkaian test suite (Unit, Edge Cases, Security Bcrypt/JWT, Role Lock, VAX-3, PR #2, PBI 12) lulus 100%.
