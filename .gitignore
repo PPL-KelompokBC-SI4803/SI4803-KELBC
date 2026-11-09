@@ -4,6 +4,7 @@ node_modules/
 .env.local
 .chrome_test_profile/
 .chrome_test_profile*/
+backend/db/*.sqlite*
 
 # OS Artifacts
 Thumbs.db
