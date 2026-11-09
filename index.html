@@ -1784,6 +1784,36 @@
       }
     }
 
+    /* ===== PBI 6: DASHBOARD VISUAL STOK ===== */
+.stok-card-safe .metric-number { color: var(--temp-safe); }
+.stok-card-warn .metric-number { color: var(--temp-warning); }
+.stok-card-danger .metric-number { color: var(--temp-danger); }
+.stok-card-safe { border-top: 3px solid var(--temp-safe); }
+.stok-card-warn { border-top: 3px solid var(--temp-warning); }
+.stok-card-danger { border-top: 3px solid var(--temp-danger); }
+.stok-card-total { border-top: 3px solid var(--primary); }
+
+.donut-wrap { display: flex; align-items: center; gap: 24px; padding: 18px; flex-wrap: wrap; justify-content: center; }
+.donut-svg { width: 190px; height: 190px; flex-shrink: 0; }
+.donut-center-num { font-size: 6px; font-weight: 700; fill: var(--text-main); }
+.donut-center-lbl { font-size: 2.6px; fill: var(--text-muted); }
+.chart-legend { display: flex; flex-direction: column; gap: 8px; min-width: 170px; }
+.legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-body); }
+.legend-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.legend-val { margin-left: auto; font-weight: 700; color: var(--text-main); font-feature-settings: "tnum"; }
+
+.bar-chart { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.bar-row-label { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 4px; }
+.bar-row-label span:last-child { color: var(--text-muted); font-weight: 500; }
+.bar-track { display: flex; height: 16px; border-radius: 4px; overflow: hidden; background: var(--bg-subtle); }
+.bar-seg { height: 100%; transition: width 0.3s ease; }
+.seg-aman { background: var(--temp-safe); }
+.seg-kritis { background: var(--temp-warning); }
+.seg-karantina { background: var(--temp-danger); }
+.seg-ed { background: #64748b; }
+.bar-legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 0 18px 16px; font-size: 11.5px; color: var(--text-muted); }
+.chart-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: 12px; }
+
     /* RESPONSIVE */
     @media (max-width: 1100px) {
       .metrics-row { grid-template-columns: repeat(2, 1fr); }
@@ -1990,6 +2020,12 @@
             <button class="nav-btn" data-view="fefo" onclick="navigateTo('fefo')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
               <span>Inventaris & FEFO</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" data-view="stok" onclick="navigateTo('stok')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/></svg>
+              <span>Dashboard Stok</span>
             </button>
           </li>
         </ul>
@@ -2654,6 +2690,77 @@
         </div>
       </section>
 
+      <!-- ==============================================
+     PBI 6: DASHBOARD VISUAL KONDISI STOK & ANALYTIC CARDS
+     ============================================== -->
+<section class="view-content" id="view-stok">
+  <div class="page-header">
+    <div class="page-title-wrap">
+      <h2>Dashboard Kondisi Stok Vaksin</h2>
+      <p>Ringkasan ketersediaan, stok kritis, dan karantina per kategori antigen di gudang</p>
+    </div>
+    <div class="page-actions">
+      <button class="btn btn-secondary" onclick="renderStokDashboard(); showToast('Dashboard Diperbarui', 'Data stok disinkronkan dari inventaris FEFO.')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        <span>Muat Ulang</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="metrics-row">
+    <div class="metric-card stok-card-safe">
+      <div class="metric-top"><span class="metric-label">Total Dosis Aman</span></div>
+      <div class="metric-number" id="stokAman">0 <span class="metric-unit">Dosis</span></div>
+      <div class="metric-sub" id="stokAmanSub">Belum kedaluwarsa, tidak karantina</div>
+    </div>
+    <div class="metric-card stok-card-warn">
+      <div class="metric-top"><span class="metric-label">Stok Kritis Menipis</span></div>
+      <div class="metric-number" id="stokKritis">0 <span class="metric-unit">Dosis</span></div>
+      <div class="metric-sub" id="stokKritisSub">Mendekati ED &lt; 30 hari</div>
+    </div>
+    <div class="metric-card stok-card-danger">
+      <div class="metric-top"><span class="metric-label">Terkarantina</span></div>
+      <div class="metric-number" id="stokKarantina">0 <span class="metric-unit">Dosis</span></div>
+      <div class="metric-sub" id="stokKarantinaSub">Batch terkunci</div>
+    </div>
+    <div class="metric-card stok-card-total">
+      <div class="metric-top"><span class="metric-label">Total Batch Tercatat</span></div>
+      <div class="metric-number" id="stokBatch">0 <span class="metric-unit">Batch</span></div>
+      <div class="metric-sub" id="stokBatchSub">0 kategori antigen</div>
+    </div>
+  </div>
+
+  <div class="grid-two-panels">
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>Proporsi Ketersediaan Stok per Antigen</span></div>
+        <span class="tag tag-neutral">Stok layak pakai</span>
+      </div>
+      <div id="stokDonut"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>Kondisi Stok per Kategori Antigen</span></div>
+        <span class="tag tag-neutral">Aman / Kritis / Karantina</span>
+      </div>
+      <div id="stokBars"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <div class="panel-title"><span>Batch Perlu Perhatian (ED &lt; 30 Hari / Karantina / Kedaluwarsa)</span></div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Batch</th><th>Antigen</th><th>Kedaluwarsa</th><th>Sisa Waktu</th><th>Jumlah</th><th>Status</th></tr>
+        </thead>
+        <tbody id="stokAttentionBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
 
       <!-- ==============================================
            VIEW 4: PERMINTAAN FASKES
@@ -3997,6 +4104,7 @@
       overview: 'Ringkasan Operasional',
       telemetry: 'Pemantauan Suhu IoT',
       fefo: 'Inventaris & FEFO',
+      stok: 'Dashboard Stok',
       faskes: 'Permintaan Faskes',
       procurement: 'Pengadaan Produsen (PO)',
       gps: 'Pelacakan Armada GPS'
@@ -4129,11 +4237,10 @@
     Object.freeze(USER_DATABASE);
 
     const ROLE_PERMISSIONS = {
-      dinkes: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps'],
-      gudang: ['fefo', 'telemetry', 'overview'],
-      puskesmas: ['faskes', 'overview'],
-      produsen: ['procurement', 'overview'],
-      kurir: ['telemetry', 'gps', 'overview']
+      dinkes: ['overview', 'telemetry', 'fefo', 'stok', 'faskes', 'procurement', 'gps'],
+      gudang: ['fefo', 'stok', 'telemetry', 'overview'],
+      puskesmas: ['faskes', 'stok', 'overview'],
+      produsen: ['procurement', 'overview']
     };
 
     const ROLE_DEFAULT_VIEW = {
@@ -4376,6 +4483,10 @@
           view.classList.remove('active');
         }
       });
+
+      if (viewName === 'stok' && typeof renderStokDashboard === 'function') {
+        renderStokDashboard();
+      }
 
       // Update breadcrumb
       const crumb = document.getElementById('currentSectionTitle');
@@ -6701,6 +6812,158 @@ function useScanResult() {
     showToast('Penerimaan Terverifikasi', r.name + ' (Lot ' + r.lot + ') sesuai dengan data kemasan. Lanjutkan ke BAST Digital.');
   }
 }
+
+    // ==============================================
+// PBI 6: Dashboard Visual Kondisi Stok & Analytic Cards
+// ==============================================
+const BULAN_ID = { jan:0, feb:1, mar:2, apr:3, mei:4, jun:5, jul:6, agu:7, agt:7, sep:8, okt:9, nov:10, des:11 };
+const ANTIGEN_COLORS = ['#0d9488', '#2563eb', '#d97706', '#7c3aed', '#db2777', '#64748b'];
+const STOK_KRITIS_HARI = 30;
+
+function parseExpiry(txt) {
+  txt = String(txt || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(txt)) return new Date(txt + 'T00:00:00');
+  const m = txt.match(/(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{4})/);
+  if (!m) return null;
+  const mo = BULAN_ID[m[2].toLowerCase()];
+  return mo === undefined ? null : new Date(+m[3], mo, +m[1]);
+}
+
+function antigenOf(name) {
+  const n = String(name).toLowerCase();
+  if (n.includes('bcg')) return 'BCG';
+  if (n.includes('polio')) return 'Polio';
+  if (n.includes('measles') || n.includes('campak') || /\bmr\b/.test(n)) return 'Campak-Rubella (MR)';
+  if (n.includes('penta') || n.includes('dpt')) return 'Pentavalen';
+  if (n.includes('rota')) return 'Rotavirus';
+  return 'Lainnya';
+}
+
+// Baca data dari tabel FEFO supaya selalu sinkron dengan inbound/outbound/karantina
+function collectStokData() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const batches = [];
+  document.querySelectorAll('#fefoTableBody tr').forEach(tr => {
+    const td = tr.children;
+    if (td.length < 7) return;
+    const code = td[0].innerText.trim();
+    const strongEl = td[1].querySelector('strong');
+    const name = (strongEl ? strongEl.innerText : td[1].innerText).trim();
+    const expDate = parseExpiry(td[3].innerText);
+    const qty = parseInt(td[5].innerText.replace(/\D/g, ''), 10) || 0;
+    const karantina = /karantina/i.test(td[6].innerText);
+    const days = expDate ? Math.ceil((expDate - today) / 86400000) : null;
+
+    let status = 'aman';
+    if (karantina) status = 'karantina';
+    else if (days !== null && days < 0) status = 'kedaluwarsa';
+    else if (days !== null && days < STOK_KRITIS_HARI) status = 'kritis';
+
+    batches.push({ code, name, antigen: antigenOf(name), expText: td[3].innerText.trim(), days, qty, status });
+  });
+  return batches;
+}
+
+function renderStokDashboard() {
+  const data = collectStokData();
+  const fmtN = n => Number(n).toLocaleString('id-ID');
+  const sum = (arr) => arr.reduce((a, b) => a + b.qty, 0);
+  const byStatus = s => data.filter(b => b.status === s);
+  const setHtml = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+
+  const aman = sum(byStatus('aman'));
+  const kritis = sum(byStatus('kritis'));
+  const karantina = sum(byStatus('karantina'));
+  const expired = sum(byStatus('kedaluwarsa'));
+  const antigens = [...new Set(data.map(b => b.antigen))];
+
+  // ---- Kartu metrik ----
+  setHtml('stokAman', fmtN(aman) + ' <span class="metric-unit">Dosis</span>');
+  setHtml('stokAmanSub', byStatus('aman').length + ' batch &bull; ED &ge; ' + STOK_KRITIS_HARI + ' hari, tidak karantina');
+  setHtml('stokKritis', fmtN(kritis) + ' <span class="metric-unit">Dosis</span>');
+  setHtml('stokKritisSub', byStatus('kritis').length + ' batch &bull; ED &lt; ' + STOK_KRITIS_HARI + ' hari (prioritas FEFO)');
+  setHtml('stokKarantina', fmtN(karantina) + ' <span class="metric-unit">Dosis</span>');
+  setHtml('stokKarantinaSub', byStatus('karantina').length + ' batch terkunci' + (expired ? ' &bull; ' + fmtN(expired) + ' kedaluwarsa' : ''));
+  setHtml('stokBatch', data.length + ' <span class="metric-unit">Batch</span>');
+  setHtml('stokBatchSub', antigens.length + ' kategori antigen');
+
+  // ---- Donut: proporsi stok layak pakai (aman + kritis) per antigen ----
+  const usable = {};
+  data.filter(b => b.status === 'aman' || b.status === 'kritis')
+      .forEach(b => { usable[b.antigen] = (usable[b.antigen] || 0) + b.qty; });
+  const usableKeys = Object.keys(usable).filter(k => usable[k] > 0);
+  const usableTotal = usableKeys.reduce((a, k) => a + usable[k], 0);
+
+  if (!usableTotal) {
+    setHtml('stokDonut', '<div class="chart-empty">Belum ada stok layak pakai untuk ditampilkan.</div>');
+  } else {
+    let offset = 25; // mulai dari jam 12
+    let circles = '', legend = '';
+    usableKeys.forEach((k, i) => {
+      const pct = usable[k] / usableTotal * 100;
+      const color = ANTIGEN_COLORS[i % ANTIGEN_COLORS.length];
+      circles += '<circle cx="21" cy="21" r="15.915" fill="none" stroke="' + color + '" stroke-width="6" ' +
+                 'stroke-dasharray="' + pct.toFixed(2) + ' ' + (100 - pct).toFixed(2) + '" stroke-dashoffset="' + offset.toFixed(2) + '">' +
+                 '<title>' + esc(k) + ': ' + fmtN(usable[k]) + ' (' + pct.toFixed(1) + '%)</title></circle>';
+      offset -= pct;
+      legend += '<div class="legend-item"><span class="legend-dot" style="background:' + color + '"></span>' +
+                '<span>' + esc(k) + '</span><span class="legend-val">' + pct.toFixed(1) + '%</span></div>';
+    });
+    setHtml('stokDonut',
+      '<div class="donut-wrap">' +
+        '<svg class="donut-svg" viewBox="0 0 42 42" role="img" aria-label="Proporsi stok per antigen">' +
+          '<circle cx="21" cy="21" r="15.915" fill="none" stroke="#f1f5f9" stroke-width="6"/>' + circles +
+          '<text x="21" y="21.5" text-anchor="middle" class="donut-center-num">' + fmtN(usableTotal) + '</text>' +
+          '<text x="21" y="26" text-anchor="middle" class="donut-center-lbl">total layak pakai</text>' +
+        '</svg>' +
+        '<div class="chart-legend">' + legend + '</div>' +
+      '</div>');
+  }
+
+  // ---- Batang bertumpuk: kondisi stok per antigen ----
+  if (!data.length) {
+    setHtml('stokBars', '<div class="chart-empty">Belum ada data batch.</div>');
+  } else {
+    const rows = antigens.map(a => {
+      const items = data.filter(b => b.antigen === a);
+      const t = s => sum(items.filter(b => b.status === s));
+      const total = sum(items);
+      const seg = (s, cls) => total ? '<div class="bar-seg ' + cls + '" style="width:' + (t(s) / total * 100) + '%" title="' + s + ': ' + fmtN(t(s)) + '"></div>' : '';
+      return '<div><div class="bar-row-label"><span>' + esc(a) + '</span><span>' + fmtN(total) + ' dosis</span></div>' +
+             '<div class="bar-track">' + seg('aman', 'seg-aman') + seg('kritis', 'seg-kritis') + seg('karantina', 'seg-karantina') + seg('kedaluwarsa', 'seg-ed') + '</div></div>';
+    }).join('');
+    setHtml('stokBars',
+      '<div class="bar-chart">' + rows + '</div>' +
+      '<div class="bar-legend">' +
+        '<span class="legend-item"><span class="legend-dot" style="background:var(--temp-safe)"></span>Aman</span>' +
+        '<span class="legend-item"><span class="legend-dot" style="background:var(--temp-warning)"></span>Kritis (ED &lt; 30 hari)</span>' +
+        '<span class="legend-item"><span class="legend-dot" style="background:var(--temp-danger)"></span>Karantina</span>' +
+        '<span class="legend-item"><span class="legend-dot" style="background:#64748b"></span>Kedaluwarsa</span>' +
+      '</div>');
+  }
+
+  // ---- Tabel batch perlu perhatian ----
+  const attention = data.filter(b => b.status !== 'aman').sort((a, b) => (a.days ?? 9999) - (b.days ?? 9999));
+  const tagFor = s => ({
+    kritis: '<span class="tag tag-warning">Kritis</span>',
+    karantina: '<span class="tag tag-danger">Terkarantina</span>',
+    kedaluwarsa: '<span class="tag tag-neutral">Kedaluwarsa</span>'
+  }[s]);
+  setHtml('stokAttentionBody', attention.length
+    ? attention.map(b => '<tr><td><span class="batch-code">' + esc(b.code) + '</span></td><td>' + esc(b.antigen) + '</td><td>' + esc(b.expText) + '</td>' +
+        '<td>' + (b.days === null ? '-' : (b.days < 0 ? 'Lewat ' + Math.abs(b.days) + ' hari' : b.days + ' hari')) + '</td>' +
+        '<td>' + fmtN(b.qty) + '</td><td>' + tagFor(b.status) + '</td></tr>').join('')
+    : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">Semua batch dalam kondisi aman.</td></tr>');
+}
+
+// Auto-refresh dashboard kalau tabel FEFO berubah (inbound / alokasi / karantina)
+(function observeFefoTable() {
+  const target = document.getElementById('fefoTableBody');
+  if (!target || typeof MutationObserver === 'undefined') return;
+  new MutationObserver(() => {
+    if (state.activeView === 'stok') renderStokDashboard();
+  }).observe(target, { childList: true, subtree: true, characterData: true });
+})();
 
     // Bootstrap Auth on Load
     document.addEventListener('DOMContentLoaded', () => {
