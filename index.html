@@ -1866,12 +1866,26 @@
     .row-quarantined {
       background-color: rgba(254, 242, 242, 0.45) !important;
     }
-    .incident-photo-preview {
-      width: 100%;
-      max-height: 180px;
-      object-fit: cover;
-      border-radius: var(--radius-sm);
+    .incident-photo-wrap,
+    #incidentPhotoPreviewWrap {
+      max-height: 280px;
+      overflow: hidden;
+      position: relative;
+      background: var(--bg-subtle);
       border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      text-align: center;
+    }
+    .incident-photo-preview,
+    #incidentPhotoPreviewImg,
+    #incidentReportModal img {
+      max-width: 100%;
+      height: auto;
+      max-height: 280px;
+      object-fit: contain;
+      border-radius: var(--radius-sm);
+      display: block;
+      margin: 0 auto;
     }
     .incident-meta-box {
       display: grid;
@@ -4145,9 +4159,9 @@
             </button>
             <span id="incidentPhotoFileName" style="font-size:11px; color:var(--text-muted); max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Belum ada file dipilih</span>
           </div>
-          <div id="incidentPhotoPreviewWrap" style="display:none; margin-top:6px; position:relative;">
-            <img id="incidentPhotoPreviewImg" class="incident-photo-preview" src="" alt="Bukti Foto Kerusakan Suhu">
-            <button type="button" id="btnRemovePhoto" class="btn btn-secondary btn-table-action" onclick="removeIncidentPhoto()" style="position:absolute; top:6px; right:6px; background:rgba(255,255,255,0.95); font-weight:600; color:var(--temp-danger);">&times; Hapus Foto</button>
+          <div id="incidentPhotoPreviewWrap" class="incident-photo-wrap" style="display:none; margin-top:6px; position:relative; max-height:280px; overflow:hidden;">
+            <img id="incidentPhotoPreviewImg" class="incident-photo-preview" src="" alt="Bukti Foto Kerusakan Suhu" style="max-width:100%; height:auto; max-height:280px; object-fit:contain; display:block; margin:0 auto;">
+            <button type="button" id="btnRemovePhoto" class="btn btn-secondary btn-table-action" onclick="removeIncidentPhoto()" style="position:absolute; top:6px; right:6px; background:rgba(255,255,255,0.95); font-weight:600; color:var(--temp-danger); z-index:5;">&times; Hapus Foto</button>
           </div>
         </div>
 
