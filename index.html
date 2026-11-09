@@ -677,6 +677,201 @@
       text-overflow: ellipsis;
     }
 
+    .telemetry-chart-panel {
+      margin-top: 16px;
+    }
+
+    .telemetry-chart-toolbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border-light);
+      flex-wrap: wrap;
+    }
+
+    .telemetry-chart-controls {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .telemetry-chart-controls .form-group {
+      min-width: 190px;
+    }
+
+    .telemetry-chart-current {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+
+    .telemetry-chart-current-value {
+      color: var(--text-main);
+      font-size: 21px;
+      font-weight: 700;
+      font-feature-settings: "tnum";
+    }
+
+    .telemetry-chart-status {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--temp-safe-border);
+      border-radius: 999px;
+      padding: 3px 9px;
+      color: var(--temp-safe);
+      background: var(--temp-safe-bg);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .telemetry-chart-status.is-unsafe {
+      border-color: var(--temp-danger-border);
+      color: var(--temp-danger);
+      background: var(--temp-danger-bg);
+    }
+
+    .telemetry-chart-meta {
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+
+    .telemetry-chart-wrap {
+      position: relative;
+      padding: 12px 18px 8px;
+    }
+
+    .telemetry-chart-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-height: 220px;
+      overflow: visible;
+      touch-action: pan-y;
+    }
+
+    .telemetry-chart-gridline {
+      stroke: var(--border-light);
+      stroke-width: 1;
+    }
+
+    .telemetry-chart-axis {
+      fill: var(--text-muted);
+      font-size: 11px;
+    }
+
+    .telemetry-chart-safe-zone {
+      fill: rgba(5, 150, 105, 0.1);
+    }
+
+    .telemetry-chart-threshold {
+      stroke: #059669;
+      stroke-width: 1.2;
+      stroke-dasharray: 5 4;
+    }
+
+    .telemetry-chart-line {
+      fill: none;
+      stroke: #0d9488;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .telemetry-chart-point {
+      fill: #0d9488;
+      stroke: #ffffff;
+      stroke-width: 1.5;
+    }
+
+    .telemetry-chart-point.is-unsafe {
+      fill: #dc2626;
+    }
+
+    .telemetry-chart-tooltip {
+      position: absolute;
+      z-index: 2;
+      display: none;
+      min-width: 190px;
+      max-width: calc(100% - 24px);
+      padding: 9px 11px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      background: #ffffff;
+      box-shadow: var(--shadow-md);
+      color: var(--text-body);
+      font-size: 11px;
+      line-height: 1.6;
+      pointer-events: none;
+    }
+
+    .telemetry-chart-tooltip strong {
+      color: var(--text-main);
+    }
+
+    .telemetry-chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 0 18px 14px;
+      color: var(--text-muted);
+      font-size: 10.5px;
+      flex-wrap: wrap;
+    }
+
+    .telemetry-legend-key {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .telemetry-legend-line {
+      width: 18px;
+      border-top: 2px solid #0d9488;
+    }
+
+    .telemetry-legend-zone {
+      width: 14px;
+      height: 10px;
+      border: 1px solid rgba(5, 150, 105, 0.3);
+      background: rgba(5, 150, 105, 0.1);
+    }
+
+    .telemetry-legend-unsafe {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #dc2626;
+    }
+
+    @media (max-width: 600px) {
+      .telemetry-chart-toolbar {
+        align-items: stretch;
+      }
+
+      .telemetry-chart-controls {
+        width: 100%;
+      }
+
+      .telemetry-chart-controls .form-group {
+        flex: 1;
+      }
+
+      .telemetry-chart-current {
+        width: 100%;
+        margin-left: 0;
+        justify-content: flex-start;
+      }
+
+      .telemetry-chart-wrap {
+        padding-right: 10px;
+        padding-left: 6px;
+      }
+    }
+
     .sensor-footer {
       display: flex;
       align-items: center;
@@ -1792,6 +1987,101 @@
       .grid-two-panels { grid-template-columns: 1fr; }
     }
 
+    @media (max-width: 600px) {
+      .sidebar {
+        width: 60px;
+      }
+
+      .brand {
+        justify-content: center;
+        padding: 14px 6px;
+      }
+
+      .brand-meta,
+      .user-meta {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .nav-container {
+        padding: 12px 4px;
+      }
+
+      .nav-group-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .nav-btn {
+        position: relative;
+        justify-content: center;
+        gap: 0;
+        padding: 10px 0;
+      }
+
+      .nav-btn > span:not(.nav-lock-badge) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .nav-btn .nav-lock-badge {
+        position: absolute;
+        top: 0;
+        right: 0;
+        padding: 1px 2px;
+        font-size: 7px;
+      }
+
+      .sidebar-footer {
+        justify-content: center;
+        padding: 12px 4px;
+      }
+
+      .main-canvas {
+        min-width: 0;
+      }
+
+      .topbar,
+      .content-area {
+        padding-right: 12px;
+        padding-left: 12px;
+      }
+
+      .telemetry-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 12px;
+      }
+
+      .telemetry-chart-controls .form-group {
+        min-width: 130px;
+      }
+    }
+
     @media (max-width: 480px) {
       .auth-screen {
         padding: 16px 12px;
@@ -2430,6 +2720,43 @@
               <span>Main Power AC OK</span>
               <span id="sensorTime4">Sensor Statis</span>
             </div>
+          </div>
+        </div>
+
+        <div class="panel telemetry-chart-panel" id="telemetryChartPanel">
+          <div class="telemetry-chart-toolbar">
+            <div class="telemetry-chart-controls">
+              <div class="form-group">
+                <label class="form-label" for="telemetrySensorSelect">Sensor yang dipantau</label>
+                <select class="form-control" id="telemetrySensorSelect">
+                  <option value="BOX-SBY-01">BOX-SBY-01</option>
+                  <option value="BOX-MLG-04">BOX-MLG-04</option>
+                  <option value="BOX-JBR-02">BOX-JBR-02</option>
+                  <option value="COLD-ROOM-SBY">Cold Room SBY</option>
+                </select>
+              </div>
+              <button class="btn btn-secondary" type="button" id="telemetryExportBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+                <span>Unduh CSV</span>
+              </button>
+            </div>
+            <div class="telemetry-chart-current" aria-live="polite">
+              <div>
+                <div class="telemetry-chart-current-value" id="telemetryCurrentTemp">--.-°C</div>
+                <div class="telemetry-chart-meta" id="telemetryCurrentTime">Menunggu data simulasi</div>
+              </div>
+              <span class="telemetry-chart-status" id="telemetryCurrentStatus">SAFE</span>
+            </div>
+          </div>
+          <div class="telemetry-chart-wrap" id="telemetryChartWrap">
+            <svg class="telemetry-chart-svg" id="telemetryChart" viewBox="0 0 800 320" role="img" aria-label="Grafik riwayat suhu sensor"></svg>
+            <div class="telemetry-chart-tooltip" id="telemetryChartTooltip" role="status"></div>
+          </div>
+          <div class="telemetry-chart-legend">
+            <span class="telemetry-legend-key"><span class="telemetry-legend-line"></span>Suhu sensor</span>
+            <span class="telemetry-legend-key"><span class="telemetry-legend-zone"></span>Zona aman +2°C hingga +8°C</span>
+            <span class="telemetry-legend-key"><span class="telemetry-legend-unsafe"></span>Titik UNSAFE</span>
+            <span class="telemetry-chart-meta" id="telemetryDataSource">Simulasi frontend · pembaruan berkala, bukan sensor fisik</span>
           </div>
         </div>
 
@@ -3992,6 +4319,23 @@
         { id: 'COLD-ROOM-SBY', temp: 4.1, status: 'Optimal' }
       ]
     };
+    const TELEMETRY_SENSOR_NAMES = {
+      'BOX-SBY-01': 'BOX-SBY-01',
+      'BOX-MLG-04': 'BOX-MLG-04',
+      'BOX-JBR-02': 'BOX-JBR-02',
+      'COLD-ROOM-SBY': 'Cold Room SBY'
+    };
+    const TELEMETRY_BASELINE_TEMPERATURES = {
+      'BOX-SBY-01': 3.6,
+      'BOX-MLG-04': 4.8,
+      'BOX-JBR-02': 7.8,
+      'COLD-ROOM-SBY': 4.1
+    };
+    const TELEMETRY_HISTORY_LIMIT = 120;
+    const TELEMETRY_UPDATE_INTERVAL_MS = 5000;
+    const telemetryHistory = {};
+    let telemetryUpdateInterval = null;
+    let selectedTelemetrySensor = 'BOX-SBY-01';
 
     const viewTitles = {
       overview: 'Ringkasan Operasional',
@@ -5205,6 +5549,209 @@
       showToast("Surat Jalan Diterima", "PT Bio Farma mengirim Dispatch Notice: Vaksin Polio siap kirim ke Gudang SBY.");
     }
 
+    function telemetryIsSafe(temp) {
+      return temp >= 2.0 && temp <= 8.0;
+    }
+
+    function telemetryFormatWib(timestamp) {
+      return new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        dateStyle: 'medium',
+        timeStyle: 'medium'
+      }).format(timestamp) + ' WIB';
+    }
+
+    function telemetryAddReading(sensorId, temperature, timestamp = new Date()) {
+      const history = telemetryHistory[sensorId];
+      if (!history || !Number.isFinite(Number(temperature))) return;
+      history.push({ timestamp: new Date(timestamp), temperature: Number(temperature) });
+      if (history.length > TELEMETRY_HISTORY_LIMIT) history.shift();
+
+      const sensor = state.sensors.find(item => item.id === sensorId);
+      if (sensor) {
+        sensor.temp = Number(temperature);
+        sensor.status = telemetryIsSafe(sensor.temp) ? 'Aman' : 'UNSAFE';
+      }
+
+      if (selectedTelemetrySensor === sensorId) renderTelemetryGraph();
+    }
+
+    function telemetryRenderCurrentReading(reading, sensorId) {
+      const tempEl = document.getElementById('telemetryCurrentTemp');
+      const timeEl = document.getElementById('telemetryCurrentTime');
+      const statusEl = document.getElementById('telemetryCurrentStatus');
+      const safe = telemetryIsSafe(reading.temperature);
+      if (tempEl) tempEl.innerText = reading.temperature.toFixed(1) + '°C';
+      if (timeEl) timeEl.innerText = 'Terakhir diperbarui: ' + telemetryFormatWib(reading.timestamp);
+      if (statusEl) {
+        statusEl.innerText = safe ? 'SAFE' : 'UNSAFE';
+        statusEl.classList.toggle('is-unsafe', !safe);
+      }
+    }
+
+    function renderTelemetryGraph() {
+      const history = telemetryHistory[selectedTelemetrySensor];
+      const svg = document.getElementById('telemetryChart');
+      if (!history || !history.length || !svg) return;
+
+      const width = 800;
+      const left = 64;
+      const right = 782;
+      const top = 26;
+      const bottom = 258;
+      const plotWidth = right - left;
+      const plotHeight = bottom - top;
+      const yForTemp = temp => top + ((10 - temp) / 10) * plotHeight;
+      const xForIndex = index => left + (history.length < 2 ? plotWidth : (index / (history.length - 1)) * plotWidth);
+      const points = history.map((reading, index) => ({
+        x: xForIndex(index),
+        y: yForTemp(reading.temperature),
+        reading
+      }));
+      const linePath = points.map((point, index) => (index ? 'L' : 'M') + point.x.toFixed(1) + ' ' + point.y.toFixed(1)).join(' ');
+      const safeTop = yForTemp(8);
+      const safeBottom = yForTemp(2);
+      const sensorName = TELEMETRY_SENSOR_NAMES[selectedTelemetrySensor] || selectedTelemetrySensor;
+      const gridValues = [0, 2, 4, 6, 8, 10];
+      const grid = gridValues.map(temp => {
+        const y = yForTemp(temp);
+        return '<line class="telemetry-chart-gridline" x1="' + left + '" y1="' + y + '" x2="' + right + '" y2="' + y + '"></line>' +
+          '<text class="telemetry-chart-axis" x="' + (left - 12) + '" y="' + (y + 4) + '" text-anchor="end">' + temp + '°C</text>';
+      }).join('');
+      const thresholdLines = [2, 8].map(temp =>
+        '<line class="telemetry-chart-threshold" x1="' + left + '" y1="' + yForTemp(temp) + '" x2="' + right + '" y2="' + yForTemp(temp) + '"></line>'
+      ).join('');
+      const firstTime = history[0].timestamp;
+      const middleTime = history[Math.floor((history.length - 1) / 2)].timestamp;
+      const lastTime = history[history.length - 1].timestamp;
+      const timeLabels = [
+        { x: left, time: firstTime, anchor: 'start' },
+        { x: left + plotWidth / 2, time: middleTime, anchor: 'middle' },
+        { x: right, time: lastTime, anchor: 'end' }
+      ].map(label =>
+        '<text class="telemetry-chart-axis" x="' + label.x + '" y="' + (bottom + 24) + '" text-anchor="' + label.anchor + '">' +
+        new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).format(label.time) + '</text>'
+      ).join('');
+      const unsafePoints = points.map(point => telemetryIsSafe(point.reading.temperature) ? '' :
+        '<circle class="telemetry-chart-point is-unsafe" cx="' + point.x.toFixed(1) + '" cy="' + point.y.toFixed(1) + '" r="4"></circle>'
+      ).join('');
+
+      svg.setAttribute('aria-label', 'Grafik suhu ' + sensorName + ', data simulasi');
+      svg.innerHTML =
+        '<rect class="telemetry-chart-safe-zone" x="' + left + '" y="' + safeTop + '" width="' + plotWidth + '" height="' + (safeBottom - safeTop) + '"></rect>' +
+        grid + thresholdLines +
+        '<path class="telemetry-chart-line" d="' + linePath + '"></path>' +
+        unsafePoints +
+        '<line x1="' + left + '" y1="' + top + '" x2="' + left + '" y2="' + bottom + '" stroke="#cbd5e1"></line>' +
+        '<line x1="' + left + '" y1="' + bottom + '" x2="' + right + '" y2="' + bottom + '" stroke="#cbd5e1"></line>' +
+        timeLabels;
+
+      telemetryRenderCurrentReading(history[history.length - 1], selectedTelemetrySensor);
+    }
+
+    function telemetryShowTooltip(event) {
+      const history = telemetryHistory[selectedTelemetrySensor];
+      const svg = document.getElementById('telemetryChart');
+      const wrap = document.getElementById('telemetryChartWrap');
+      const tooltip = document.getElementById('telemetryChartTooltip');
+      if (!history || !svg || !wrap || !tooltip || !history.length) return;
+
+      const rect = svg.getBoundingClientRect();
+      const chartX = ((event.clientX - rect.left) / rect.width) * 800;
+      const left = 64;
+      const right = 782;
+      const index = history.length < 2 ? 0 : Math.round(Math.max(0, Math.min(1, (chartX - left) / (right - left))) * (history.length - 1));
+      const reading = history[index];
+      const safe = telemetryIsSafe(reading.temperature);
+      const sensorName = TELEMETRY_SENSOR_NAMES[selectedTelemetrySensor] || selectedTelemetrySensor;
+      tooltip.innerHTML = '<strong>' + sensorName + '</strong><br>' + telemetryFormatWib(reading.timestamp) +
+        '<br>' + reading.temperature.toFixed(2) + '°C · <strong>' + (safe ? 'SAFE' : 'UNSAFE') + '</strong>';
+      const wrapRect = wrap.getBoundingClientRect();
+      const x = event.clientX - wrapRect.left + 12;
+      const y = event.clientY - wrapRect.top + 12;
+      tooltip.style.left = Math.max(6, Math.min(x, wrap.clientWidth - tooltip.offsetWidth - 6)) + 'px';
+      tooltip.style.top = Math.max(6, Math.min(y, wrap.clientHeight - tooltip.offsetHeight - 6)) + 'px';
+      tooltip.style.display = 'block';
+    }
+
+    function telemetryHideTooltip() {
+      const tooltip = document.getElementById('telemetryChartTooltip');
+      if (tooltip) tooltip.style.display = 'none';
+    }
+
+    function exportTelemetryCsv() {
+      const history = telemetryHistory[selectedTelemetrySensor];
+      if (!history || !history.length) {
+        showToast('Data Telemetri Kosong', 'Belum ada riwayat suhu untuk sensor yang dipilih.');
+        return;
+      }
+
+      const rows = [
+        ['timestamp_utc', 'timestamp_wib', 'sensor_id', 'temperature_c', 'status'],
+        ...history.map(reading => [
+          reading.timestamp.toISOString(),
+          telemetryFormatWib(reading.timestamp),
+          selectedTelemetrySensor,
+          reading.temperature.toFixed(2),
+          telemetryIsSafe(reading.temperature) ? 'SAFE' : 'UNSAFE'
+        ])
+      ];
+      const csv = '\uFEFF' + rows.map(row => row.map(value => '"' + String(value).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'telemetry_' + selectedTelemetrySensor.replace(/[^a-zA-Z0-9_-]/g, '_') + '.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function initTelemetryGraph() {
+      const selector = document.getElementById('telemetrySensorSelect');
+      const svg = document.getElementById('telemetryChart');
+      const exportButton = document.getElementById('telemetryExportBtn');
+      if (!selector || !svg || !exportButton || telemetryUpdateInterval) return;
+
+      const now = Date.now();
+      state.sensors.filter(sensor => TELEMETRY_SENSOR_NAMES[sensor.id]).forEach(sensor => {
+        const history = [];
+        for (let index = 29; index >= 0; index -= 1) {
+          const variation = (Math.random() - 0.5) * 0.6;
+          const temperature = Math.min(7.8, Math.max(2.2, sensor.temp + variation));
+          history.push({
+            timestamp: new Date(now - index * 10000),
+            temperature: Number(temperature.toFixed(2))
+          });
+        }
+        telemetryHistory[sensor.id] = history;
+      });
+
+      selector.addEventListener('change', () => {
+        selectedTelemetrySensor = selector.value;
+        telemetryHideTooltip();
+        renderTelemetryGraph();
+      });
+      exportButton.addEventListener('click', exportTelemetryCsv);
+      svg.addEventListener('pointermove', telemetryShowTooltip);
+      svg.addEventListener('pointerdown', telemetryShowTooltip);
+      svg.addEventListener('pointerleave', telemetryHideTooltip);
+      renderTelemetryGraph();
+
+      telemetryUpdateInterval = window.setInterval(() => {
+        state.sensors.filter(sensor => TELEMETRY_SENSOR_NAMES[sensor.id]).forEach(sensor => {
+          const last = telemetryHistory[sensor.id][telemetryHistory[sensor.id].length - 1];
+          const delta = (Math.random() - 0.5) * 0.3;
+          const unsafe = !telemetryIsSafe(last.temperature);
+          const baseline = TELEMETRY_BASELINE_TEMPERATURES[sensor.id];
+          const recovery = unsafe ? (baseline - last.temperature) * 0.08 : 0;
+          const next = Math.min(unsafe ? 9.5 : 7.9, Math.max(unsafe ? 1.5 : 2.1, last.temperature + delta + recovery));
+          telemetryAddReading(sensor.id, Number(next.toFixed(2)));
+        });
+      }, TELEMETRY_UPDATE_INTERVAL_MS);
+    }
+
     // Telemetry Sensor Simulator
     function simulateTempFluctuation() {
       const temps = [
@@ -5213,6 +5760,10 @@
         (7.5 + Math.random() * 0.4).toFixed(1),
         (4.0 + Math.random() * 0.3).toFixed(1)
       ];
+
+      ['BOX-SBY-01', 'BOX-MLG-04', 'BOX-JBR-02', 'COLD-ROOM-SBY'].forEach((sensorId, index) => {
+        telemetryAddReading(sensorId, temps[index]);
+      });
 
       document.getElementById('sensorVal1').innerText = temps[0] + '°C';
       document.getElementById('sensorVal2').innerText = temps[1] + '°C';
@@ -5820,6 +6371,7 @@
       const isHeatBreach = breachTemp > 8.0;
       const isCritical = isColdBreach || isHeatBreach;
       const breachType = isHeatBreach ? 'Ekskursi Panas Kritis!' : (isColdBreach ? 'Ekskursi Beku Kritis!' : 'Peringatan Fluktuasi Suhu');
+      telemetryAddReading(sensorId, breachTemp);
 
       // Resolve sensor metadata dynamically
       let batchCode = 'LOT-POL-2403-B';
@@ -6704,6 +7256,7 @@ function useScanResult() {
 
     // Bootstrap Auth on Load
     document.addEventListener('DOMContentLoaded', () => {
+      initTelemetryGraph();
       initAuthSession();
     });
   </script>
