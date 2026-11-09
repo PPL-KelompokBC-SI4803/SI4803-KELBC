@@ -60,3 +60,4 @@ WebUI.verifyElementNotClickable(findTestObject('Object Repository/Page_Quarantin
 WebUI.comment('Step 9: Selesai dan Logout')
 WebUI.click(findTestObject('Object Repository/Page_Dashboard/btn_Logout'))
 WebUI.closeBrowser()
+
