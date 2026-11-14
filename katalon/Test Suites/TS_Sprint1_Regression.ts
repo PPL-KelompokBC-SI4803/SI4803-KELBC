@@ -46,4 +46,11 @@
       <testCaseId>Test Cases/Sprint1/TC05_RouteGuard_Unauthorized_Access</testCaseId>
       <usingDataBindingAtTestSuiteLevel>true</usingDataBindingAtTestSuiteLevel>
    </testCaseLink>
+   <testCaseLink>
+      <guid>61491cf1-456c-4ec9-92fe-43183577d016</guid>
+      <isReuseDriver>false</isReuseDriver>
+      <isRun>true</isRun>
+      <testCaseId>Test Cases/Sprint1/TC06_Fleet_GPS_Tracking_PBI14</testCaseId>
+      <usingDataBindingAtTestSuiteLevel>true</usingDataBindingAtTestSuiteLevel>
+   </testCaseLink>
 </TestSuiteEntity>

@@ -9,7 +9,8 @@
     "backend": "node backend/server.js",
     "backend:dev": "node --watch backend/server.js",
     "seed": "node backend/seeders/seed_initial_data.js",
-    "test": "node validate_html.js && node test_pbi3_inbound.js && node backend/tests/auth.test.js",
+    "test": "node validate_html.js && node test_pbi3_inbound.js && node test_pbi14_gps.js",
+    "test:gps": "node test_pbi14_gps.js",
     "test:backend": "node backend/tests/auth.test.js",
     "test:chrome": "node test_in_chrome.js",
     "test:katalon": "run_katalon_tests.bat"
