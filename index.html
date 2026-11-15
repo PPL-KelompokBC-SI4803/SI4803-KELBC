@@ -1065,6 +1065,180 @@
       margin-top: 2px;
     }
 
+    /* PBI 14: INTERACTIVE FLEET GPS MAP & CONTROLS */
+    .gps-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .gps-filter-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .gps-filter-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-surface);
+      border-radius: 20px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+    .gps-filter-btn:hover {
+      background: var(--bg-subtle);
+      color: var(--text-main);
+    }
+    .gps-filter-btn.active {
+      background: var(--primary-light);
+      border-color: var(--primary);
+      color: var(--primary-dark);
+      font-weight: 600;
+    }
+    .gps-filter-count {
+      display: inline-block;
+      padding: 1px 6px;
+      background: rgba(0,0,0,0.06);
+      border-radius: 10px;
+      font-size: 10px;
+    }
+    .gps-map-wrapper {
+      position: relative;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-card);
+    }
+    .gps-map-header {
+      padding: 12px 16px;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border-light);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .gps-map-header-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .gps-map-controls {
+      position: absolute;
+      top: 56px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 10;
+    }
+    .gps-map-btn {
+      width: 32px;
+      height: 32px;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: bold;
+      color: var(--text-main);
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      transition: all 0.15s ease;
+    }
+    .gps-map-btn:hover {
+      background: var(--bg-subtle);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .gps-map-legend {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 11px;
+      display: flex;
+      gap: 14px;
+      z-index: 10;
+      backdrop-filter: blur(4px);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    }
+    .gps-legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-body);
+    }
+    .gps-legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .gps-marker-truck {
+      cursor: pointer;
+      transition: transform 0.2s ease;
+    }
+    .gps-marker-truck:hover {
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.25));
+    }
+    @keyframes radarPulse {
+      0% { r: 8px; opacity: 0.8; }
+      100% { r: 24px; opacity: 0; }
+    }
+    .radar-pulse {
+      animation: radarPulse 2s infinite ease-out;
+    }
+    .gps-card.focused {
+      border-color: var(--primary) !important;
+      box-shadow: 0 0 0 2px var(--primary-light), 0 4px 12px rgba(13,148,136,0.15) !important;
+    }
+    .gps-card-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-light);
+    }
+    .gps-milestone-step {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+    .gps-milestone-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #cbd5e1;
+    }
+    .gps-milestone-dot.completed {
+      background: var(--primary);
+    }
+    .gps-milestone-dot.active {
+      background: #d97706;
+      box-shadow: 0 0 0 3px rgba(217,119,6,0.2);
+    }
+
     /* INFO CALLOUT BANNER */
     .info-banner {
       background: var(--primary-subtle);
@@ -3442,176 +3616,408 @@
 
 
       <!-- ==============================================
-           VIEW 6: PELACAKAN ARMADA GPS
+           VIEW 6: PELACAKAN ARMADA GPS (PBI 14 ARON)
            ============================================== -->
       <section class="view-content" id="view-gps">
         <div class="page-header">
           <div class="page-title-wrap">
-            <h2>Pelacakan Armada Logistik GPS Real-Time</h2>
-            <p>Monitoring posisi kendaraan thermo-truck dan suhu pendingin muatan secara langsung</p>
+            <h2>Pelacakan Posisi GPS Live Armada Logistik pada Peta</h2>
+            <p>PBI 14 &bull; Monitoring koordinat real-time thermo-truck, status perjalanan (On Route, Arrived, Delayed), dan estimasi waktu tiba (ETA)</p>
           </div>
           <div class="page-actions">
-            <button class="btn btn-secondary" onclick="simulateGpsPing()">
+            <button class="btn btn-secondary" id="btnAutoTrack" onclick="toggleAutoTrack()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+              <span id="btnAutoTrackText">Auto-Track: Nonaktif</span>
+            </button>
+            <button class="btn btn-secondary" onclick="simulateDelayTrk03()" title="Uji Skenario Keterlambatan Truk 03">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <span>Simulasi Delay TRK-03</span>
+            </button>
+            <button class="btn btn-primary" id="btnPingGps" onclick="simulateGpsPing()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
               <span>Perbarui Posisi GPS</span>
             </button>
           </div>
         </div>
 
-        <div class="gps-grid">
-          
-          <div class="gps-card">
-            <div class="gps-card-top">
-              <div>
-                <div class="gps-vehicle-id">ARMADA-TRK-01 (Surabaya)</div>
-                <div class="gps-vehicle-driver">Driver: Bambang Supriyadi &bull; 0812-3456-7890</div>
-              </div>
-              <span class="tag tag-success">Dalam Perjalanan</span>
-            </div>
-            <div class="sensor-route">Gudang SBY &rarr; Puskesmas Wonokromo & Rungkut</div>
-            <div class="gps-progress-wrap">
-              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
-                <span>Progress Rute</span>
-                <span id="gpsProgress1">68%</span>
-              </div>
-              <div class="gps-progress-bar">
-                <div class="gps-progress-fill" style="width: 68%"></div>
-              </div>
-            </div>
-            <div class="gps-stats">
-              <div>
-                <div class="gps-stat-label">Kecepatan</div>
-                <div class="gps-stat-value">42 km/jam</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Suhu Muatan</div>
-                <div class="gps-stat-value text-safe">3.8°C (Aman)</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Estimasi Tiba</div>
-                <div class="gps-stat-value">25 Menit</div>
-              </div>
-            </div>
+        <!-- STATUS FILTER TOOLBAR (AC 2) -->
+        <div class="gps-toolbar">
+          <div class="gps-filter-group">
+            <span style="font-size:12px; font-weight:600; color:var(--text-muted); margin-right:4px;">Filter Status:</span>
+            <button type="button" class="gps-filter-btn active" id="filterGpsAll" onclick="filterFleet('all')">
+              <span>Semua Armada</span>
+              <span class="gps-filter-count" id="countFleetAll">3</span>
+            </button>
+            <button type="button" class="gps-filter-btn" id="filterGpsOnRoute" onclick="filterFleet('On Route')">
+              <span style="width:8px; height:8px; border-radius:50%; background:var(--temp-safe)"></span>
+              <span>On Route (Dalam Perjalanan)</span>
+              <span class="gps-filter-count" id="countFleetOnRoute">1</span>
+            </button>
+            <button type="button" class="gps-filter-btn" id="filterGpsArrived" onclick="filterFleet('Arrived')">
+              <span style="width:8px; height:8px; border-radius:50%; background:#0d9488"></span>
+              <span>Arrived (Tiba di Lokasi)</span>
+              <span class="gps-filter-count" id="countFleetArrived">1</span>
+            </button>
+            <button type="button" class="gps-filter-btn" id="filterGpsDelayed" onclick="filterFleet('Delayed')">
+              <span style="width:8px; height:8px; border-radius:50%; background:#d97706"></span>
+              <span>Delayed (Waspada Suhu)</span>
+              <span class="gps-filter-count" id="countFleetDelayed">1</span>
+            </button>
           </div>
-
-          <div class="gps-card">
-            <div class="gps-card-top">
-              <div>
-                <div class="gps-vehicle-id">ARMADA-TRK-02 (Malang)</div>
-                <div class="gps-vehicle-driver">Driver: Hendra Kurniawan &bull; 0813-8899-2211</div>
-              </div>
-              <span class="tag tag-teal">Tiba di Faskes</span>
-            </div>
-            <div class="sensor-route">Gudang Malang &rarr; Puskesmas Singosari</div>
-            <div class="gps-progress-wrap">
-              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
-                <span>Progress Rute</span>
-                <span>100%</span>
-              </div>
-              <div class="gps-progress-bar">
-                <div class="gps-progress-fill" style="width: 100%"></div>
-              </div>
-            </div>
-            <div class="gps-stats">
-              <div>
-                <div class="gps-stat-label">Kecepatan</div>
-                <div class="gps-stat-value">0 km/jam</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Suhu Muatan</div>
-                <div class="gps-stat-value text-safe">4.5°C (Aman)</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Status Bongkar</div>
-                <div class="gps-stat-value">BAST Digital</div>
-              </div>
-            </div>
+          <div style="font-size:11.5px; color:var(--text-muted);" id="gpsLastUpdateStamp">
+            Update Terakhir: <strong style="color:var(--text-main);">Baru Saja</strong> &bull; Satelit: <strong style="color:var(--primary);">12 Terkunci</strong>
           </div>
-
-          <div class="gps-card" style="border-color: var(--temp-warning-border)">
-            <div class="gps-card-top">
-              <div>
-                <div class="gps-vehicle-id">ARMADA-TRK-03 (Jember)</div>
-                <div class="gps-vehicle-driver">Driver: Agus Prasetyo &bull; 0815-4422-9900</div>
-              </div>
-              <span class="tag tag-warning">Waspada Suhu</span>
-            </div>
-            <div class="sensor-route">Gudang Jember &rarr; Puskesmas Ambulu</div>
-            <div class="gps-progress-wrap">
-              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
-                <span>Progress Rute</span>
-                <span>35%</span>
-              </div>
-              <div class="gps-progress-bar">
-                <div class="gps-progress-fill" style="width: 35%; background: var(--temp-warning)"></div>
-              </div>
-            </div>
-            <div class="gps-stats">
-              <div>
-                <div class="gps-stat-label">Kecepatan</div>
-                <div class="gps-stat-value">50 km/jam</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Suhu Muatan</div>
-                <div class="gps-stat-value text-warning">7.8°C (&lt;8°C)</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Estimasi Tiba</div>
-                <div class="gps-stat-value">45 Menit</div>
-              </div>
-            </div>
-          </div>
-
         </div>
 
-        <!-- SIMULATED ROUTE VISUALIZATION -->
-        <div class="panel">
-          <div class="panel-header">
-            <div class="panel-title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-              <span>Visualisasi Koordinat Koridor Logistik Jawa Timur</span>
+        <!-- INTERACTIVE VECTOR GPS MAP CONTAINER (AC 1) -->
+        <div class="gps-map-wrapper" id="gpsMapWrapper">
+          <div class="gps-map-header">
+            <div class="gps-map-header-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px; height:16px; color:var(--primary);"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+              <span>Peta Koordinat Live Koridor Logistik Jawa Timur</span>
+              <span class="tag tag-neutral" style="font-size:10px;">Interaktif &bull; Klik Marker Truk</span>
             </div>
-            <span class="tag tag-neutral">Live Telemetri GPS Active</span>
+            <div style="font-size:11px; color:var(--text-muted);">
+              Sistem Koordinat: WGS-84 &bull; Zoom Level: <span id="mapZoomLevel">100%</span>
+            </div>
           </div>
-          <div style="padding: 24px; background: #ffffff; text-align: center;">
-            <svg viewBox="0 0 800 240" style="width: 100%; max-height: 220px;">
-              <!-- Background Map Outline -->
-              <rect width="800" height="240" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
-              <!-- Route Lines -->
-              <path d="M 150 120 Q 300 60 450 100 T 700 150" fill="none" stroke="#cbd5e1" stroke-width="3" stroke-dasharray="6,6"/>
-              <path d="M 150 120 L 320 80" fill="none" stroke="#0d9488" stroke-width="3"/>
-              <path d="M 450 100 L 600 130" fill="none" stroke="#d97706" stroke-width="3"/>
 
-              <!-- Nodes / Cities -->
-              <!-- Surabaya Hub -->
-              <circle cx="150" cy="120" r="8" fill="#0d9488"/>
-              <text x="150" y="145" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Gudang Regional Surabaya</text>
-              <text x="150" y="160" text-anchor="middle" font-size="10" fill="#64748b">Origin TRK-01</text>
+          <!-- MAP ZOOM & PAN CONTROLS -->
+          <div class="gps-map-controls">
+            <button class="gps-map-btn" onclick="zoomMap(0.15)" title="Perbesar (Zoom In)">+</button>
+            <button class="gps-map-btn" onclick="zoomMap(-0.15)" title="Perkecil (Zoom Out)">&minus;</button>
+            <button class="gps-map-btn" onclick="resetMapZoom()" title="Reset Tampilan Peta" style="font-size:12px;">&#8634;</button>
+          </div>
 
-              <!-- Malang Hub -->
-              <circle cx="450" cy="100" r="8" fill="#0d9488"/>
-              <text x="450" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Gudang Regional Malang</text>
-              <text x="450" y="65" text-anchor="middle" font-size="10" fill="#64748b">Origin TRK-02</text>
+          <!-- MAP FLOATING LEGEND -->
+          <div class="gps-map-legend">
+            <div class="gps-legend-item">
+              <span class="gps-legend-dot" style="background:var(--primary);"></span>
+              <span>Gudang Hub</span>
+            </div>
+            <div class="gps-legend-item">
+              <span class="gps-legend-dot" style="background:#059669;"></span>
+              <span>On Route (Aman)</span>
+            </div>
+            <div class="gps-legend-item">
+              <span class="gps-legend-dot" style="background:#0284c7;"></span>
+              <span>Arrived (Tiba)</span>
+            </div>
+            <div class="gps-legend-item">
+              <span class="gps-legend-dot" style="background:#d97706;"></span>
+              <span>Delayed (Waspada)</span>
+            </div>
+          </div>
 
-              <!-- Jember Hub -->
-              <circle cx="700" cy="150" r="8" fill="#d97706"/>
-              <text x="700" y="175" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Gudang Regional Jember</text>
-              <text x="700" y="190" text-anchor="middle" font-size="10" fill="#64748b">Waspada TRK-03 (7.8°C)</text>
+          <!-- SVG VECTOR INTERACTIVE MAP -->
+          <div style="padding: 10px; background: #ffffff; text-align: center; overflow: hidden;" id="svgMapContainer">
+            <svg id="interactiveGpsSvg" viewBox="0 0 920 380" style="width: 100%; height: auto; max-height: 380px; transition: transform 0.25s ease;" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="routeSbyGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#0d9488" stop-opacity="0.8"/>
+                  <stop offset="100%" stop-color="#14b8a6" stop-opacity="0.4"/>
+                </linearGradient>
+                <linearGradient id="routeMlgGradient" x1="0%" y1="100%" x2="0%" y2="0%">
+                  <stop offset="0%" stop-color="#0284c7" stop-opacity="0.8"/>
+                  <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.4"/>
+                </linearGradient>
+                <linearGradient id="routeJbrGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#d97706" stop-opacity="0.8"/>
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.4"/>
+                </linearGradient>
+                <filter id="markerShadow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.2"/>
+                </filter>
+              </defs>
 
-              <!-- Moving Vehicle Markers -->
-              <g transform="translate(320, 80)">
-                <circle r="12" fill="#0d9488" opacity="0.2"/>
+              <!-- Map Background Canvas -->
+              <rect width="920" height="380" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+              
+              <!-- Geographical Grid Lines -->
+              <line x1="0" y1="95" x2="920" y2="95" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="0" y1="190" x2="920" y2="190" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="0" y1="285" x2="920" y2="285" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="230" y1="0" x2="230" y2="380" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="460" y1="0" x2="460" y2="380" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="690" y1="0" x2="690" y2="380" stroke="#f1f5f9" stroke-width="1"/>
+
+              <!-- Main Regional Highway Network -->
+              <path d="M 160 140 Q 300 70 470 120 T 730 180" fill="none" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round"/>
+              <path d="M 470 120 L 470 240 Q 560 270 730 180" fill="none" stroke="#e2e8f0" stroke-width="4" stroke-linecap="round"/>
+
+              <!-- ROUTE 1: Surabaya -> Wonokromo & Rungkut -->
+              <path id="svgRoute1" d="M 160 140 C 210 120, 260 100, 310 90" fill="none" stroke="url(#routeSbyGradient)" stroke-width="4" stroke-dasharray="6,4"/>
+              <!-- Completed portion TRK-01 -->
+              <path d="M 160 140 C 200 126, 230 115, 262 104" fill="none" stroke="#059669" stroke-width="4"/>
+
+              <!-- ROUTE 2: Malang -> Singosari -->
+              <path id="svgRoute2" d="M 470 180 L 470 85" fill="none" stroke="#0284c7" stroke-width="4"/>
+
+              <!-- ROUTE 3: Jember -> Ambulu -->
+              <path id="svgRoute3" d="M 730 180 Q 755 230, 770 280" fill="none" stroke="url(#routeJbrGradient)" stroke-width="4" stroke-dasharray="6,4"/>
+              <!-- Completed portion TRK-03 -->
+              <path d="M 730 180 Q 738 198, 744 215" fill="none" stroke="#d97706" stroke-width="4"/>
+
+              <!-- REGIONAL HUB NODES -->
+              <!-- Surabaya Regional Hub -->
+              <g transform="translate(160, 140)">
+                <circle r="12" fill="#0d9488" opacity="0.15"/>
                 <circle r="6" fill="#0d9488"/>
-                <text x="0" y="-12" text-anchor="middle" font-size="10" font-weight="700" fill="#0d9488">TRK-01 (42 km/h)</text>
+                <text x="0" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Gudang Regional Surabaya</text>
+                <text x="0" y="37" text-anchor="middle" font-size="9" fill="#64748b">-7.2575, 112.7521</text>
               </g>
 
-              <g transform="translate(600, 130)">
-                <circle r="12" fill="#d97706" opacity="0.2"/>
+              <!-- Destination: Puskesmas Wonokromo -->
+              <g transform="translate(310, 90)">
+                <polygon points="0,-8 7,6 -7,6" fill="#059669"/>
+                <text x="0" y="20" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Pusk. Wonokromo</text>
+                <text x="0" y="32" text-anchor="middle" font-size="9" fill="#059669">Tujuan TRK-01 (ETA 25 mnt)</text>
+              </g>
+
+              <!-- Malang Regional Hub -->
+              <g transform="translate(470, 180)">
+                <circle r="12" fill="#0d9488" opacity="0.15"/>
+                <circle r="6" fill="#0d9488"/>
+                <text x="0" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Gudang Regional Malang</text>
+                <text x="0" y="37" text-anchor="middle" font-size="9" fill="#64748b">-7.9666, 112.6326</text>
+              </g>
+
+              <!-- Destination: Puskesmas Singosari -->
+              <g transform="translate(470, 85)">
+                <polygon points="0,-8 7,6 -7,6" fill="#0284c7"/>
+                <text x="0" y="-14" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Pusk. Singosari</text>
+                <text x="0" y="-3" text-anchor="middle" font-size="9" fill="#0284c7">Tiba &bull; Pembongkaran BAST</text>
+              </g>
+
+              <!-- Jember Regional Hub -->
+              <g transform="translate(730, 180)">
+                <circle r="12" fill="#0d9488" opacity="0.15"/>
+                <circle r="6" fill="#0d9488"/>
+                <text x="0" y="-18" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Gudang Regional Jember</text>
+                <text x="0" y="-5" text-anchor="middle" font-size="9" fill="#64748b">-8.1724, 113.7007</text>
+              </g>
+
+              <!-- Destination: Puskesmas Ambulu -->
+              <g transform="translate(770, 280)">
+                <polygon points="0,-8 7,6 -7,6" fill="#d97706"/>
+                <text x="0" y="20" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Pusk. Ambulu</text>
+                <text x="0" y="32" text-anchor="middle" font-size="9" fill="#d97706">Tujuan TRK-03 (ETA 45 mnt)</text>
+              </g>
+
+              <!-- LIVE VEHICLE MARKERS -->
+              <!-- TRK-01 (Surabaya -> Wonokromo) -->
+              <g id="svgMarkerARMADATRK01" class="gps-marker-truck" transform="translate(262, 104)" onclick="selectTruckMarker('ARMADA-TRK-01')" filter="url(#markerShadow)">
+                <circle class="radar-pulse" r="14" fill="#059669"/>
+                <circle r="16" fill="#ffffff" stroke="#059669" stroke-width="2.5"/>
+                <circle r="6" fill="#059669"/>
+                <!-- Vehicle Label Badge -->
+                <rect x="-42" y="-32" width="84" height="18" rx="4" fill="#059669"/>
+                <text x="0" y="-20" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">TRK-01 &bull; 42 km/h</text>
+                <rect x="-38" y="16" width="76" height="15" rx="3" fill="#ffffff" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="0" y="27" text-anchor="middle" font-size="8.5" font-weight="700" fill="#059669">+3.8&deg;C &bull; ETA 25m</text>
+              </g>
+
+              <!-- TRK-02 (Malang -> Singosari, Arrived) -->
+              <g id="svgMarkerARMADATRK02" class="gps-marker-truck" transform="translate(470, 85)" onclick="selectTruckMarker('ARMADA-TRK-02')" filter="url(#markerShadow)">
+                <circle r="16" fill="#ffffff" stroke="#0284c7" stroke-width="2.5"/>
+                <circle r="6" fill="#0284c7"/>
+                <rect x="-44" y="-32" width="88" height="18" rx="4" fill="#0284c7"/>
+                <text x="0" y="-20" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">TRK-02 &bull; Tiba (0 km/h)</text>
+                <rect x="-38" y="16" width="76" height="15" rx="3" fill="#ffffff" stroke="#bae6fd" stroke-width="1"/>
+                <text x="0" y="27" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0284c7">+4.5&deg;C &bull; BAST</text>
+              </g>
+
+              <!-- TRK-03 (Jember -> Ambulu, Delayed / Warning) -->
+              <g id="svgMarkerARMADATRK03" class="gps-marker-truck" transform="translate(744, 215)" onclick="selectTruckMarker('ARMADA-TRK-03')" filter="url(#markerShadow)">
+                <circle class="radar-pulse" r="14" fill="#d97706"/>
+                <circle r="16" fill="#ffffff" stroke="#d97706" stroke-width="2.5"/>
                 <circle r="6" fill="#d97706"/>
-                <text x="0" y="-12" text-anchor="middle" font-size="10" font-weight="700" fill="#d97706">TRK-03 (7.8°C)</text>
+                <rect x="-45" y="-32" width="90" height="18" rx="4" fill="#d97706"/>
+                <text x="0" y="-20" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">TRK-03 &bull; 38 km/h</text>
+                <rect x="-42" y="16" width="84" height="15" rx="3" fill="#ffffff" stroke="#fde68a" stroke-width="1"/>
+                <text x="0" y="27" text-anchor="middle" font-size="8.5" font-weight="700" fill="#d97706">+7.8&deg;C &bull; ETA 45m</text>
               </g>
             </svg>
           </div>
+        </div>
+
+        <!-- FLEET CARDS GRID (AC 2 & AC 3) -->
+        <div class="gps-grid" id="gpsFleetCards">
+          
+          <!-- TRUCK 01 -->
+          <div class="gps-card" id="card-ARMADA-TRK-01" data-status="On Route">
+            <div class="gps-card-top">
+              <div>
+                <div class="gps-vehicle-id">ARMADA-TRK-01 &bull; L 9124 AB</div>
+                <div class="gps-vehicle-driver">Driver: Bambang Supriyadi &bull; 0812-3456-7890</div>
+              </div>
+              <span class="tag tag-success" id="badge-ARMADA-TRK-01">On Route</span>
+            </div>
+            <div class="sensor-route">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Gudang SBY &rarr; Puskesmas Wonokromo & Rungkut
+            </div>
+            
+            <div class="gps-progress-wrap">
+              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
+                <span>Progress Pengiriman</span>
+                <span id="gpsProgress1" style="font-weight:600; color:var(--text-main);">68%</span>
+              </div>
+              <div class="gps-progress-bar">
+                <div class="gps-progress-fill" id="gpsProgressFill1" style="width: 68%; background:var(--temp-safe)"></div>
+              </div>
+              <div class="gps-milestone-step">
+                <span class="gps-milestone-dot completed"></span><span>Gudang SBY</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot completed"></span><span>Tol Waru</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot active"></span><strong style="color:var(--text-main);">Wonokromo</strong>
+              </div>
+            </div>
+
+            <div class="gps-stats">
+              <div>
+                <div class="gps-stat-label">Kecepatan</div>
+                <div class="gps-stat-value" id="gpsSpeed1">42 km/jam</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Suhu Cold Box</div>
+                <div class="gps-stat-value text-safe" id="gpsTemp1">+3.8°C (Aman)</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Estimasi Tiba (ETA)</div>
+                <div class="gps-stat-value" id="gpsEta1" style="color:#059669;">25 Menit</div>
+              </div>
+            </div>
+
+            <div class="gps-card-actions">
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="focusTruckOnMap('ARMADA-TRK-01')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="m10 15 5-3-5-3v6Z"/></svg>
+                <span>Fokus di Peta</span>
+              </button>
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="openDriverContactModal('ARMADA-TRK-01')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                <span>Hubungi Driver</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TRUCK 02 -->
+          <div class="gps-card" id="card-ARMADA-TRK-02" data-status="Arrived">
+            <div class="gps-card-top">
+              <div>
+                <div class="gps-vehicle-id">ARMADA-TRK-02 &bull; N 8821 ZA</div>
+                <div class="gps-vehicle-driver">Driver: Hendra Kurniawan &bull; 0813-8899-2211</div>
+              </div>
+              <span class="tag tag-teal" id="badge-ARMADA-TRK-02">Arrived</span>
+            </div>
+            <div class="sensor-route">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px;"><polyline points="20 6 9 17 4 12"/></svg>
+              Gudang Malang &rarr; Puskesmas Singosari
+            </div>
+
+            <div class="gps-progress-wrap">
+              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
+                <span>Progress Pengiriman</span>
+                <span id="gpsProgress2" style="font-weight:600; color:var(--text-main);">100% (Selesai)</span>
+              </div>
+              <div class="gps-progress-bar">
+                <div class="gps-progress-fill" id="gpsProgressFill2" style="width: 100%; background:#0284c7"></div>
+              </div>
+              <div class="gps-milestone-step">
+                <span class="gps-milestone-dot completed"></span><span>Gudang Malang</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot completed"></span><span>Karanglo</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot completed"></span><strong style="color:#0284c7;">Singosari (Tiba)</strong>
+              </div>
+            </div>
+
+            <div class="gps-stats">
+              <div>
+                <div class="gps-stat-label">Kecepatan</div>
+                <div class="gps-stat-value" id="gpsSpeed2">0 km/jam (Parkir)</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Suhu Cold Box</div>
+                <div class="gps-stat-value text-safe" id="gpsTemp2">+4.5°C (Aman)</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Status ETA</div>
+                <div class="gps-stat-value" id="gpsEta2" style="color:#0284c7;">Tiba di Lokasi</div>
+              </div>
+            </div>
+
+            <div class="gps-card-actions">
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="focusTruckOnMap('ARMADA-TRK-02')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="m10 15 5-3-5-3v6Z"/></svg>
+                <span>Fokus di Peta</span>
+              </button>
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="openDriverContactModal('ARMADA-TRK-02')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                <span>Hubungi Driver</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TRUCK 03 -->
+          <div class="gps-card" id="card-ARMADA-TRK-03" data-status="Delayed" style="border-color: var(--temp-warning-border)">
+            <div class="gps-card-top">
+              <div>
+                <div class="gps-vehicle-id">ARMADA-TRK-03 &bull; P 7412 KQ</div>
+                <div class="gps-vehicle-driver">Driver: Agus Prasetyo &bull; 0815-4422-9900</div>
+              </div>
+              <span class="tag tag-warning" id="badge-ARMADA-TRK-03">Delayed</span>
+            </div>
+            <div class="sensor-route">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              Gudang Jember &rarr; Puskesmas Ambulu
+            </div>
+
+            <div class="gps-progress-wrap">
+              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
+                <span>Progress Pengiriman</span>
+                <span id="gpsProgress3" style="font-weight:600; color:#d97706;">35%</span>
+              </div>
+              <div class="gps-progress-bar">
+                <div class="gps-progress-fill" id="gpsProgressFill3" style="width: 35%; background: var(--temp-warning)"></div>
+              </div>
+              <div class="gps-milestone-step">
+                <span class="gps-milestone-dot completed"></span><span>Gudang JBR</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot active"></span><strong style="color:#d97706;">Balung (Padat)</strong>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot"></span><span>Ambulu</span>
+              </div>
+            </div>
+
+            <div class="gps-stats">
+              <div>
+                <div class="gps-stat-label">Kecepatan</div>
+                <div class="gps-stat-value" id="gpsSpeed3">38 km/jam</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Suhu Cold Box</div>
+                <div class="gps-stat-value text-warning" id="gpsTemp3">+7.8°C (Waspada)</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Estimasi Tiba (ETA)</div>
+                <div class="gps-stat-value" id="gpsEta3" style="color:#d97706;">45 Menit (+15m)</div>
+              </div>
+            </div>
+
+            <div class="gps-card-actions">
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="focusTruckOnMap('ARMADA-TRK-03')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="m10 15 5-3-5-3v6Z"/></svg>
+                <span>Fokus di Peta</span>
+              </button>
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px; border-color:#fde68a; color:#b45309;" onclick="openDriverContactModal('ARMADA-TRK-03')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                <span>Hubungi Driver</span>
+              </button>
+            </div>
+          </div>
+
         </div>
       </section>
 
@@ -4490,6 +4896,71 @@
     </div>
   </div>
 </div>
+
+  <!-- MODAL: DETAIL ARMADA & HUBUNGI DRIVER (PBI 14 ARON) -->
+  <div class="modal-overlay" id="driverContactModal">
+    <div class="modal-box" style="max-width:560px;">
+      <div class="modal-head">
+        <div>
+          <h3 id="modalDriverTitle">Detail Armada Logistik & Kontak Pengemudi</h3>
+          <span style="font-size:11px; color:var(--text-muted);" id="modalDriverSubtitle">PBI 14 &bull; Komunikasi Cepat & Pantauan Telemetri Cold Chain</span>
+        </div>
+        <button class="btn-table-action" onclick="closeDriverContactModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:grid; grid-template-columns: 80px 1fr; gap:16px; align-items:center; padding:12px; background:var(--bg-subtle); border-radius:var(--radius-sm); margin-bottom:14px;">
+          <div style="width:72px; height:72px; border-radius:50%; background:#e2e8f0; display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:700; color:var(--text-muted);" id="modalDriverAvatar">
+            BS
+          </div>
+          <div>
+            <div style="font-size:15px; font-weight:700; color:var(--text-main);" id="modalDriverName">Bambang Supriyadi</div>
+            <div style="font-size:12px; color:var(--text-muted);" id="modalDriverVehicle">Truk Thermo Surabaya &bull; Plat: L 9124 AB</div>
+            <div style="margin-top:4px;">
+              <span class="tag tag-success" id="modalDriverBadge">On Route (Dalam Perjalanan)</span>
+              <span class="tag tag-neutral" id="modalDriverPhone">Telp: 0812-3456-7890</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">
+          <div class="form-group">
+            <label class="form-label">Koordinat GPS Live (WGS-84)</label>
+            <input type="text" class="form-input" id="modalDriverCoords" value="-7.2785, 112.7445" readonly style="font-family:monospace; background:#ffffff;">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Kecepatan & Sisa Waktu (ETA)</label>
+            <input type="text" class="form-input" id="modalDriverEta" value="42 km/jam &bull; 25 Menit" readonly style="background:#ffffff;">
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">
+          <div class="form-group">
+            <label class="form-label">Sensor IoT & Thermo-Box</label>
+            <input type="text" class="form-input" id="modalDriverBox" value="TBX-SBY-01 &bull; SNSR-IOT-091" readonly style="background:#ffffff;">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Suhu Telemetri Aktif</label>
+            <input type="text" class="form-input" id="modalDriverTemp" value="+3.8°C (Rentang Aman +2°C s.d +8°C)" readonly style="background:#ffffff; color:#059669; font-weight:600;">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Manifest Muatan Vaksin Terdaftar</label>
+          <div style="padding:10px 12px; background:#ffffff; border:1px solid var(--border-color); border-radius:6px; font-size:11.5px; color:var(--text-body);" id="modalDriverCargo">
+            12.800 Vial Polio Oral nOPV2 & MR &bull; Alokasi Puskesmas Wonokromo & Rungkut
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeDriverContactModal()">Tutup</button>
+        <button class="btn btn-secondary" onclick="triggerDriverCall()" id="btnCallDriver">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;margin-right:4px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span>Panggil via Radio / Telepon</span>
+        </button>
+        <button class="btn btn-primary" onclick="sendEmergencyTempAlert()" id="btnSendAlert">Kirim Instruksi Suhu</button>
+      </div>
+    </div>
+  </div>
 
   <!-- TOAST NOTIFICATION -->
   <div class="toast" id="toastNotification">
@@ -6252,14 +6723,332 @@
       showToast("Sinkronisasi IoT", "Telemetri 16 sensor termo terhubung berhasil diperbarui dari IoT Gateway.");
     }
 
-    function simulateGpsPing() {
-      const p1 = document.getElementById('gpsProgress1');
-      if (p1) {
-        const cur = parseInt(p1.innerText, 10) || 68;
-        const next = Math.min(100, cur + 5);
-        p1.innerText = next + '%';
+    /* ========================================================
+       PBI 14: PELACAKAN POSISI GPS LIVE ARMADA LOGISTIK PADA PETA
+       PIC: Aron (Aron Ernesto Salomo Siregar)
+       ======================================================== */
+    const FLEET_STATE = {
+      activeFilter: 'all',
+      autoTrackTimer: null,
+      zoomLevel: 1.0,
+      activeTruckId: null,
+      trucks: {
+        'ARMADA-TRK-01': {
+          id: 'ARMADA-TRK-01',
+          plate: 'L 9124 AB',
+          region: 'Surabaya',
+          driver: 'Bambang Supriyadi',
+          phone: '0812-3456-7890',
+          avatar: 'BS',
+          status: 'On Route',
+          statusLabel: 'On Route',
+          statusClass: 'tag-success',
+          route: 'Gudang SBY → Puskesmas Wonokromo & Rungkut',
+          cargo: '12.800 Vial Polio Oral nOPV2 & MR (Chamber 1)',
+          boxId: 'TBX-SBY-01',
+          sensorId: 'SNSR-IOT-091',
+          speed: 42,
+          temp: 3.8,
+          tempStatus: 'Aman',
+          etaMinutes: 25,
+          progress: 68,
+          coords: { lat: -7.2891, lng: 112.7412 },
+          svgPos: { x: 262, y: 104 }
+        },
+        'ARMADA-TRK-02': {
+          id: 'ARMADA-TRK-02',
+          plate: 'N 8821 ZA',
+          region: 'Malang',
+          driver: 'Hendra Kurniawan',
+          phone: '0813-8899-2211',
+          avatar: 'HK',
+          status: 'Arrived',
+          statusLabel: 'Arrived',
+          statusClass: 'tag-teal',
+          route: 'Gudang Malang → Puskesmas Singosari',
+          cargo: '8.200 Vial BCG & MR (Chamber 2)',
+          boxId: 'TBX-MLG-01',
+          sensorId: 'SNSR-IOT-088',
+          speed: 0,
+          temp: 4.5,
+          tempStatus: 'Aman',
+          etaMinutes: 0,
+          progress: 100,
+          coords: { lat: -7.8926, lng: 112.6653 },
+          svgPos: { x: 470, y: 85 }
+        },
+        'ARMADA-TRK-03': {
+          id: 'ARMADA-TRK-03',
+          plate: 'P 7412 KQ',
+          region: 'Jember',
+          driver: 'Agus Prasetyo',
+          phone: '0815-4422-9900',
+          avatar: 'AP',
+          status: 'Delayed',
+          statusLabel: 'Delayed',
+          statusClass: 'tag-warning',
+          route: 'Gudang Jember → Puskesmas Ambulu',
+          cargo: '5.000 Vial Pentavalen DPT-HB-Hib (Chamber 3)',
+          boxId: 'TBX-JBR-02',
+          sensorId: 'SNSR-IOT-092',
+          speed: 38,
+          temp: 7.8,
+          tempStatus: 'Waspada Suhu (<8°C)',
+          etaMinutes: 45,
+          progress: 35,
+          coords: { lat: -8.2450, lng: 113.6450 },
+          svgPos: { x: 744, y: 215 }
+        }
       }
-      showToast("Posisi Armada Terkini", "Koordinat GPS 3 armada pengiriman telah disinkronkan dengan peta rute.");
+    };
+
+    function filterFleet(status) {
+      FLEET_STATE.activeFilter = status;
+      
+      // Update filter pills UI
+      const filters = ['All', 'OnRoute', 'Arrived', 'Delayed'];
+      filters.forEach(f => {
+        const btn = document.getElementById('filterGps' + f);
+        if (btn) btn.classList.remove('active');
+      });
+
+      if (status === 'all') {
+        const b = document.getElementById('filterGpsAll');
+        if (b) b.classList.add('active');
+      } else if (status === 'On Route') {
+        const b = document.getElementById('filterGpsOnRoute');
+        if (b) b.classList.add('active');
+      } else if (status === 'Arrived') {
+        const b = document.getElementById('filterGpsArrived');
+        if (b) b.classList.add('active');
+      } else if (status === 'Delayed') {
+        const b = document.getElementById('filterGpsDelayed');
+        if (b) b.classList.add('active');
+      }
+
+      // Filter fleet cards
+      for (const id in FLEET_STATE.trucks) {
+        const truck = FLEET_STATE.trucks[id];
+        const card = document.getElementById('card-' + id);
+        const marker = document.getElementById('svgMarker' + id.replace(/[^A-Za-z0-9]/g, ''));
+        const match = (status === 'all' || truck.status === status);
+
+        if (card) {
+          card.style.display = match ? 'flex' : 'none';
+        }
+        if (marker) {
+          marker.style.opacity = match ? '1' : '0.15';
+        }
+      }
+
+      showToast("Filter Armada Diterapkan", "Menampilkan status armada: " + (status === 'all' ? 'Semua Armada' : status) + ".");
+    }
+
+    function selectTruckMarker(truckId) {
+      FLEET_STATE.activeTruckId = truckId;
+      const truck = FLEET_STATE.trucks[truckId];
+      if (!truck) return;
+
+      // Highlight card
+      document.querySelectorAll('.gps-card').forEach(c => c.classList.remove('focused'));
+      const card = document.getElementById('card-' + truckId);
+      if (card) {
+        card.classList.add('focused');
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      showToast(
+        "Marker " + truck.id + " (" + truck.status + ")",
+        "Driver: " + truck.driver + " &bull; Suhu: " + truck.temp + "°C &bull; ETA: " + (truck.etaMinutes > 0 ? truck.etaMinutes + ' mnt' : 'Tiba')
+      );
+    }
+
+    function focusTruckOnMap(truckId) {
+      selectTruckMarker(truckId);
+      const truck = FLEET_STATE.trucks[truckId];
+      if (!truck) return;
+
+      const svg = document.getElementById('interactiveGpsSvg');
+      if (svg) {
+        // Flash pulse effect
+        const marker = document.getElementById('svgMarker' + truckId.replace(/[^A-Za-z0-9]/g, ''));
+        if (marker) {
+          marker.style.transform = 'translate(' + truck.svgPos.x + 'px, ' + truck.svgPos.y + 'px) scale(1.25)';
+          setTimeout(() => {
+            marker.style.transform = 'translate(' + truck.svgPos.x + 'px, ' + truck.svgPos.y + 'px) scale(1)';
+          }, 400);
+        }
+      }
+    }
+
+    function zoomMap(delta) {
+      FLEET_STATE.zoomLevel = Math.max(0.7, Math.min(1.8, FLEET_STATE.zoomLevel + delta));
+      const svg = document.getElementById('interactiveGpsSvg');
+      const label = document.getElementById('mapZoomLevel');
+      if (svg) {
+        svg.style.transform = 'scale(' + FLEET_STATE.zoomLevel + ')';
+      }
+      if (label) {
+        label.innerText = Math.round(FLEET_STATE.zoomLevel * 100) + '%';
+      }
+    }
+
+    function resetMapZoom() {
+      FLEET_STATE.zoomLevel = 1.0;
+      const svg = document.getElementById('interactiveGpsSvg');
+      const label = document.getElementById('mapZoomLevel');
+      if (svg) {
+        svg.style.transform = 'scale(1)';
+      }
+      if (label) {
+        label.innerText = '100%';
+      }
+    }
+
+    function simulateGpsPing() {
+      // Advance TRK-01 along route
+      const t1 = FLEET_STATE.trucks['ARMADA-TRK-01'];
+      if (t1) {
+        t1.progress = Math.min(98, t1.progress + 3);
+        t1.etaMinutes = Math.max(5, t1.etaMinutes - 2);
+        t1.speed = 38 + Math.floor(Math.random() * 8);
+        t1.coords.lat = parseFloat((t1.coords.lat - 0.0015).toFixed(4));
+        t1.coords.lng = parseFloat((t1.coords.lng + 0.0010).toFixed(4));
+        t1.svgPos.x = Math.min(300, t1.svgPos.x + 3);
+
+        const progEl = document.getElementById('gpsProgress1');
+        const fillEl = document.getElementById('gpsProgressFill1');
+        const speedEl = document.getElementById('gpsSpeed1');
+        const etaEl = document.getElementById('gpsEta1');
+        const m1 = document.getElementById('svgMarkerARMADATRK01');
+
+        if (progEl) progEl.innerText = t1.progress + '%';
+        if (fillEl) fillEl.style.width = t1.progress + '%';
+        if (speedEl) speedEl.innerText = t1.speed + ' km/jam';
+        if (etaEl) etaEl.innerText = t1.etaMinutes + ' Menit';
+        if (m1) m1.setAttribute('transform', 'translate(' + t1.svgPos.x + ', ' + t1.svgPos.y + ')');
+      }
+
+      // Slightly fluctuate TRK-03 temp
+      const t3 = FLEET_STATE.trucks['ARMADA-TRK-03'];
+      if (t3) {
+        t3.temp = parseFloat((7.6 + Math.random() * 0.3).toFixed(1));
+        const tempEl = document.getElementById('gpsTemp3');
+        if (tempEl) tempEl.innerText = '+' + t3.temp + '°C (Waspada)';
+      }
+
+      const stamp = document.getElementById('gpsLastUpdateStamp');
+      if (stamp) {
+        const timeStr = new Date().toLocaleTimeString('id-ID');
+        stamp.innerHTML = 'Update Terakhir: <strong style="color:var(--text-main);">' + timeStr + ' WIB</strong> &bull; Satelit: <strong style="color:var(--primary);">12 Terkunci</strong>';
+      }
+
+      showToast("Telemetri GPS Terkini", "Koordinat 3 armada thermo-truck dan suhu muatan telah diperbarui dari satelit GPS.");
+    }
+
+    function simulateDelayTrk03() {
+      const t3 = FLEET_STATE.trucks['ARMADA-TRK-03'];
+      if (!t3) return;
+
+      if (t3.status === 'Delayed') {
+        t3.status = 'On Route';
+        t3.statusClass = 'tag-success';
+        t3.speed = 46;
+        t3.etaMinutes = 25;
+        t3.temp = 6.2;
+        showToast("Rute TRK-03 Lancar", "Kemacetan Balung terurai. Armada TRK-03 kembali On Route (+6.2°C).");
+      } else {
+        t3.status = 'Delayed';
+        t3.statusClass = 'tag-warning';
+        t3.speed = 18;
+        t3.etaMinutes = 55;
+        t3.temp = 7.9;
+        showToast("Waspada Keterlambatan TRK-03", "Kemacetan terdeteksi di Balung. ETA bertambah +30 menit. Suhu waspada 7.9°C!", "warning");
+      }
+
+      const b3 = document.getElementById('badge-ARMADA-TRK-03');
+      const s3 = document.getElementById('gpsSpeed3');
+      const eta3 = document.getElementById('gpsEta3');
+      const tmp3 = document.getElementById('gpsTemp3');
+
+      if (b3) {
+        b3.className = 'tag ' + t3.statusClass;
+        b3.innerText = t3.status;
+      }
+      if (s3) s3.innerText = t3.speed + ' km/jam';
+      if (eta3) eta3.innerText = t3.etaMinutes + ' Menit';
+      if (tmp3) tmp3.innerText = '+' + t3.temp + '°C (' + (t3.status === 'Delayed' ? 'Waspada' : 'Aman') + ')';
+    }
+
+    function toggleAutoTrack() {
+      const btn = document.getElementById('btnAutoTrack');
+      const text = document.getElementById('btnAutoTrackText');
+      if (FLEET_STATE.autoTrackTimer) {
+        clearInterval(FLEET_STATE.autoTrackTimer);
+        FLEET_STATE.autoTrackTimer = null;
+        if (btn) btn.classList.remove('btn-primary');
+        if (btn) btn.classList.add('btn-secondary');
+        if (text) text.innerText = 'Auto-Track: Nonaktif';
+        showToast("Auto-Tracking Berhenti", "Pembaruan otomatis 5 detik dinonaktifkan.");
+      } else {
+        FLEET_STATE.autoTrackTimer = setInterval(simulateGpsPing, 5000);
+        if (btn) btn.classList.remove('btn-secondary');
+        if (btn) btn.classList.add('btn-primary');
+        if (text) text.innerText = 'Auto-Track: Aktif (5s)';
+        simulateGpsPing();
+        showToast("Auto-Tracking Aktif", "Armada GPS akan diperbarui otomatis setiap 5 detik.");
+      }
+    }
+
+    function openDriverContactModal(truckId) {
+      const truck = FLEET_STATE.trucks[truckId] || FLEET_STATE.trucks['ARMADA-TRK-01'];
+      FLEET_STATE.activeTruckId = truck.id;
+
+      const title = document.getElementById('modalDriverTitle');
+      const avatar = document.getElementById('modalDriverAvatar');
+      const name = document.getElementById('modalDriverName');
+      const vehicle = document.getElementById('modalDriverVehicle');
+      const badge = document.getElementById('modalDriverBadge');
+      const phone = document.getElementById('modalDriverPhone');
+      const coords = document.getElementById('modalDriverCoords');
+      const eta = document.getElementById('modalDriverEta');
+      const box = document.getElementById('modalDriverBox');
+      const temp = document.getElementById('modalDriverTemp');
+      const cargo = document.getElementById('modalDriverCargo');
+
+      if (title) title.innerText = "Detail " + truck.id + " & Kontak Pengemudi";
+      if (avatar) avatar.innerText = truck.avatar;
+      if (name) name.innerText = truck.driver;
+      if (vehicle) vehicle.innerText = "Truk Thermo " + truck.region + " • Plat: " + truck.plate;
+      if (badge) {
+        badge.className = 'tag ' + truck.statusClass;
+        badge.innerText = truck.status;
+      }
+      if (phone) phone.innerText = "Telp: " + truck.phone;
+      if (coords) coords.value = truck.coords.lat + ", " + truck.coords.lng;
+      if (eta) eta.value = truck.speed + " km/jam • ETA: " + (truck.etaMinutes > 0 ? truck.etaMinutes + " Menit" : "Tiba");
+      if (box) box.value = truck.boxId + " • " + truck.sensorId;
+      if (temp) {
+        temp.value = "+" + truck.temp + "°C (" + truck.tempStatus + ")";
+        temp.style.color = (truck.temp >= 7.5 ? '#d97706' : '#059669');
+      }
+      if (cargo) cargo.innerText = truck.cargo + " • Rute: " + truck.route;
+
+      openModal('driverContactModal');
+    }
+
+    function closeDriverContactModal() {
+      closeModal('driverContactModal');
+    }
+
+    function triggerDriverCall() {
+      const truck = FLEET_STATE.trucks[FLEET_STATE.activeTruckId] || FLEET_STATE.trucks['ARMADA-TRK-01'];
+      showToast("Menghubungi Driver...", "Melakukan panggilan suara radio HT & seluler ke " + truck.driver + " (" + truck.phone + "). Terhubung.");
+    }
+
+    function sendEmergencyTempAlert() {
+      const truck = FLEET_STATE.trucks[FLEET_STATE.activeTruckId] || FLEET_STATE.trucks['ARMADA-TRK-01'];
+      showToast("Instruksi Terkirim", "Instruksi pemeriksaan unit pendingin thermo-box " + truck.boxId + " telah dikirim ke perangkat dasbor driver " + truck.driver + ".");
     }
 
     // Minimal Toast System

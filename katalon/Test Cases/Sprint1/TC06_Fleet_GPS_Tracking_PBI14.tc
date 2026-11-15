@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>Verifikasi fungsionalitas PBI 14 Pelacakan Posisi GPS Live Armada Logistik pada Peta, Status On Route/Arrived/Delayed, dan Suhu Box Aktif</description>
+   <name>TC06_Fleet_GPS_Tracking_PBI14</name>
+   <tag>sprint1, pbi14, aron, gps, fleet</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>8269d9c2-7b58-4ca7-9e73-b5f7e34ef006</testCaseGuid>
+</TestCaseEntity>
