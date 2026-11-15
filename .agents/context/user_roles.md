@@ -1,6 +1,6 @@
 # 👥 Daftar Peran Pengguna & Wewenang (user_roles.md)
 
-Sistem VaxChain ID melayani 4 peran pengguna utama dalam ekosistem distribusi vaksin:
+Sistem VaxChain ID melayani 5 peran pengguna utama dalam ekosistem distribusi vaksin:
 
 ---
 
@@ -34,3 +34,10 @@ Sistem VaxChain ID melayani 4 peran pengguna utama dalam ekosistem distribusi va
   - Menerima notifikasi email rekapitulasi PO agregasi kebutuhan vaksin dari Dinkes (PBI 17).
   - Mengonfirmasi penerimaan pesanan dan menjadwalkan produksi batch pabrik (PBI 17).
   - Mengirimkan *Dispatch Notice* (Surat Jalan pengiriman) dan estimasi jadwal kedatangan ke gudang farmasi regional agar kapasitas cold storage dapat disiapkan (PBI 18).
+
+### 5. Kurir / Driver Armada Logistik (Petugas Pengantaran Vaksin)
+- **Tanggung Jawab**:
+  - Mengakses portal driver ramah seluler untuk melihat manifes pengiriman dan rute tujuan faskes (PBI 14).
+  - Memperbarui status transit perjalanan secara berkala (*Standby*, *Menuju Lokasi Faskes*, *Tiba di Tujuan*) (PBI 14).
+  - Mengirimkan koordinat posisi GPS armada secara berkala agar dapat dipantau oleh Dinkes dan Gudang Farmasi (PBI 14).
+  - Melakukan serah terima fisik thermo-box bersama petugas puskesmas saat barang sampai (PBI 15).

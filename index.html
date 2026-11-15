@@ -2608,6 +2608,36 @@
                 </tr>
               </thead>
               <tbody id="fefoTableBody">
+                <tr id="row-VAC-COR-2026-A1">
+                  <td><span class="batch-code">VAC-COR-2026-A1</span></td>
+                  <td><strong>CoronaVac 0.5ml</strong></td>
+                  <td>Cold Room A (2-8°C)</td>
+                  <td><span style="color:#b91c1c; font-weight:600">15 Jun 2026</span></td>
+                  <td><span class="tag tag-fefo-1">FEFO Utama</span></td>
+                  <td class="stock-qty">2.400 Vial</td>
+                  <td><span class="tag tag-fefo-1">Urutan 1 &bull; Alokasi Utama</span></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('VAC-COR-2026-A1', 500)">Alokasi 500</button></td>
+                </tr>
+                <tr id="row-VAC-COR-QUAR-01">
+                  <td><span class="batch-code" style="color:#dc2626; text-decoration:line-through;">VAC-COR-QUAR-01</span></td>
+                  <td><strong>CoronaVac 0.5ml</strong><br><small style="color:#dc2626; font-size:11px;">⚠️ Suhu Tiba Melebihi Batas (+9.5°C)</small></td>
+                  <td>Chamber Karantina</td>
+                  <td>10 Mei 2026</td>
+                  <td><span class="tag" style="background:#fee2e2; color:#dc2626; border-color:#fecaca;">Karantina</span></td>
+                  <td class="stock-qty">1.000 Vial</td>
+                  <td><span class="tag" style="background:#fee2e2; color:#b91c1c; border-color:#fecaca; font-weight:600">Terkarantina (Locked)</span></td>
+                  <td><button class="btn-table-action" disabled style="opacity:0.4; cursor:not-allowed;" title="Batch terkarantina tidak dapat dialokasikan">Terkunci</button></td>
+                </tr>
+                <tr id="row-VAC-COR-2026-A2">
+                  <td><span class="batch-code">VAC-COR-2026-A2</span></td>
+                  <td><strong>CoronaVac 0.5ml</strong></td>
+                  <td>Cold Room A (2-8°C)</td>
+                  <td>20 Sep 2026</td>
+                  <td>128 Hari</td>
+                  <td class="stock-qty">3.000 Vial</td>
+                  <td><span class="tag tag-neutral">Urutan 2 &bull; Multi-Batch Cadangan</span></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('VAC-COR-2026-A2', 1000)">Alokasi 1.000</button></td>
+                </tr>
                 <tr id="row-LOT-BCG-2401-A">
                   <td><span class="batch-code">LOT-BCG-2401-A</span></td>
                   <td><strong>BCG (Bacillus Calmette-Guérin)</strong></td>
@@ -2617,6 +2647,16 @@
                   <td class="stock-qty">3.450 Vial</td>
                   <td><span class="tag tag-fefo-1">Urutan 1 &bull; Alokasi Utama</span></td>
                   <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-BCG-2401-A', 500)">Alokasi 500</button></td>
+                </tr>
+                <tr id="row-LOT-BCG-2402-B">
+                  <td><span class="batch-code">LOT-BCG-2402-B</span></td>
+                  <td><strong>BCG (Bacillus Calmette-Guérin)</strong></td>
+                  <td>Gudang Regional Surabaya (Chamber 1)</td>
+                  <td>15 Jan 2027</td>
+                  <td>61 Hari Lagi</td>
+                  <td class="stock-qty">2.000 Vial</td>
+                  <td><span class="tag tag-neutral">Urutan 2 &bull; Multi-Batch Cadangan</span></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-BCG-2402-B', 1000)">Alokasi 1.000</button></td>
                 </tr>
                 <tr id="row-LOT-POL-2403-B">
                   <td><span class="batch-code">LOT-POL-2403-B</span></td>
@@ -2647,6 +2687,40 @@
                   <td class="stock-qty">15.100 Vial</td>
                   <td><span class="tag tag-neutral">Urutan 4</span></td>
                   <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-PNT-2410-D', 1000)">Alokasi 1.000</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SUB-PANEL: RIWAYAT PENGELUARAN STOK (OUTBOUND LOGS - PBI 4) -->
+        <div class="panel" id="outboundHistoryPanel" style="margin-top: 24px;">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>
+              <span>Riwayat Pengeluaran Stok Vaksin (Outbound Logs)</span>
+            </div>
+            <span class="tag tag-neutral" id="outboundHistoryCount">0 Transaksi</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="outboundHistoryTable">
+              <thead>
+                <tr>
+                  <th>No. Transaksi</th>
+                  <th>Waktu Alokasi</th>
+                  <th>Produk Vaksin</th>
+                  <th>Total Dosis</th>
+                  <th>Faskes Tujuan</th>
+                  <th>Rincian Batch FEFO</th>
+                  <th>Petugas / Status</th>
+                </tr>
+              </thead>
+              <tbody id="outboundHistoryTableBody">
+                <tr id="row-empty-outbound">
+                  <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 24px;">
+                    Belum ada riwayat pengeluaran stok outbound yang tercatat.
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -3215,35 +3289,57 @@
 
   <!-- MODAL: OUTBOUND ALOKASI FEFO (PBI 4) -->
   <div class="modal-overlay" id="outboundFefoModal">
-    <div class="modal-box">
+    <div class="modal-box" style="max-width: 620px;">
       <div class="modal-head">
-        <h3>Alokasi Pengeluaran Stok Berbasis FEFO</h3>
+        <h3>Alokasi Pengeluaran Stok Berbasis FEFO & Multi-Batch</h3>
         <button class="btn-table-action" onclick="closeModal('outboundFefoModal')">&times;</button>
       </div>
       <div class="modal-body">
-        <p>Sistem otomatis memprioritaskan batch dengan sisa masa kedaluwarsa paling dekat (First-Expired, First-Out).</p>
+        <p style="color:var(--text-muted); font-size:12px; margin-bottom:12px;">Sistem otomatis memprioritaskan batch dengan sisa masa kedaluwarsa paling dekat (First-Expired, First-Out) dan membagi alokasi multi-batch secara transparan jika kuota melebihi satu batch.</p>
         <div class="form-group">
-          <label class="form-label">Pilih Jenis Vaksin</label>
+          <label class="form-label" for="fefoVaccineSelect">Pilih Jenis Vaksin</label>
           <select class="form-select" id="fefoVaccineSelect" onchange="updateFefoRecommendation()">
-            <option value="BCG">BCG (Exp: 15 Nov 2026 - Urutan 1)</option>
-            <option value="Polio">Polio nOPV2 (Exp: 28 Jan 2027 - Urutan 2)</option>
-            <option value="MR">Measles-Rubella (Exp: 14 Jul 2027 - Urutan 3)</option>
+            <option value="CoronaVac 0.5ml">CoronaVac 0.5ml (Multi-Batch Ready)</option>
+            <option value="BCG (Bacillus Calmette-Guérin)">BCG (Bacillus Calmette-Guérin)</option>
+            <option value="Polio Oral nOPV2">Polio Oral nOPV2</option>
+            <option value="Measles-Rubella (MR)">Measles-Rubella (MR)</option>
+            <option value="Pentavalen DPT-HB-Hib">Pentavalen DPT-HB-Hib</option>
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Jumlah Dosis Dikeluarkan</label>
-          <input type="number" class="form-input" id="fefoQtyInput" value="1000">
+          <label class="form-label" for="outboundDestinationFacility">Fasilitas Pelayanan Kesehatan (Faskes) Tujuan</label>
+          <select class="form-select" id="outboundDestinationFacility">
+            <option value="Puskesmas Wonokromo Surabaya">Puskesmas Wonokromo Surabaya</option>
+            <option value="Puskesmas Sukolilo Surabaya">Puskesmas Sukolilo Surabaya</option>
+            <option value="Puskesmas Tambaksari Surabaya">Puskesmas Tambaksari Surabaya</option>
+            <option value="RSUD Dr. Soetomo Surabaya">RSUD Dr. Soetomo Surabaya</option>
+            <option value="Puskesmas Kepanjen Malang">Puskesmas Kepanjen Malang</option>
+            <option value="Puskesmas Ambulu Jember">Puskesmas Ambulu Jember</option>
+          </select>
         </div>
-        <div class="info-banner" id="fefoRecommendationBox">
+        <div class="form-group">
+          <label class="form-label" for="fefoQtyInput">Jumlah Dosis Diminta</label>
+          <input type="number" class="form-input" id="fefoQtyInput" value="3500" min="1" oninput="updateFefoRecommendation()">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="outboundNotesInput">Catatan Distribusi (Opsional)</label>
+          <input type="text" class="form-input" id="outboundNotesInput" placeholder="Contoh: Distribusi rutin program imunisasi dasar bulanan">
+        </div>
+        <div class="info-banner" id="fefoRecommendationBox" style="margin-top:12px;">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <div>
-            <strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-BCG-2401-A</strong> (Kedaluwarsa: 15 Nov 2026, sisa 3.450 vial).
+          <div id="fefoRecommendationContent">
+            <strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch prioritas FEFO.
           </div>
+        </div>
+        <div id="fefoQuarantineAlert" style="display:none; margin-top:10px; padding:10px; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; color:#991b1b; font-size:12px;">
+          <strong>Perhatian:</strong> Ditemukan batch berstatus <em>Terkarantina</em> pada jenis vaksin ini. Batch tersebut telah <strong>diblokir otomatis</strong> dan dilewati dari alokasi FEFO.
+        </div>
+        <div id="fefoWaterfallTableContainer" style="margin-top:12px;">
         </div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-secondary" onclick="closeModal('outboundFefoModal')">Batal</button>
-        <button class="btn btn-primary" onclick="confirmOutboundFefo()">Konfirmasi Pengeluaran FEFO</button>
+        <button class="btn btn-primary" id="btnConfirmOutbound" onclick="confirmOutboundFefo()">Konfirmasi Pengeluaran FEFO</button>
       </div>
     </div>
   </div>
@@ -4851,7 +4947,12 @@
 
     function openAgregasiModal() { openModal('agregasiModal'); }
     function openInboundModal() { openModal('inboundModal'); }
-    function openOutboundFefoModal() { openModal('outboundFefoModal'); }
+    function openOutboundFefoModal() {
+      openModal('outboundFefoModal');
+      if (typeof updateFefoRecommendation === 'function') {
+        updateFefoRecommendation();
+      }
+    }
 
     // Requisition Approval
     function approveRequisition(btn, name) {
@@ -5039,45 +5140,280 @@
       }
     }
 
-    // Confirm Outbound FEFO
-    function confirmOutboundFefo() {
-      const vaccine = document.getElementById('fefoVaccineSelect').value;
-      const qty = parseInt(document.getElementById('fefoQtyInput').value, 10) || 1000;
-
-      closeModal('outboundFefoModal');
-      quickAllocateFefo('LOT-BCG-2401-A', qty);
+    // ===== PBI 4: Outbound FEFO & Multi-Batch Allocation =====
+    function getActiveBatchesFromDOM() {
+      const rows = document.querySelectorAll('#fefoTableBody tr');
+      const batches = [];
+      rows.forEach(r => {
+        const codeEl = r.querySelector('.batch-code');
+        const nameEl = r.querySelector('strong');
+        const qtyEl = r.querySelector('.stock-qty');
+        const isQuarantined = r.innerText.toLowerCase().includes('terkarantina');
+        if (codeEl && nameEl && qtyEl) {
+          const code = codeEl.innerText.trim();
+          const name = nameEl.innerText.trim();
+          const qty = parseInt(qtyEl.innerText.replace(/\D/g, ''), 10) || 0;
+          const cells = r.querySelectorAll('td');
+          const expiryText = cells.length >= 4 ? cells[3].innerText.trim() : '';
+          batches.push({
+            batch_code: code,
+            batchCode: code,
+            vaccine_name: name,
+            vaccineName: name,
+            quantity: qty,
+            expiry_date: expiryText,
+            expiryDate: expiryText,
+            status: isQuarantined ? 'Terkarantina' : 'Tersedia'
+          });
+        }
+      });
+      return batches;
     }
 
-    function quickAllocateFefo(batchId, deductQty) {
+    function updateFefoRecommendation() {
+      const vaccineEl = document.getElementById('fefoVaccineSelect');
+      const qtyEl = document.getElementById('fefoQtyInput');
+      const contentEl = document.getElementById('fefoRecommendationContent');
+      const alertEl = document.getElementById('fefoQuarantineAlert');
+      const tableContainer = document.getElementById('fefoWaterfallTableContainer');
+      const confirmBtn = document.getElementById('btnConfirmOutbound');
+
+      if (!vaccineEl || !qtyEl || !contentEl) return;
+
+      const vaccine = vaccineEl.value;
+      const qty = parseInt(qtyEl.value, 10) || 0;
+
+      const batches = getActiveBatchesFromDOM();
+      const res = (typeof VaxChainFEFO !== 'undefined' && VaxChainFEFO.calculateWaterfall)
+        ? VaxChainFEFO.calculateWaterfall(batches, vaccine, qty)
+        : { isSufficient: false, allocations: [], quarantinedSkipped: [], totalAvailableStock: 0 };
+
+      // Quarantine Alert Handling
+      if (alertEl) {
+        if (res.quarantinedSkipped && res.quarantinedSkipped.length > 0) {
+          alertEl.style.display = 'block';
+          alertEl.innerHTML = '<strong>Perhatian Cold Chain:</strong> Batch <strong>' +
+            res.quarantinedSkipped.map(q => escapeHtml(q.batchCode)).join(', ') +
+            '</strong> berstatus <em>Terkarantina</em> dan diblokir secara otomatis dari pengeluaran FEFO.';
+        } else {
+          alertEl.style.display = 'none';
+        }
+      }
+
+      // Recommendation Text Handling
+      if (qty <= 0) {
+        contentEl.innerHTML = '<strong>Peringatan:</strong> Masukkan jumlah dosis pengeluaran yang valid (> 0).';
+        if (confirmBtn) confirmBtn.disabled = true;
+        if (tableContainer) tableContainer.innerHTML = '';
+        return;
+      }
+
+      if (!res.isSufficient) {
+        contentEl.innerHTML = '<strong style="color:#b91c1c;">Stok Tidak Mencukupi:</strong> Total stok aktif untuk <em>' + escapeHtml(vaccine) + '</em> hanya ' + (res.totalAvailableStock || 0).toLocaleString('id-ID') + ' dosis (kurang ' + (res.unallocatedQuantity || (qty - res.totalAvailableStock)).toLocaleString('id-ID') + ' dosis).';
+        if (confirmBtn) confirmBtn.disabled = true;
+      } else if (res.isMultiBatch) {
+        contentEl.innerHTML = '<strong>Rekomendasi Waterfall Multi-Batch:</strong> Permintaan <strong>' + qty.toLocaleString('id-ID') + ' dosis</strong> dibagi otomatis ke <strong>' + res.allocations.length + ' batch</strong> sesuai urutan kedaluwarsa terdekat.';
+        if (confirmBtn) confirmBtn.disabled = false;
+      } else if (res.allocations.length === 1) {
+        contentEl.innerHTML = '<strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan penuh dari batch <strong>' + escapeHtml(res.allocations[0].batchCode) + '</strong> (Kedaluwarsa: ' + escapeHtml(res.allocations[0].expiryDate) + ', sisa: ' + (res.allocations[0].remainingQuantity || 0).toLocaleString('id-ID') + ' dosis).';
+        if (confirmBtn) confirmBtn.disabled = false;
+      } else {
+        contentEl.innerHTML = '<strong>Peringatan:</strong> Tidak ditemukan batch tersedia untuk produk ini.';
+        if (confirmBtn) confirmBtn.disabled = true;
+      }
+
+      // Waterfall Breakdown Table Rendering
+      if (tableContainer) {
+        if (res.allocations.length > 0) {
+          let rowsHtml = '';
+          res.allocations.forEach((a, i) => {
+            rowsHtml += '<tr>' +
+              '<td><span class="batch-code">' + escapeHtml(a.batchCode) + '</span></td>' +
+              '<td>' + escapeHtml(a.expiryDate) + '</td>' +
+              '<td>' + a.availableQuantity.toLocaleString('id-ID') + '</td>' +
+              '<td style="color:var(--primary); font-weight:700;">-' + a.allocatedQuantity.toLocaleString('id-ID') + '</td>' +
+              '<td>' + a.remainingQuantity.toLocaleString('id-ID') + '</td>' +
+              '<td><span class="tag ' + (i === 0 ? 'tag-fefo-1' : 'tag-neutral') + '">Urutan ' + (i + 1) + '</span></td>' +
+            '</tr>';
+          });
+
+          tableContainer.innerHTML =
+            '<div style="border:1px solid var(--border-color); border-radius:6px; overflow:hidden; margin-top:8px;">' +
+              '<table class="data-table" style="width:100%; font-size:11px;">' +
+                '<thead style="background:var(--bg-subtle);">' +
+                  '<tr>' +
+                    '<th>Nomor Batch</th>' +
+                    '<th>Kedaluwarsa</th>' +
+                    '<th>Stok Awal</th>' +
+                    '<th>Dialokasikan</th>' +
+                    '<th>Sisa Kuota</th>' +
+                    '<th>Prioritas</th>' +
+                  '</tr>' +
+                '</thead>' +
+                '<tbody>' + rowsHtml + '</tbody>' +
+              '</table>' +
+            '</div>';
+        } else {
+          tableContainer.innerHTML = '';
+        }
+      }
+    }
+
+    function addOutboundHistoryRow(tx) {
+      const historyBody = document.getElementById('outboundHistoryTableBody');
+      const emptyRow = document.getElementById('row-empty-outbound');
+      if (emptyRow) emptyRow.remove();
+
+      if (!historyBody || !tx) return;
+
+      const tr = document.createElement('tr');
+      tr.id = 'row-outbound-' + (tx.outbound_code || tx.outboundCode);
+      const items = tx.items || [];
+      const batchBadges = items.map(a =>
+        '<span class="tag tag-neutral" style="font-size:10px; margin-right:4px;">' +
+        escapeHtml(a.batch_code || a.batchCode) + ' (' + (a.allocated_quantity || a.allocatedQuantity || 0).toLocaleString('id-ID') + ')</span>'
+      ).join('');
+
+      let timeStr = '-';
+      if (tx.created_at) {
+        try {
+          timeStr = new Date(tx.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+        } catch (e) {
+          timeStr = String(tx.created_at);
+        }
+      }
+
+      tr.innerHTML =
+        '<td><span class="batch-code">' + escapeHtml(tx.outbound_code || tx.outboundCode) + '</span></td>' +
+        '<td>' + timeStr + '</td>' +
+        '<td><strong>' + escapeHtml(tx.vaccine_name || tx.vaccineName) + '</strong></td>' +
+        '<td><span class="tag tag-teal" style="font-weight:700;">' + (tx.total_quantity || tx.totalQuantity || 0).toLocaleString('id-ID') + ' Dosis</span></td>' +
+        '<td>' + escapeHtml(tx.destination_facility || tx.destinationFacility) + '</td>' +
+        '<td>' + (batchBadges || '-') + '</td>' +
+        '<td><span class="tag tag-success">Teralokasi (Gudang)</span></td>';
+      historyBody.prepend(tr);
+
+      const countEl = document.getElementById('outboundHistoryCount');
+      if (countEl) {
+        const rows = historyBody.querySelectorAll('tr').length;
+        countEl.innerText = rows + ' Transaksi';
+      }
+    }
+
+    async function loadOutboundHistory() {
+      if (typeof VaxChainFEFO === 'undefined' || !VaxChainFEFO.fetchHistory) return;
+      const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+      if (!token) return;
+
+      try {
+        const history = await VaxChainFEFO.fetchHistory(token);
+        if (Array.isArray(history) && history.length > 0) {
+          const historyBody = document.getElementById('outboundHistoryTableBody');
+          if (historyBody) historyBody.innerHTML = '';
+          history.slice().reverse().forEach(tx => addOutboundHistoryRow(tx));
+        }
+      } catch (e) {
+        console.warn('[FEFO] Gagal memuat riwayat outbound:', e);
+      }
+    }
+
+    function confirmOutboundFefo() {
+      const vaccineEl = document.getElementById('fefoVaccineSelect');
+      const qtyEl = document.getElementById('fefoQtyInput');
+      const facilityEl = document.getElementById('outboundDestinationFacility');
+      const notesEl = document.getElementById('outboundNotesInput');
+
+      const vaccine = vaccineEl ? vaccineEl.value : '';
+      const qty = parseInt(qtyEl ? qtyEl.value : '0', 10) || 0;
+      const facility = facilityEl ? facilityEl.value : 'Puskesmas Wonokromo Surabaya';
+      const notes = notesEl ? notesEl.value : '';
+
+      if (qty <= 0) {
+        showToast("Validasi Gagal", "Jumlah dosis yang dikeluarkan harus lebih besar dari 0.", "error");
+        return;
+      }
+
+      const batches = getActiveBatchesFromDOM();
+      const res = (typeof VaxChainFEFO !== 'undefined' && VaxChainFEFO.calculateWaterfall)
+        ? VaxChainFEFO.calculateWaterfall(batches, vaccine, qty)
+        : null;
+
+      if (!res || !res.isSufficient) {
+        showToast("Stok Tidak Cukup", "Stok fisik di gudang tidak mencukupi untuk memenuhi alokasi FEFO.", "error");
+        return;
+      }
+
+      closeModal('outboundFefoModal');
+
+      // Potong stok di DOM untuk setiap batch yang dialokasikan secara senyap (tanpa duplicate toasts)
+      res.allocations.forEach(a => {
+        quickAllocateFefo(a.batchCode, a.allocatedQuantity, true);
+      });
+
+      // Catat ke Sub-panel Riwayat Outbound di UI
+      const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      const outboundCode = 'OUT-' + datePrefix + '-' + randomSuffix;
+
+      addOutboundHistoryRow({
+        outbound_code: outboundCode,
+        created_at: new Date().toISOString(),
+        vaccine_name: vaccine,
+        total_quantity: qty,
+        destination_facility: facility,
+        items: res.allocations.map(a => ({
+          batch_code: a.batchCode,
+          allocated_quantity: a.allocatedQuantity
+        })),
+        user_name: (state.currentUser && state.currentUser.name) || 'Petugas Gudang'
+      });
+
+      showToast("Alokasi FEFO Berhasil", "Pengeluaran " + qty.toLocaleString('id-ID') + " dosis (" + vaccine + ") ke " + facility + " berhasil dialokasikan [" + outboundCode + "].");
+
+      // Kirim transaksi ke backend REST API (ACID SQLite)
+      if (typeof VaxChainFEFO !== 'undefined' && VaxChainFEFO.submitOutbound) {
+        const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+        VaxChainFEFO.submitOutbound({
+          vaccineName: vaccine,
+          requestedQuantity: qty,
+          destinationFacility: facility,
+          notes: notes,
+          allocations: res.allocations.map(a => ({
+            batchCode: a.batchCode,
+            allocatedQuantity: a.allocatedQuantity
+          }))
+        }, token).then(resp => {
+          if (!resp.ok) {
+            console.warn('[FEFO Outbound] Backend response warning:', resp.message);
+          }
+        }).catch(err => {
+          console.warn('[FEFO Outbound] Async backend submission error:', err);
+        });
+      }
+    }
+
+    function quickAllocateFefo(batchId, deductQty, silent) {
       const row = document.getElementById('row-' + batchId);
       if (row) {
         const qtyCell = row.querySelector('.stock-qty');
         if (qtyCell) {
-          const currentVal = parseInt(qtyCell.innerText.replace(/\D/g, ''), 10) || 3000;
+          const currentVal = parseInt(qtyCell.innerText.replace(/\D/g, ''), 10) || 0;
           const nextVal = Math.max(0, currentVal - deductQty);
           qtyCell.innerText = nextVal.toLocaleString('id-ID') + ' Vial';
+          if (nextVal === 0) {
+            qtyCell.innerHTML = '<span class="tag" style="background:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;">Habis (0)</span>';
+          }
         }
       }
 
-      if (state.totalStok > deductQty) {
+      if (state.totalStok >= deductQty) {
         state.totalStok -= deductQty;
         const kpiStok = document.getElementById('kpiTotalStok');
         if (kpiStok) kpiStok.innerHTML = state.totalStok.toLocaleString('id-ID') + ' <span class="metric-unit">Dosis</span>';
       }
 
-      showToast("Alokasi FEFO Sukses", deductQty + " vial berhasil dialokasikan dari batch " + batchId + ".");
-    }
-
-    function updateFefoRecommendation() {
-      const v = document.getElementById('fefoVaccineSelect').value;
-      const box = document.getElementById('fefoRecommendationBox');
-      if (!box) return;
-      if (v === 'BCG') {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-BCG-2401-A</strong> (Kedaluwarsa: 15 Nov 2026, sisa 3.450 vial).</div>';
-      } else if (v === 'Polio') {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-POL-2403-B</strong> (Kedaluwarsa: 28 Jan 2027, sisa 12.800 vial).</div>';
-      } else {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-MR-2408-C</strong> (Kedaluwarsa: 14 Jul 2027, sisa 8.200 vial).</div>';
+      if (!silent) {
+        showToast("Alokasi FEFO Sukses", deductQty + " vial berhasil dialokasikan dari batch " + batchId + ".");
       }
     }
 

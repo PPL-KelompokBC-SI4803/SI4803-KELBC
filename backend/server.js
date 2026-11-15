@@ -7,6 +7,7 @@ const { seedDatabase } = require('./seeders/seed_initial_data');
 const authRoutes = require('./routes/authRoutes');
 const inventoryRoutes = require('./routes/inventoryRoutes');
 const inboundRoutes = require('./routes/inboundRoutes');
+const outboundRoutes = require('./routes/outboundRoutes');
 
 const app = express();
 const PORT = process.env.BACKEND_PORT || 3000;
@@ -55,6 +56,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/inbound', inboundRoutes);
+app.use('/api/outbound', outboundRoutes);
 
 // Global Error Handler
 app.use((err, req, res, next) => {

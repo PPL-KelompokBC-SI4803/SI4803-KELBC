@@ -59,7 +59,9 @@ function seedDatabase() {
     { id: 7, action: 'read', resource: 'procurement' },
     { id: 8, action: 'write', resource: 'procurement' },
     { id: 9, action: 'read', resource: 'gps' },
-    { id: 10, action: 'write', resource: 'inbound' }
+    { id: 10, action: 'write', resource: 'inbound' },
+    { id: 11, action: 'read', resource: 'outbound' },
+    { id: 12, action: 'write', resource: 'outbound' }
   ];
 
   const insertPermission = db.prepare(`
@@ -76,8 +78,8 @@ function seedDatabase() {
 
   // 4. Seed Role Permissions
   const rolePermissionsMap = {
-    1: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], // dinkes (full access)
-    2: [1, 2, 3, 4, 10],                 // gudang (fefo, telemetry, inbound, overview)
+    1: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], // dinkes (full access)
+    2: [1, 2, 3, 4, 10, 11, 12],                 // gudang (fefo, telemetry, inbound, outbound, overview)
     3: [1, 5, 6],                        // puskesmas (faskes, overview)
     4: [1, 2, 9],                        // kurir (telemetry, gps, overview)
     5: [1, 7, 8]                         // produsen (procurement, overview)
@@ -260,13 +262,90 @@ function seedDatabase() {
       arrival_temp: 4.0,
       chamber: 'Cold Room A (2-8°C)',
       status: 'Tersedia'
+    },
+    {
+      batch_code: 'VAC-COR-2026-A2',
+      vaccine_name: 'CoronaVac 0.5ml',
+      manufacturer: 'PT Bio Farma',
+      quantity: 3000,
+      expiry_date: '2026-09-20',
+      arrival_temp: 3.8,
+      chamber: 'Cold Room A (2-8°C)',
+      status: 'Tersedia'
+    },
+    {
+      batch_code: 'VAC-COR-QUAR-01',
+      vaccine_name: 'CoronaVac 0.5ml',
+      manufacturer: 'PT Bio Farma',
+      quantity: 1000,
+      expiry_date: '2026-05-10',
+      arrival_temp: 9.5,
+      chamber: 'Chamber Karantina',
+      status: 'Terkarantina'
+    },
+    {
+      batch_code: 'LOT-BCG-2401-A',
+      vaccine_name: 'BCG (Bacillus Calmette-Guérin)',
+      manufacturer: 'PT Bio Farma',
+      quantity: 3450,
+      expiry_date: '2026-11-15',
+      arrival_temp: 4.1,
+      chamber: 'Gudang Regional Surabaya (Chamber 1)',
+      status: 'Tersedia'
+    },
+    {
+      batch_code: 'LOT-BCG-2402-B',
+      vaccine_name: 'BCG (Bacillus Calmette-Guérin)',
+      manufacturer: 'PT Bio Farma',
+      quantity: 2000,
+      expiry_date: '2027-01-15',
+      arrival_temp: 4.0,
+      chamber: 'Gudang Regional Surabaya (Chamber 1)',
+      status: 'Tersedia'
+    },
+    {
+      batch_code: 'LOT-POL-2403-B',
+      vaccine_name: 'Polio Oral nOPV2',
+      manufacturer: 'PT Bio Farma',
+      quantity: 12800,
+      expiry_date: '2027-01-28',
+      arrival_temp: 4.5,
+      chamber: 'Gudang Regional Surabaya (Chamber 2)',
+      status: 'Tersedia'
+    },
+    {
+      batch_code: 'LOT-MR-2408-C',
+      vaccine_name: 'Measles-Rubella (MR)',
+      manufacturer: 'PT Bio Farma',
+      quantity: 8200,
+      expiry_date: '2027-07-14',
+      arrival_temp: 4.0,
+      chamber: 'Gudang Regional Malang (Chamber 1)',
+      status: 'Tersedia'
+    },
+    {
+      batch_code: 'LOT-PNT-2410-D',
+      vaccine_name: 'Pentavalen DPT-HB-Hib',
+      manufacturer: 'PT Bio Farma',
+      quantity: 15100,
+      expiry_date: '2027-12-19',
+      arrival_temp: 4.8,
+      chamber: 'Gudang Regional Jember (Chamber 3)',
+      status: 'Tersedia'
     }
   ];
 
   const insertBatch = db.prepare(`
     INSERT INTO batches (batch_code, vaccine_name, manufacturer, quantity, expiry_date, arrival_temp, chamber, status)
     VALUES (@batch_code, @vaccine_name, @manufacturer, @quantity, @expiry_date, @arrival_temp, @chamber, @status)
-    ON CONFLICT(batch_code) DO NOTHING
+    ON CONFLICT(batch_code) DO UPDATE SET
+      vaccine_name = excluded.vaccine_name,
+      manufacturer = excluded.manufacturer,
+      quantity = excluded.quantity,
+      expiry_date = excluded.expiry_date,
+      arrival_temp = excluded.arrival_temp,
+      chamber = excluded.chamber,
+      status = excluded.status
   `);
 
   const insertBatchesTx = db.transaction(() => {
