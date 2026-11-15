@@ -355,7 +355,34 @@ function seedDatabase() {
   });
   insertBatchesTx();
 
-  console.log('[Seed] Database successfully seeded with roles, regions, permissions, users, and batches.');
+  // 7. Seed Initial Temperature Incidents (PBI 10)
+  const incidentCount = db.prepare('SELECT COUNT(*) AS count FROM temperature_incidents').get();
+  if (!incidentCount || incidentCount.count === 0) {
+    const insertInc = db.prepare(`
+      INSERT INTO temperature_incidents (
+        batch_code, vaccine_name, sensor_id, cause, extreme_temp,
+        exposure_duration, notes, photo_url, action_taken,
+        reported_by, reporter_role, facility, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertInc.run(
+      'LOT-POL-2403-B',
+      'Polio Oral nOPV2',
+      'BOX-JBR-02',
+      'Kerusakan Unit Kompresor Chiller',
+      9.4,
+      '45 Menit',
+      'Terdeteksi ekskursi suhu di atas batas aman 8°C selama pengiriman rute Surabaya-Jember.',
+      '',
+      'Karantina Sementara untuk Uji Laboratorium Dinkes',
+      'Petugas Gudang Farmasi',
+      'gudang',
+      'UPTD Gudang Farmasi Surabaya',
+      'Terkarantina'
+    );
+  }
+
+  console.log('[Seed] Database successfully seeded with roles, regions, permissions, users, batches, and incidents.');
 }
 
 if (require.main === module) {

@@ -16,7 +16,7 @@ import com.kms.katalon.core.webui.keyword.WebUiBuiltInKeywords as WebUI
 import com.kms.katalon.core.windows.keyword.WindowsBuiltinKeywords as Windows
 import internal.GlobalVariable as GlobalVariable
 
-WebUI.comment('=== TC06: Pelacakan Posisi GPS Live Armada Logistik pada Peta (PBI 14 Aron) ===')
+WebUI.comment('=== TC07: Pelacakan Posisi GPS Live Armada Logistik pada Peta (PBI 14 Aron) ===')
 WebUI.openBrowser('')
 WebUI.maximizeWindow()
 WebUI.navigateToUrl(GlobalVariable.BASE_URL)

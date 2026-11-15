@@ -138,6 +138,24 @@ function initDb() {
       FOREIGN KEY (outbound_id) REFERENCES outbound_transactions(id) ON DELETE CASCADE,
       FOREIGN KEY (batch_id) REFERENCES batches(id)
     );
+
+    CREATE TABLE IF NOT EXISTS temperature_incidents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_code VARCHAR(50) NOT NULL,
+      vaccine_name VARCHAR(100),
+      sensor_id VARCHAR(50),
+      cause VARCHAR(150) NOT NULL,
+      extreme_temp REAL NOT NULL,
+      exposure_duration VARCHAR(50) NOT NULL,
+      notes TEXT,
+      photo_url TEXT,
+      action_taken VARCHAR(100) NOT NULL DEFAULT 'Karantina Sementara',
+      reported_by VARCHAR(150),
+      reporter_role VARCHAR(50),
+      facility VARCHAR(150),
+      status VARCHAR(50) NOT NULL DEFAULT 'Terkarantina',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 
   try {
