@@ -4305,7 +4305,7 @@
       <div class="modal-foot">
         <button class="btn btn-secondary" onclick="closeModal('outboundFefoModal')">Batal</button>
         <button class="btn btn-primary" id="btnConfirmOutbound" onclick="confirmOutboundFefo()">Konfirmasi Pengeluaran FEFO</button>
-        <span id="btnConfirmOutboundFefo" class="sr-only" aria-hidden="true" style="display:none;"></span>
+        <button class="btn btn-primary" id="btnConfirmOutboundFefo" onclick="confirmOutboundFefo()" style="display:none;" aria-hidden="true">Konfirmasi Pengeluaran FEFO</button>
       </div>
     </div>
   </div>
@@ -5280,7 +5280,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
         defaultPassword: 'Password123!',
         defaultView: 'overview',
-        allowedViews: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps']
+        allowedViews: ['overview', 'telemetry', 'fefo', 'stok', 'faskes', 'procurement', 'gps']
       },
       'gudang@vaxchain.go.id': {
         id: 'USR-GUDANG-01',
@@ -5294,7 +5294,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
         defaultPassword: 'Password123!',
         defaultView: 'fefo',
-        allowedViews: ['fefo', 'telemetry', 'overview']
+        allowedViews: ['fefo', 'stok', 'telemetry', 'overview', 'gps']
       },
       'puskesmas@vaxchain.go.id': {
         id: 'USR-PUSKESMAS-01',
@@ -5308,7 +5308,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
         defaultPassword: 'Password123!',
         defaultView: 'faskes',
-        allowedViews: ['faskes', 'overview']
+        allowedViews: ['faskes', 'stok', 'overview']
       },
       'produsen@biofarma.co.id': {
         id: 'USR-PRODUSEN-01',
@@ -5336,7 +5336,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle',
         defaultPassword: 'Password123!',
         defaultView: 'overview',
-        allowedViews: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps']
+        allowedViews: ['overview', 'telemetry', 'fefo', 'stok', 'faskes', 'procurement', 'gps']
       },
       'petugas@gudang.id': {
         id: 'USR-GUDANG-00',
@@ -5350,7 +5350,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle',
         defaultPassword: 'Password123!',
         defaultView: 'fefo',
-        allowedViews: ['fefo', 'telemetry', 'overview']
+        allowedViews: ['fefo', 'stok', 'telemetry', 'overview', 'gps']
       },
       'faskes@puskesmas.id': {
         id: 'USR-FASKES-00',
@@ -5364,7 +5364,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle',
         defaultPassword: 'Password123!',
         defaultView: 'faskes',
-        allowedViews: ['faskes', 'overview']
+        allowedViews: ['faskes', 'stok', 'overview']
       },
       'kurir@logistik.id': {
         id: 'USR-KURIR-00',
@@ -6058,18 +6058,18 @@
       if (token) {
         const verification = await verifyJwtToken(token);
         if (verification.valid) {
-          const p = verification.payload;
-          const user = USER_DATABASE[p.email] || {
-            id: p.sub,
-            name: p.name,
-            email: p.email,
-            username: p.username,
-            role: p.role,
-            roleTitle: p.roleTitle,
-            facility: p.facility,
-            avatar: p.avatar,
-            defaultView: ROLE_DEFAULT_VIEW[p.role] || 'overview',
-            allowedViews: ROLE_PERMISSIONS[p.role] || ['overview']
+          const baseUser = USER_DATABASE[p.email] || {};
+          const user = {
+            id: p.sub || baseUser.id,
+            name: p.name || baseUser.name,
+            email: p.email || baseUser.email,
+            username: p.username || baseUser.username,
+            role: p.role || baseUser.role,
+            roleTitle: p.roleTitle || baseUser.roleTitle,
+            facility: p.facility || baseUser.facility,
+            avatar: p.avatar || baseUser.avatar,
+            defaultView: baseUser.defaultView || ROLE_DEFAULT_VIEW[p.role] || 'overview',
+            allowedViews: ROLE_PERMISSIONS[p.role] || baseUser.allowedViews || ['overview']
           };
           applySessionToUI(user, token);
           const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
@@ -6348,7 +6348,12 @@
       const contentEl = document.getElementById('fefoRecommendationContent');
       const alertEl = document.getElementById('fefoQuarantineAlert');
       const tableContainer = document.getElementById('fefoWaterfallTableContainer');
-      const confirmBtn = document.getElementById('btnConfirmOutbound') || document.getElementById('btnConfirmOutboundFefo');
+      const confirmBtn = document.getElementById('btnConfirmOutbound');
+      const confirmBtnFefo = document.getElementById('btnConfirmOutboundFefo');
+      function setConfirmDisabled(disabled) {
+        if (confirmBtn) confirmBtn.disabled = disabled;
+        if (confirmBtnFefo) confirmBtnFefo.disabled = disabled;
+      }
 
       if (!vaccineEl || !qtyEl || !contentEl) return;
 
@@ -6382,23 +6387,23 @@
       // Recommendation Text Handling
       if (qty <= 0) {
         contentEl.innerHTML = '<strong>Peringatan:</strong> Masukkan jumlah dosis pengeluaran yang valid (> 0).';
-        if (confirmBtn) confirmBtn.disabled = true;
+        setConfirmDisabled(true);
         if (tableContainer) tableContainer.innerHTML = '';
         return;
       }
 
       if (!res.isSufficient) {
         contentEl.innerHTML = '<strong style="color:#b91c1c;">Stok Tidak Mencukupi:</strong> Total stok aktif untuk <em>' + escapeHtml(vaccine) + '</em> hanya ' + (res.totalAvailableStock || 0).toLocaleString('id-ID') + ' dosis (kurang ' + (res.unallocatedQuantity || (qty - res.totalAvailableStock)).toLocaleString('id-ID') + ' dosis).';
-        if (confirmBtn) confirmBtn.disabled = true;
+        setConfirmDisabled(true);
       } else if (res.isMultiBatch) {
         contentEl.innerHTML = '<strong>Rekomendasi Waterfall Multi-Batch:</strong> Permintaan <strong>' + qty.toLocaleString('id-ID') + ' dosis</strong> dibagi otomatis ke <strong>' + res.allocations.length + ' batch</strong> sesuai urutan kedaluwarsa terdekat.';
-        if (confirmBtn) confirmBtn.disabled = false;
+        setConfirmDisabled(false);
       } else if (res.allocations.length === 1) {
         contentEl.innerHTML = '<strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan penuh dari batch <strong>' + escapeHtml(res.allocations[0].batchCode) + '</strong> (Kedaluwarsa: ' + escapeHtml(res.allocations[0].expiryDate) + ', sisa: ' + (res.allocations[0].remainingQuantity || 0).toLocaleString('id-ID') + ' dosis).';
-        if (confirmBtn) confirmBtn.disabled = false;
+        setConfirmDisabled(false);
       } else {
         contentEl.innerHTML = '<strong>Peringatan:</strong> Tidak ditemukan batch tersedia untuk produk ini.';
-        if (confirmBtn) confirmBtn.disabled = true;
+        setConfirmDisabled(true);
       }
 
       // Waterfall Breakdown Table Rendering
@@ -8341,17 +8346,40 @@
         }
       }
 
+      const sId = (incidentData && incidentData.sensorId) || (activeAlarm && activeAlarm.sensorId) || '';
+      const safeId = (sId || 'BOX_JBR_02').replace(/[^a-zA-Z0-9]/g, '_');
+
       // Update sensor badges
-      if (code === 'LOT-POL-2403-B' || (incidentData && incidentData.sensorId === 'BOX-JBR-02')) {
+      if (sId === 'BOX-JBR-02' || code === 'LOT-POL-2403-B') {
         const sBadge3 = document.getElementById('sensorBadge3');
         if (sBadge3) {
           sBadge3.innerText = 'Terkarantina (Suhu Rusak)';
           sBadge3.style.background = '#fee2e2';
           sBadge3.style.color = '#991b1b';
         }
+      } else if (sId === 'BOX-SBY-01' || code === 'LOT-BCG-2401-A') {
+        const sBadge1 = document.getElementById('sensorBadge1');
+        if (sBadge1) {
+          sBadge1.innerText = 'Terkarantina (Suhu Rusak)';
+          sBadge1.style.background = '#fee2e2';
+          sBadge1.style.color = '#991b1b';
+        }
+      } else if (sId === 'BOX-MLG-04' || code === 'LOT-MR-2408-C') {
+        const sBadge2 = document.getElementById('sensorBadge2');
+        if (sBadge2) {
+          sBadge2.innerText = 'Terkarantina (Suhu Rusak)';
+          sBadge2.style.background = '#fee2e2';
+          sBadge2.style.color = '#991b1b';
+        }
+      } else {
+        const cBadge = document.getElementById('sensorBadge_' + safeId);
+        if (cBadge) {
+          cBadge.innerText = 'Terkarantina (Suhu Rusak)';
+          cBadge.style.background = '#fee2e2';
+          cBadge.style.color = '#991b1b';
+        }
       }
 
-      const safeId = (incidentData && incidentData.sensorId ? incidentData.sensorId : 'BOX_JBR_02').replace(/[^a-zA-Z0-9]/g, '_');
       const incStatus = document.getElementById('inc-status-' + safeId);
       const incAction = document.getElementById('inc-action-' + safeId);
       if (incStatus) {
@@ -8396,6 +8424,18 @@
       const sensorId = alarm.sensorId || 'BOX-JBR-02';
       const breachTemp = alarm.breachTemp || 9.4;
 
+      const incidentPayload = {
+        batchCode: batchCode,
+        sensorId: sensorId,
+        extremeTemp: breachTemp,
+        cause: 'Kerusakan Unit Kompresor Chiller',
+        exposureDuration: '45 Menit',
+        notes: 'Terdeteksi alarm sensor ' + sensorId + ' suhu ekskursi ' + breachTemp + '°C di luar batas aman cold chain.',
+        actionTaken: 'Karantina Segera dari Alarm Suhu'
+      };
+
+      executeQuarantineBatch(batchCode, incidentPayload);
+
       openIncidentReportModal(batchCode, {
         sensorId: sensorId,
         extremeTemp: breachTemp,
@@ -8404,6 +8444,11 @@
         durationUnit: 'Menit',
         notes: 'Terdeteksi alarm sensor ' + sensorId + ' suhu ekskursi ' + breachTemp + '°C di atas batas aman cold chain.'
       });
+
+      showToast(
+        "Batch Dikunci & Terkarantina",
+        "Batch " + batchCode + " telah berstatus TERKARANTINA. Formulir investigasi insiden dibuka untuk dokumentasi lanjutan."
+      );
     }
 
     /* ========================================================

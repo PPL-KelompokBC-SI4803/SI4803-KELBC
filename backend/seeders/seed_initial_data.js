@@ -61,7 +61,8 @@ function seedDatabase() {
     { id: 9, action: 'read', resource: 'gps' },
     { id: 10, action: 'write', resource: 'inbound' },
     { id: 11, action: 'read', resource: 'outbound' },
-    { id: 12, action: 'write', resource: 'outbound' }
+    { id: 12, action: 'write', resource: 'outbound' },
+    { id: 13, action: 'read', resource: 'stok' }
   ];
 
   const insertPermission = db.prepare(`
@@ -78,11 +79,11 @@ function seedDatabase() {
 
   // 4. Seed Role Permissions
   const rolePermissionsMap = {
-    1: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], // dinkes (full access)
-    2: [1, 2, 3, 4, 10, 11, 12],                 // gudang (fefo, telemetry, inbound, outbound, overview)
-    3: [1, 5, 6],                        // puskesmas (faskes, overview)
-    4: [1, 2, 9],                        // kurir (telemetry, gps, overview)
-    5: [1, 7, 8]                         // produsen (procurement, overview)
+    1: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], // dinkes (full access)
+    2: [1, 2, 3, 4, 9, 10, 11, 12, 13],             // gudang (fefo, telemetry, inbound, outbound, overview, gps, stok)
+    3: [1, 5, 6, 13],                               // puskesmas (faskes, stok, overview)
+    4: [1, 2, 9],                                   // kurir (telemetry, gps, overview)
+    5: [1, 7, 8]                                    // produsen (procurement, overview)
   };
 
   const insertRolePerm = db.prepare(`
