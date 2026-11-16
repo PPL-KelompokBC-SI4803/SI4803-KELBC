@@ -43,14 +43,21 @@ const liveReloadScript = `
 `;
 
 function notifyReload() {
-  for (const client of sseClients) {
+  for (const client of Array.from(sseClients)) {
     try {
-      client.write('data: reload\n\n');
+      client.write('data: reload\n\n', (err) => {
+        if (err) sseClients.delete(client);
+      });
     } catch (e) {
       sseClients.delete(client);
     }
   }
 }
+
+process.on('uncaughtException', (err) => {
+  if (err.code === 'ECONNRESET' || err.code === 'EPIPE' || err.code === 'ERR_STREAM_DESTROYED') return;
+  console.warn('[DevServer] Warning:', err.message);
+});
 
 // Watch directory for hot reload
 let debounceTimer = null;
@@ -92,6 +99,7 @@ const server = http.createServer((req, res) => {
     res.write(': connected\n\n');
     sseClients.add(res);
 
+    res.on('error', () => { sseClients.delete(res); });
     req.on('close', () => {
       sseClients.delete(res);
     });
