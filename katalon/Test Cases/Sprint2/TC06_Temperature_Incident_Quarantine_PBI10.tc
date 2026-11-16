@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>Verifikasi pelaporan insiden suhu, penguncian batch ke status Terkarantina, dan pemblokiran otomatis seluruh transaksi FEFO/distribusi (PBI 10 / PPLBC-10 Maulana)</description>
+   <name>TC06_Temperature_Incident_Quarantine_PBI10</name>
+   <tag>sprint2, quarantine, pbi10, maulana, incident, cold-chain</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>8269d9c2-7b58-4ca7-9e73-b5f7e34ef010</testCaseGuid>
+</TestCaseEntity>
+

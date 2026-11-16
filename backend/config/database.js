@@ -40,6 +40,13 @@ try {
   try {
     const Database = require('better-sqlite3');
     db = new Database(DB_PATH);
+    const origTx = db.transaction.bind(db);
+    db.transaction = function (fn) {
+      const tx = origTx(fn);
+      return function (...args) {
+        return tx.immediate(...args);
+      };
+    };
     console.log('[Database] Connected using better-sqlite3 engine');
   } catch (e2) {
     console.error('[Database Error] Failed to initialize SQLite engine:', e1.message, e2.message);
@@ -106,6 +113,47 @@ function initDb() {
       arrival_temp REAL NOT NULL,
       chamber VARCHAR(50) NOT NULL,
       status VARCHAR(50) NOT NULL DEFAULT 'Tersedia',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS outbound_transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      outbound_code VARCHAR(50) NOT NULL UNIQUE,
+      vaccine_name VARCHAR(100) NOT NULL,
+      destination_facility VARCHAR(150) NOT NULL,
+      total_quantity INTEGER NOT NULL,
+      notes TEXT,
+      allocated_by_user_id INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (allocated_by_user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS outbound_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      outbound_id INTEGER NOT NULL,
+      batch_id INTEGER NOT NULL,
+      batch_code VARCHAR(50) NOT NULL,
+      allocated_quantity INTEGER NOT NULL,
+      batch_expiry_date TEXT NOT NULL,
+      FOREIGN KEY (outbound_id) REFERENCES outbound_transactions(id) ON DELETE CASCADE,
+      FOREIGN KEY (batch_id) REFERENCES batches(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS temperature_incidents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_code VARCHAR(50) NOT NULL,
+      vaccine_name VARCHAR(100),
+      sensor_id VARCHAR(50),
+      cause VARCHAR(150) NOT NULL,
+      extreme_temp REAL NOT NULL,
+      exposure_duration VARCHAR(50) NOT NULL,
+      notes TEXT,
+      photo_url TEXT,
+      action_taken VARCHAR(100) NOT NULL DEFAULT 'Karantina Sementara',
+      reported_by VARCHAR(150),
+      reporter_role VARCHAR(50),
+      facility VARCHAR(150),
+      status VARCHAR(50) NOT NULL DEFAULT 'Terkarantina',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);

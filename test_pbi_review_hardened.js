@@ -35,7 +35,7 @@ async function getWsUrl() {
     try {
       const res = await fetch('http://127.0.0.1:9226/json');
       const tabs = await res.json();
-      const target = tabs.find(t => t.url.includes('index.html') || t.type === 'page');
+      const target = tabs.find(t => (t.url && t.url.includes('index.html')) || (t.title && t.title.includes('VaxChain')));
       if (target && target.webSocketDebuggerUrl) {
         return target.webSocketDebuggerUrl;
       }

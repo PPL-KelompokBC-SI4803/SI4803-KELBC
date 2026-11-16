@@ -36,7 +36,7 @@ async function getWsUrl() {
     try {
       const res = await fetch('http://127.0.0.1:9227/json');
       const tabs = await res.json();
-      const target = tabs.find(t => t.url.includes('index.html') || t.type === 'page');
+      const target = tabs.find(t => (t.url && t.url.includes('index.html')) || (t.title && t.title.includes('VaxChain')));
       if (target && target.webSocketDebuggerUrl) {
         return target.webSocketDebuggerUrl;
       }
@@ -78,6 +78,17 @@ async function run() {
     console.log('=============================================');
 
     // 1A: Check initial login screen state
+    await sendCommand('Runtime.evaluate', {
+      expression: `(function() {
+        if (typeof handleLogout === 'function' && (state.currentUser || localStorage.getItem('vaxchain_jwt_token'))) {
+          handleLogout();
+        } else {
+          localStorage.clear();
+          sessionStorage.clear();
+        }
+      })()`
+    });
+
     const loginRoleCheck = await sendCommand('Runtime.evaluate', {
       expression: `(function() {
         const dinkesPill = document.getElementById('demoPill-dinkes');

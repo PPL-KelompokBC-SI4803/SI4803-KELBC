@@ -6,15 +6,15 @@ const { JWT_SECRET } = require('../middlewares/authMiddleware');
 const ROLE_VIEWS_CONFIG = {
   dinkes: {
     defaultView: 'overview',
-    allowedViews: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps']
+    allowedViews: ['overview', 'telemetry', 'fefo', 'stok', 'faskes', 'procurement', 'gps']
   },
   gudang: {
     defaultView: 'fefo',
-    allowedViews: ['fefo', 'telemetry', 'overview']
+    allowedViews: ['fefo', 'stok', 'telemetry', 'overview', 'gps']
   },
   puskesmas: {
     defaultView: 'faskes',
-    allowedViews: ['faskes', 'overview']
+    allowedViews: ['faskes', 'stok', 'overview']
   },
   kurir: {
     defaultView: 'telemetry',

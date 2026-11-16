@@ -14,6 +14,7 @@
     <script src="public/js/modules/auth.js"></script>
     <script src="public/js/modules/fefo.js"></script>
     <script src="public/js/modules/inbound.js"></script>
+    <script src="public/js/modules/incident.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     /* ========================================================
@@ -677,6 +678,201 @@
       text-overflow: ellipsis;
     }
 
+    .telemetry-chart-panel {
+      margin-top: 16px;
+    }
+
+    .telemetry-chart-toolbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border-light);
+      flex-wrap: wrap;
+    }
+
+    .telemetry-chart-controls {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .telemetry-chart-controls .form-group {
+      min-width: 190px;
+    }
+
+    .telemetry-chart-current {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+
+    .telemetry-chart-current-value {
+      color: var(--text-main);
+      font-size: 21px;
+      font-weight: 700;
+      font-feature-settings: "tnum";
+    }
+
+    .telemetry-chart-status {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--temp-safe-border);
+      border-radius: 999px;
+      padding: 3px 9px;
+      color: var(--temp-safe);
+      background: var(--temp-safe-bg);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .telemetry-chart-status.is-unsafe {
+      border-color: var(--temp-danger-border);
+      color: var(--temp-danger);
+      background: var(--temp-danger-bg);
+    }
+
+    .telemetry-chart-meta {
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+
+    .telemetry-chart-wrap {
+      position: relative;
+      padding: 12px 18px 8px;
+    }
+
+    .telemetry-chart-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-height: 220px;
+      overflow: visible;
+      touch-action: pan-y;
+    }
+
+    .telemetry-chart-gridline {
+      stroke: var(--border-light);
+      stroke-width: 1;
+    }
+
+    .telemetry-chart-axis {
+      fill: var(--text-muted);
+      font-size: 11px;
+    }
+
+    .telemetry-chart-safe-zone {
+      fill: rgba(5, 150, 105, 0.1);
+    }
+
+    .telemetry-chart-threshold {
+      stroke: #059669;
+      stroke-width: 1.2;
+      stroke-dasharray: 5 4;
+    }
+
+    .telemetry-chart-line {
+      fill: none;
+      stroke: #0d9488;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .telemetry-chart-point {
+      fill: #0d9488;
+      stroke: #ffffff;
+      stroke-width: 1.5;
+    }
+
+    .telemetry-chart-point.is-unsafe {
+      fill: #dc2626;
+    }
+
+    .telemetry-chart-tooltip {
+      position: absolute;
+      z-index: 2;
+      display: none;
+      min-width: 190px;
+      max-width: calc(100% - 24px);
+      padding: 9px 11px;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      background: #ffffff;
+      box-shadow: var(--shadow-md);
+      color: var(--text-body);
+      font-size: 11px;
+      line-height: 1.6;
+      pointer-events: none;
+    }
+
+    .telemetry-chart-tooltip strong {
+      color: var(--text-main);
+    }
+
+    .telemetry-chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 0 18px 14px;
+      color: var(--text-muted);
+      font-size: 10.5px;
+      flex-wrap: wrap;
+    }
+
+    .telemetry-legend-key {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .telemetry-legend-line {
+      width: 18px;
+      border-top: 2px solid #0d9488;
+    }
+
+    .telemetry-legend-zone {
+      width: 14px;
+      height: 10px;
+      border: 1px solid rgba(5, 150, 105, 0.3);
+      background: rgba(5, 150, 105, 0.1);
+    }
+
+    .telemetry-legend-unsafe {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #dc2626;
+    }
+
+    @media (max-width: 600px) {
+      .telemetry-chart-toolbar {
+        align-items: stretch;
+      }
+
+      .telemetry-chart-controls {
+        width: 100%;
+      }
+
+      .telemetry-chart-controls .form-group {
+        flex: 1;
+      }
+
+      .telemetry-chart-current {
+        width: 100%;
+        margin-left: 0;
+        justify-content: flex-start;
+      }
+
+      .telemetry-chart-wrap {
+        padding-right: 10px;
+        padding-left: 6px;
+      }
+    }
+
     .sensor-footer {
       display: flex;
       align-items: center;
@@ -870,6 +1066,180 @@
       margin-top: 2px;
     }
 
+    /* PBI 14: INTERACTIVE FLEET GPS MAP & CONTROLS */
+    .gps-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .gps-filter-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .gps-filter-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-surface);
+      border-radius: 20px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+    .gps-filter-btn:hover {
+      background: var(--bg-subtle);
+      color: var(--text-main);
+    }
+    .gps-filter-btn.active {
+      background: var(--primary-light);
+      border-color: var(--primary);
+      color: var(--primary-dark);
+      font-weight: 600;
+    }
+    .gps-filter-count {
+      display: inline-block;
+      padding: 1px 6px;
+      background: rgba(0,0,0,0.06);
+      border-radius: 10px;
+      font-size: 10px;
+    }
+    .gps-map-wrapper {
+      position: relative;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-card);
+    }
+    .gps-map-header {
+      padding: 12px 16px;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border-light);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .gps-map-header-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .gps-map-controls {
+      position: absolute;
+      top: 56px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 10;
+    }
+    .gps-map-btn {
+      width: 32px;
+      height: 32px;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: bold;
+      color: var(--text-main);
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      transition: all 0.15s ease;
+    }
+    .gps-map-btn:hover {
+      background: var(--bg-subtle);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .gps-map-legend {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 11px;
+      display: flex;
+      gap: 14px;
+      z-index: 10;
+      backdrop-filter: blur(4px);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    }
+    .gps-legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-body);
+    }
+    .gps-legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .gps-marker-truck {
+      cursor: pointer;
+      transition: transform 0.2s ease;
+    }
+    .gps-marker-truck:hover {
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.25));
+    }
+    @keyframes radarPulse {
+      0% { r: 8px; opacity: 0.8; }
+      100% { r: 24px; opacity: 0; }
+    }
+    .radar-pulse {
+      animation: radarPulse 2s infinite ease-out;
+    }
+    .gps-card.focused {
+      border-color: var(--primary) !important;
+      box-shadow: 0 0 0 2px var(--primary-light), 0 4px 12px rgba(13,148,136,0.15) !important;
+    }
+    .gps-card-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-light);
+    }
+    .gps-milestone-step {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+    .gps-milestone-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #cbd5e1;
+    }
+    .gps-milestone-dot.completed {
+      background: var(--primary);
+    }
+    .gps-milestone-dot.active {
+      background: #d97706;
+      box-shadow: 0 0 0 3px rgba(217,119,6,0.2);
+    }
+
     /* INFO CALLOUT BANNER */
     .info-banner {
       background: var(--primary-subtle);
@@ -903,6 +1273,7 @@
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s ease;
+      padding: 16px;
     }
 
     .modal-overlay.active {
@@ -914,10 +1285,16 @@
       background: #ffffff;
       width: 100%;
       max-width: 480px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
       border-radius: var(--radius-md);
       box-shadow: var(--shadow-dropdown);
       border: 1px solid var(--border-color);
       overflow: hidden;
+      position: relative;
+      z-index: 1001;
+      pointer-events: auto;
     }
 
     .modal-head {
@@ -926,6 +1303,11 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-shrink: 0;
+      background: #ffffff;
+      position: sticky;
+      top: 0;
+      z-index: 2;
     }
 
     .modal-head h3 {
@@ -941,6 +1323,9 @@
       gap: 12px;
       font-size: 12.5px;
       color: var(--text-body);
+      max-height: 80vh;
+      overflow-y: auto;
+      flex: 1 1 auto;
     }
 
     .form-group {
@@ -976,6 +1361,10 @@
       align-items: center;
       justify-content: flex-end;
       gap: 8px;
+      flex-shrink: 0;
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
     }
 
     /* VAX-3: validasi form e-Requisition */
@@ -1784,12 +2173,137 @@
       }
     }
 
+    /* ===== PBI 6: DASHBOARD VISUAL STOK ===== */
+.stok-card-safe .metric-number { color: var(--temp-safe); }
+.stok-card-warn .metric-number { color: var(--temp-warning); }
+.stok-card-danger .metric-number { color: var(--temp-danger); }
+.stok-card-safe { border-top: 3px solid var(--temp-safe); }
+.stok-card-warn { border-top: 3px solid var(--temp-warning); }
+.stok-card-danger { border-top: 3px solid var(--temp-danger); }
+.stok-card-total { border-top: 3px solid var(--primary); }
+
+.donut-wrap { display: flex; align-items: center; gap: 24px; padding: 18px; flex-wrap: wrap; justify-content: center; }
+.donut-svg { width: 190px; height: 190px; flex-shrink: 0; }
+.donut-center-num { font-size: 6px; font-weight: 700; fill: var(--text-main); }
+.donut-center-lbl { font-size: 2.6px; fill: var(--text-muted); }
+.chart-legend { display: flex; flex-direction: column; gap: 8px; min-width: 170px; }
+.legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-body); }
+.legend-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.legend-val { margin-left: auto; font-weight: 700; color: var(--text-main); font-feature-settings: "tnum"; }
+
+.bar-chart { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.bar-row-label { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 4px; }
+.bar-row-label span:last-child { color: var(--text-muted); font-weight: 500; }
+.bar-track { display: flex; height: 16px; border-radius: 4px; overflow: hidden; background: var(--bg-subtle); }
+.bar-seg { height: 100%; transition: width 0.3s ease; }
+.seg-aman { background: var(--temp-safe); }
+.seg-kritis { background: var(--temp-warning); }
+.seg-karantina { background: var(--temp-danger); }
+.seg-ed { background: #64748b; }
+.bar-legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 0 18px 16px; font-size: 11.5px; color: var(--text-muted); }
+.chart-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: 12px; }
+
     /* RESPONSIVE */
     @media (max-width: 1100px) {
       .metrics-row { grid-template-columns: repeat(2, 1fr); }
       .telemetry-grid { grid-template-columns: repeat(2, 1fr); }
       .gps-grid { grid-template-columns: 1fr; }
       .grid-two-panels { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 600px) {
+      .sidebar {
+        width: 60px;
+      }
+
+      .brand {
+        justify-content: center;
+        padding: 14px 6px;
+      }
+
+      .brand-meta,
+      .user-meta {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .nav-container {
+        padding: 12px 4px;
+      }
+
+      .nav-group-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .nav-btn {
+        position: relative;
+        justify-content: center;
+        gap: 0;
+        padding: 10px 0;
+      }
+
+      .nav-btn > span:not(.nav-lock-badge) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .nav-btn .nav-lock-badge {
+        position: absolute;
+        top: 0;
+        right: 0;
+        padding: 1px 2px;
+        font-size: 7px;
+      }
+
+      .sidebar-footer {
+        justify-content: center;
+        padding: 12px 4px;
+      }
+
+      .main-canvas {
+        min-width: 0;
+      }
+
+      .topbar,
+      .content-area {
+        padding-right: 12px;
+        padding-left: 12px;
+      }
+
+      .telemetry-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 12px;
+      }
+
+      .telemetry-chart-controls .form-group {
+        min-width: 130px;
+      }
     }
 
     @media (max-width: 480px) {
@@ -1833,6 +2347,99 @@
 .scan-result.err{background:var(--temp-danger-bg);border-color:var(--temp-danger-border)}
 .scan-result-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px}
 .scan-result-grid small{display:block;font-size:11px;color:var(--text-muted);font-weight:600}
+    /* ===== PBI 10 / PPLBC-10: TEMPERATURE INCIDENT & QUARANTINE LOCK ===== */
+    .btn-table-quarantine {
+      color: var(--temp-danger);
+      border-color: var(--temp-danger-border);
+      margin-left: 4px;
+    }
+    .btn-table-quarantine:hover {
+      background: var(--temp-danger-bg);
+      border-color: var(--temp-danger);
+    }
+    .row-quarantined {
+      background-color: rgba(254, 242, 242, 0.45) !important;
+    }
+    .incident-photo-wrap,
+    #incidentPhotoPreviewWrap {
+      max-height: 280px;
+      overflow: hidden;
+      position: relative;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      text-align: center;
+    }
+    .incident-photo-preview,
+    #incidentPhotoPreviewImg,
+    #incidentReportModal img {
+      max-width: 100%;
+      height: auto;
+      max-height: 280px;
+      object-fit: contain;
+      border-radius: var(--radius-sm);
+      display: block;
+      margin: 0 auto;
+    }
+    .incident-meta-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 12px;
+    }
+    .incident-meta-box small {
+      display: block;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .incident-meta-box strong {
+      color: var(--text-main);
+      font-size: 12px;
+    }
+    #incidentReportModal {
+      z-index: 1050;
+    }
+    #incidentReportModal.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    #incidentReportModal .modal-box {
+      max-width: 620px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      z-index: 1051;
+      pointer-events: auto;
+      overflow: hidden;
+    }
+    #incidentReportModal .modal-head {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      flex-shrink: 0;
+      background: #ffffff;
+    }
+    #incidentReportModal .modal-body {
+      max-height: 80vh;
+      overflow-y: auto;
+      flex: 1 1 auto;
+      overscroll-behavior: contain;
+    }
+    #incidentReportModal .modal-foot {
+      position: sticky;
+      bottom: 0;
+      z-index: 10;
+      flex-shrink: 0;
+      background: var(--bg-page);
+    }
   </style>
 </head>
 <body>
@@ -1990,6 +2597,12 @@
             <button class="nav-btn" data-view="fefo" onclick="navigateTo('fefo')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
               <span>Inventaris & FEFO</span>
+            </button>
+          </li>
+          <li>
+            <button class="nav-btn" data-view="stok" onclick="navigateTo('stok')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/></svg>
+              <span>Dashboard Stok</span>
             </button>
           </li>
         </ul>
@@ -2328,6 +2941,10 @@
             <p>Standar rentang keamanan vaksin rantai dingin: +2.0°C hingga +8.0°C</p>
           </div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="openIncidentReportModal()" id="btnOpenIncidentReportTelemetry" style="color:var(--temp-danger); border-color:var(--temp-danger-border);">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+              <span>Lapor Insiden Suhu</span>
+            </button>
             <button class="btn btn-secondary" onclick="simulateTempFluctuation()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
               <span>Simulasi Ping Sensor</span>
@@ -2430,6 +3047,43 @@
               <span>Main Power AC OK</span>
               <span id="sensorTime4">Sensor Statis</span>
             </div>
+          </div>
+        </div>
+
+        <div class="panel telemetry-chart-panel" id="telemetryChartPanel">
+          <div class="telemetry-chart-toolbar">
+            <div class="telemetry-chart-controls">
+              <div class="form-group">
+                <label class="form-label" for="telemetrySensorSelect">Sensor yang dipantau</label>
+                <select class="form-control" id="telemetrySensorSelect">
+                  <option value="BOX-SBY-01">BOX-SBY-01</option>
+                  <option value="BOX-MLG-04">BOX-MLG-04</option>
+                  <option value="BOX-JBR-02">BOX-JBR-02</option>
+                  <option value="COLD-ROOM-SBY">Cold Room SBY</option>
+                </select>
+              </div>
+              <button class="btn btn-secondary" type="button" id="telemetryExportBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+                <span>Unduh CSV</span>
+              </button>
+            </div>
+            <div class="telemetry-chart-current" aria-live="polite">
+              <div>
+                <div class="telemetry-chart-current-value" id="telemetryCurrentTemp">--.-°C</div>
+                <div class="telemetry-chart-meta" id="telemetryCurrentTime">Menunggu data simulasi</div>
+              </div>
+              <span class="telemetry-chart-status" id="telemetryCurrentStatus">SAFE</span>
+            </div>
+          </div>
+          <div class="telemetry-chart-wrap" id="telemetryChartWrap">
+            <svg class="telemetry-chart-svg" id="telemetryChart" viewBox="0 0 800 320" role="img" aria-label="Grafik riwayat suhu sensor"></svg>
+            <div class="telemetry-chart-tooltip" id="telemetryChartTooltip" role="status"></div>
+          </div>
+          <div class="telemetry-chart-legend">
+            <span class="telemetry-legend-key"><span class="telemetry-legend-line"></span>Suhu sensor</span>
+            <span class="telemetry-legend-key"><span class="telemetry-legend-zone"></span>Zona aman +2°C hingga +8°C</span>
+            <span class="telemetry-legend-key"><span class="telemetry-legend-unsafe"></span>Titik UNSAFE</span>
+            <span class="telemetry-chart-meta" id="telemetryDataSource">Simulasi frontend · pembaruan berkala, bukan sensor fisik</span>
           </div>
         </div>
 
@@ -2569,6 +3223,10 @@
             <p>Urutan pengeluaran otomatis berbasis First-Expired, First-Out demi meminimalkan risiko kedaluwarsa</p>
           </div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="openIncidentReportModal()" id="btnOpenIncidentReportFefo" style="color:var(--temp-danger); border-color:var(--temp-danger-border);">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+              <span>Laporkan Insiden & Lock Batch</span>
+            </button>
             <button class="btn btn-secondary" onclick="openScanModal('inbound')" id="btnScanInbound">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
               <span>Scan Barcode / QR</span>
@@ -2608,6 +3266,36 @@
                 </tr>
               </thead>
               <tbody id="fefoTableBody">
+                <tr id="row-VAC-COR-2026-A1">
+                  <td><span class="batch-code">VAC-COR-2026-A1</span></td>
+                  <td><strong>CoronaVac 0.5ml</strong></td>
+                  <td>Cold Room A (2-8°C)</td>
+                  <td><span style="color:#b91c1c; font-weight:600">15 Jun 2026</span></td>
+                  <td><span class="tag tag-fefo-1">FEFO Utama</span></td>
+                  <td class="stock-qty">2.400 Vial</td>
+                  <td><span class="tag tag-fefo-1">Urutan 1 &bull; Alokasi Utama</span></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('VAC-COR-2026-A1', 500)">Alokasi 500</button></td>
+                </tr>
+                <tr id="row-VAC-COR-QUAR-01">
+                  <td><span class="batch-code" style="color:#dc2626; text-decoration:line-through;">VAC-COR-QUAR-01</span></td>
+                  <td><strong>CoronaVac 0.5ml</strong><br><small style="color:#dc2626; font-size:11px;">⚠️ Suhu Tiba Melebihi Batas (+9.5°C)</small></td>
+                  <td>Chamber Karantina</td>
+                  <td>10 Mei 2026</td>
+                  <td><span class="tag" style="background:#fee2e2; color:#dc2626; border-color:#fecaca;">Karantina</span></td>
+                  <td class="stock-qty">1.000 Vial</td>
+                  <td><span class="tag" style="background:#fee2e2; color:#b91c1c; border-color:#fecaca; font-weight:600">Terkarantina (Locked)</span></td>
+                  <td><button class="btn-table-action" disabled style="opacity:0.4; cursor:not-allowed;" title="Batch terkarantina tidak dapat dialokasikan">Terkunci</button></td>
+                </tr>
+                <tr id="row-VAC-COR-2026-A2">
+                  <td><span class="batch-code">VAC-COR-2026-A2</span></td>
+                  <td><strong>CoronaVac 0.5ml</strong></td>
+                  <td>Cold Room A (2-8°C)</td>
+                  <td>20 Sep 2026</td>
+                  <td>128 Hari</td>
+                  <td class="stock-qty">3.000 Vial</td>
+                  <td><span class="tag tag-neutral">Urutan 2 &bull; Multi-Batch Cadangan</span></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('VAC-COR-2026-A2', 1000)">Alokasi 1.000</button></td>
+                </tr>
                 <tr id="row-LOT-BCG-2401-A">
                   <td><span class="batch-code">LOT-BCG-2401-A</span></td>
                   <td><strong>BCG (Bacillus Calmette-Guérin)</strong></td>
@@ -2616,7 +3304,17 @@
                   <td><span class="tag tag-fefo-1">22 Hari Lagi</span></td>
                   <td class="stock-qty">3.450 Vial</td>
                   <td><span class="tag tag-fefo-1">Urutan 1 &bull; Alokasi Utama</span></td>
-                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-BCG-2401-A', 500)">Alokasi 500</button></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-BCG-2401-A', 500)">Alokasi 500</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal('LOT-BCG-2401-A')">Lock</button></td>
+                </tr>
+                <tr id="row-LOT-BCG-2402-B">
+                  <td><span class="batch-code">LOT-BCG-2402-B</span></td>
+                  <td><strong>BCG (Bacillus Calmette-Guérin)</strong></td>
+                  <td>Gudang Regional Surabaya (Chamber 1)</td>
+                  <td>15 Jan 2027</td>
+                  <td>61 Hari Lagi</td>
+                  <td class="stock-qty">2.000 Vial</td>
+                  <td><span class="tag tag-neutral">Urutan 2 &bull; Multi-Batch Cadangan</span></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-BCG-2402-B', 1000)">Alokasi 1.000</button></td>
                 </tr>
                 <tr id="row-LOT-POL-2403-B">
                   <td><span class="batch-code">LOT-POL-2403-B</span></td>
@@ -2626,7 +3324,7 @@
                   <td>96 Hari</td>
                   <td class="stock-qty">12.800 Vial</td>
                   <td><span class="tag tag-neutral">Urutan 2</span></td>
-                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-POL-2403-B', 1000)">Alokasi 1.000</button></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-POL-2403-B', 1000)">Alokasi 1.000</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal('LOT-POL-2403-B')">Lock</button></td>
                 </tr>
                 <tr id="row-LOT-MR-2408-C">
                   <td><span class="batch-code">LOT-MR-2408-C</span></td>
@@ -2636,7 +3334,7 @@
                   <td>263 Hari</td>
                   <td class="stock-qty">8.200 Vial</td>
                   <td><span class="tag tag-neutral">Urutan 3</span></td>
-                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-MR-2408-C', 1000)">Alokasi 1.000</button></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-MR-2408-C', 1000)">Alokasi 1.000</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal('LOT-MR-2408-C')">Lock</button></td>
                 </tr>
                 <tr id="row-LOT-PNT-2410-D">
                   <td><span class="batch-code">LOT-PNT-2410-D</span></td>
@@ -2646,7 +3344,41 @@
                   <td>421 Hari</td>
                   <td class="stock-qty">15.100 Vial</td>
                   <td><span class="tag tag-neutral">Urutan 4</span></td>
-                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-PNT-2410-D', 1000)">Alokasi 1.000</button></td>
+                  <td><button class="btn-table-action" onclick="quickAllocateFefo('LOT-PNT-2410-D', 1000)">Alokasi 1.000</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal('LOT-PNT-2410-D')">Lock</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SUB-PANEL: RIWAYAT PENGELUARAN STOK (OUTBOUND LOGS - PBI 4) -->
+        <div class="panel" id="outboundHistoryPanel" style="margin-top: 24px;">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>
+              <span>Riwayat Pengeluaran Stok Vaksin (Outbound Logs)</span>
+            </div>
+            <span class="tag tag-neutral" id="outboundHistoryCount">0 Transaksi</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="outboundHistoryTable">
+              <thead>
+                <tr>
+                  <th>No. Transaksi</th>
+                  <th>Waktu Alokasi</th>
+                  <th>Produk Vaksin</th>
+                  <th>Total Dosis</th>
+                  <th>Faskes Tujuan</th>
+                  <th>Rincian Batch FEFO</th>
+                  <th>Petugas / Status</th>
+                </tr>
+              </thead>
+              <tbody id="outboundHistoryTableBody">
+                <tr id="row-empty-outbound">
+                  <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 24px;">
+                    Belum ada riwayat pengeluaran stok outbound yang tercatat.
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -2654,6 +3386,77 @@
         </div>
       </section>
 
+      <!-- ==============================================
+     PBI 6: DASHBOARD VISUAL KONDISI STOK & ANALYTIC CARDS
+     ============================================== -->
+<section class="view-content" id="view-stok">
+  <div class="page-header">
+    <div class="page-title-wrap">
+      <h2>Dashboard Kondisi Stok Vaksin</h2>
+      <p>Ringkasan ketersediaan, stok kritis, dan karantina per kategori antigen di gudang</p>
+    </div>
+    <div class="page-actions">
+      <button class="btn btn-secondary" onclick="renderStokDashboard(); showToast('Dashboard Diperbarui', 'Data stok disinkronkan dari inventaris FEFO.')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        <span>Muat Ulang</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="metrics-row">
+    <div class="metric-card stok-card-safe">
+      <div class="metric-top"><span class="metric-label">Total Dosis Aman</span></div>
+      <div class="metric-number" id="stokAman">0 <span class="metric-unit">Dosis</span></div>
+      <div class="metric-sub" id="stokAmanSub">Belum kedaluwarsa, tidak karantina</div>
+    </div>
+    <div class="metric-card stok-card-warn">
+      <div class="metric-top"><span class="metric-label">Stok Kritis Menipis</span></div>
+      <div class="metric-number" id="stokKritis">0 <span class="metric-unit">Dosis</span></div>
+      <div class="metric-sub" id="stokKritisSub">Mendekati ED &lt; 30 hari</div>
+    </div>
+    <div class="metric-card stok-card-danger">
+      <div class="metric-top"><span class="metric-label">Terkarantina</span></div>
+      <div class="metric-number" id="stokKarantina">0 <span class="metric-unit">Dosis</span></div>
+      <div class="metric-sub" id="stokKarantinaSub">Batch terkunci</div>
+    </div>
+    <div class="metric-card stok-card-total">
+      <div class="metric-top"><span class="metric-label">Total Batch Tercatat</span></div>
+      <div class="metric-number" id="stokBatch">0 <span class="metric-unit">Batch</span></div>
+      <div class="metric-sub" id="stokBatchSub">0 kategori antigen</div>
+    </div>
+  </div>
+
+  <div class="grid-two-panels">
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>Proporsi Ketersediaan Stok per Antigen</span></div>
+        <span class="tag tag-neutral">Stok layak pakai</span>
+      </div>
+      <div id="stokDonut"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title"><span>Kondisi Stok per Kategori Antigen</span></div>
+        <span class="tag tag-neutral">Aman / Kritis / Karantina</span>
+      </div>
+      <div id="stokBars"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <div class="panel-title"><span>Batch Perlu Perhatian (ED &lt; 30 Hari / Karantina / Kedaluwarsa)</span></div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Batch</th><th>Antigen</th><th>Kedaluwarsa</th><th>Sisa Waktu</th><th>Jumlah</th><th>Status</th></tr>
+        </thead>
+        <tbody id="stokAttentionBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
 
       <!-- ==============================================
            VIEW 4: PERMINTAAN FASKES
@@ -2665,13 +3468,17 @@
             <p>Verifikasi kuota alokasi oleh Dinkes sebelum agregasi ke Purchase Order Produsen</p>
           </div>
           <div class="page-actions">
+            <button class="btn btn-secondary" onclick="openIncidentReportModal()" id="btnOpenIncidentReportFaskes" style="color:var(--temp-danger); border-color:var(--temp-danger-border);">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+              <span>Lapor Insiden Suhu Faskes</span>
+            </button>
             <button class="btn btn-secondary" onclick="openBastModal()" id="btnOpenBastModalHeader">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-              <button class="btn btn-secondary" onclick="openScanModal('receive')" id="btnScanReceive">
+              <span>Verifikasi BAST Digital</span>
+            </button>
+            <button class="btn btn-secondary" onclick="openScanModal('receive')" id="btnScanReceive">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
               <span>Scan Barcode / QR</span>
-            </button>
-              <span>Verifikasi BAST Digital</span>
             </button>
             <button class="btn btn-primary" onclick="openFaskesReqModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
@@ -2934,176 +3741,408 @@
 
 
       <!-- ==============================================
-           VIEW 6: PELACAKAN ARMADA GPS
+           VIEW 6: PELACAKAN ARMADA GPS (PBI 14 ARON)
            ============================================== -->
       <section class="view-content" id="view-gps">
         <div class="page-header">
           <div class="page-title-wrap">
-            <h2>Pelacakan Armada Logistik GPS Real-Time</h2>
-            <p>Monitoring posisi kendaraan thermo-truck dan suhu pendingin muatan secara langsung</p>
+            <h2>Pelacakan Posisi GPS Live Armada Logistik pada Peta</h2>
+            <p>PBI 14 &bull; Monitoring koordinat real-time thermo-truck, status perjalanan (On Route, Arrived, Delayed), dan estimasi waktu tiba (ETA)</p>
           </div>
           <div class="page-actions">
-            <button class="btn btn-secondary" onclick="simulateGpsPing()">
+            <button class="btn btn-secondary" id="btnAutoTrack" onclick="toggleAutoTrack()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+              <span id="btnAutoTrackText">Auto-Track: Nonaktif</span>
+            </button>
+            <button class="btn btn-secondary" onclick="simulateDelayTrk03()" title="Uji Skenario Keterlambatan Truk 03">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <span>Simulasi Delay TRK-03</span>
+            </button>
+            <button class="btn btn-primary" id="btnPingGps" onclick="simulateGpsPing()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
               <span>Perbarui Posisi GPS</span>
             </button>
           </div>
         </div>
 
-        <div class="gps-grid">
-          
-          <div class="gps-card">
-            <div class="gps-card-top">
-              <div>
-                <div class="gps-vehicle-id">ARMADA-TRK-01 (Surabaya)</div>
-                <div class="gps-vehicle-driver">Driver: Bambang Supriyadi &bull; 0812-3456-7890</div>
-              </div>
-              <span class="tag tag-success">Dalam Perjalanan</span>
-            </div>
-            <div class="sensor-route">Gudang SBY &rarr; Puskesmas Wonokromo & Rungkut</div>
-            <div class="gps-progress-wrap">
-              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
-                <span>Progress Rute</span>
-                <span id="gpsProgress1">68%</span>
-              </div>
-              <div class="gps-progress-bar">
-                <div class="gps-progress-fill" style="width: 68%"></div>
-              </div>
-            </div>
-            <div class="gps-stats">
-              <div>
-                <div class="gps-stat-label">Kecepatan</div>
-                <div class="gps-stat-value">42 km/jam</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Suhu Muatan</div>
-                <div class="gps-stat-value text-safe">3.8°C (Aman)</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Estimasi Tiba</div>
-                <div class="gps-stat-value">25 Menit</div>
-              </div>
-            </div>
+        <!-- STATUS FILTER TOOLBAR (AC 2) -->
+        <div class="gps-toolbar">
+          <div class="gps-filter-group">
+            <span style="font-size:12px; font-weight:600; color:var(--text-muted); margin-right:4px;">Filter Status:</span>
+            <button type="button" class="gps-filter-btn active" id="filterGpsAll" onclick="filterFleet('all')">
+              <span>Semua Armada</span>
+              <span class="gps-filter-count" id="countFleetAll">3</span>
+            </button>
+            <button type="button" class="gps-filter-btn" id="filterGpsOnRoute" onclick="filterFleet('On Route')">
+              <span style="width:8px; height:8px; border-radius:50%; background:var(--temp-safe)"></span>
+              <span>On Route (Dalam Perjalanan)</span>
+              <span class="gps-filter-count" id="countFleetOnRoute">1</span>
+            </button>
+            <button type="button" class="gps-filter-btn" id="filterGpsArrived" onclick="filterFleet('Arrived')">
+              <span style="width:8px; height:8px; border-radius:50%; background:#0d9488"></span>
+              <span>Arrived (Tiba di Lokasi)</span>
+              <span class="gps-filter-count" id="countFleetArrived">1</span>
+            </button>
+            <button type="button" class="gps-filter-btn" id="filterGpsDelayed" onclick="filterFleet('Delayed')">
+              <span style="width:8px; height:8px; border-radius:50%; background:#d97706"></span>
+              <span>Delayed (Waspada Suhu)</span>
+              <span class="gps-filter-count" id="countFleetDelayed">1</span>
+            </button>
           </div>
-
-          <div class="gps-card">
-            <div class="gps-card-top">
-              <div>
-                <div class="gps-vehicle-id">ARMADA-TRK-02 (Malang)</div>
-                <div class="gps-vehicle-driver">Driver: Hendra Kurniawan &bull; 0813-8899-2211</div>
-              </div>
-              <span class="tag tag-teal">Tiba di Faskes</span>
-            </div>
-            <div class="sensor-route">Gudang Malang &rarr; Puskesmas Singosari</div>
-            <div class="gps-progress-wrap">
-              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
-                <span>Progress Rute</span>
-                <span>100%</span>
-              </div>
-              <div class="gps-progress-bar">
-                <div class="gps-progress-fill" style="width: 100%"></div>
-              </div>
-            </div>
-            <div class="gps-stats">
-              <div>
-                <div class="gps-stat-label">Kecepatan</div>
-                <div class="gps-stat-value">0 km/jam</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Suhu Muatan</div>
-                <div class="gps-stat-value text-safe">4.5°C (Aman)</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Status Bongkar</div>
-                <div class="gps-stat-value">BAST Digital</div>
-              </div>
-            </div>
+          <div style="font-size:11.5px; color:var(--text-muted);" id="gpsLastUpdateStamp">
+            Update Terakhir: <strong style="color:var(--text-main);">Baru Saja</strong> &bull; Satelit: <strong style="color:var(--primary);">12 Terkunci</strong>
           </div>
-
-          <div class="gps-card" style="border-color: var(--temp-warning-border)">
-            <div class="gps-card-top">
-              <div>
-                <div class="gps-vehicle-id">ARMADA-TRK-03 (Jember)</div>
-                <div class="gps-vehicle-driver">Driver: Agus Prasetyo &bull; 0815-4422-9900</div>
-              </div>
-              <span class="tag tag-warning">Waspada Suhu</span>
-            </div>
-            <div class="sensor-route">Gudang Jember &rarr; Puskesmas Ambulu</div>
-            <div class="gps-progress-wrap">
-              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
-                <span>Progress Rute</span>
-                <span>35%</span>
-              </div>
-              <div class="gps-progress-bar">
-                <div class="gps-progress-fill" style="width: 35%; background: var(--temp-warning)"></div>
-              </div>
-            </div>
-            <div class="gps-stats">
-              <div>
-                <div class="gps-stat-label">Kecepatan</div>
-                <div class="gps-stat-value">50 km/jam</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Suhu Muatan</div>
-                <div class="gps-stat-value text-warning">7.8°C (&lt;8°C)</div>
-              </div>
-              <div>
-                <div class="gps-stat-label">Estimasi Tiba</div>
-                <div class="gps-stat-value">45 Menit</div>
-              </div>
-            </div>
-          </div>
-
         </div>
 
-        <!-- SIMULATED ROUTE VISUALIZATION -->
-        <div class="panel">
-          <div class="panel-header">
-            <div class="panel-title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-              <span>Visualisasi Koordinat Koridor Logistik Jawa Timur</span>
+        <!-- INTERACTIVE VECTOR GPS MAP CONTAINER (AC 1) -->
+        <div class="gps-map-wrapper" id="gpsMapWrapper">
+          <div class="gps-map-header">
+            <div class="gps-map-header-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px; height:16px; color:var(--primary);"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+              <span>Peta Koordinat Live Koridor Logistik Jawa Timur</span>
+              <span class="tag tag-neutral" style="font-size:10px;">Interaktif &bull; Klik Marker Truk</span>
             </div>
-            <span class="tag tag-neutral">Live Telemetri GPS Active</span>
+            <div style="font-size:11px; color:var(--text-muted);">
+              Sistem Koordinat: WGS-84 &bull; Zoom Level: <span id="mapZoomLevel">100%</span>
+            </div>
           </div>
-          <div style="padding: 24px; background: #ffffff; text-align: center;">
-            <svg viewBox="0 0 800 240" style="width: 100%; max-height: 220px;">
-              <!-- Background Map Outline -->
-              <rect width="800" height="240" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
-              <!-- Route Lines -->
-              <path d="M 150 120 Q 300 60 450 100 T 700 150" fill="none" stroke="#cbd5e1" stroke-width="3" stroke-dasharray="6,6"/>
-              <path d="M 150 120 L 320 80" fill="none" stroke="#0d9488" stroke-width="3"/>
-              <path d="M 450 100 L 600 130" fill="none" stroke="#d97706" stroke-width="3"/>
 
-              <!-- Nodes / Cities -->
-              <!-- Surabaya Hub -->
-              <circle cx="150" cy="120" r="8" fill="#0d9488"/>
-              <text x="150" y="145" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Gudang Regional Surabaya</text>
-              <text x="150" y="160" text-anchor="middle" font-size="10" fill="#64748b">Origin TRK-01</text>
+          <!-- MAP ZOOM & PAN CONTROLS -->
+          <div class="gps-map-controls">
+            <button class="gps-map-btn" onclick="zoomMap(0.15)" title="Perbesar (Zoom In)">+</button>
+            <button class="gps-map-btn" onclick="zoomMap(-0.15)" title="Perkecil (Zoom Out)">&minus;</button>
+            <button class="gps-map-btn" onclick="resetMapZoom()" title="Reset Tampilan Peta" style="font-size:12px;">&#8634;</button>
+          </div>
 
-              <!-- Malang Hub -->
-              <circle cx="450" cy="100" r="8" fill="#0d9488"/>
-              <text x="450" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Gudang Regional Malang</text>
-              <text x="450" y="65" text-anchor="middle" font-size="10" fill="#64748b">Origin TRK-02</text>
+          <!-- MAP FLOATING LEGEND -->
+          <div class="gps-map-legend">
+            <div class="gps-legend-item">
+              <span class="gps-legend-dot" style="background:var(--primary);"></span>
+              <span>Gudang Hub</span>
+            </div>
+            <div class="gps-legend-item">
+              <span class="gps-legend-dot" style="background:#059669;"></span>
+              <span>On Route (Aman)</span>
+            </div>
+            <div class="gps-legend-item">
+              <span class="gps-legend-dot" style="background:#0284c7;"></span>
+              <span>Arrived (Tiba)</span>
+            </div>
+            <div class="gps-legend-item">
+              <span class="gps-legend-dot" style="background:#d97706;"></span>
+              <span>Delayed (Waspada)</span>
+            </div>
+          </div>
 
-              <!-- Jember Hub -->
-              <circle cx="700" cy="150" r="8" fill="#d97706"/>
-              <text x="700" y="175" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">Gudang Regional Jember</text>
-              <text x="700" y="190" text-anchor="middle" font-size="10" fill="#64748b">Waspada TRK-03 (7.8°C)</text>
+          <!-- SVG VECTOR INTERACTIVE MAP -->
+          <div style="padding: 10px; background: #ffffff; text-align: center; overflow: hidden;" id="svgMapContainer">
+            <svg id="interactiveGpsSvg" viewBox="0 0 920 380" style="width: 100%; height: auto; max-height: 380px; transition: transform 0.25s ease;" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="routeSbyGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#0d9488" stop-opacity="0.8"/>
+                  <stop offset="100%" stop-color="#14b8a6" stop-opacity="0.4"/>
+                </linearGradient>
+                <linearGradient id="routeMlgGradient" x1="0%" y1="100%" x2="0%" y2="0%">
+                  <stop offset="0%" stop-color="#0284c7" stop-opacity="0.8"/>
+                  <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.4"/>
+                </linearGradient>
+                <linearGradient id="routeJbrGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#d97706" stop-opacity="0.8"/>
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.4"/>
+                </linearGradient>
+                <filter id="markerShadow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.2"/>
+                </filter>
+              </defs>
 
-              <!-- Moving Vehicle Markers -->
-              <g transform="translate(320, 80)">
-                <circle r="12" fill="#0d9488" opacity="0.2"/>
+              <!-- Map Background Canvas -->
+              <rect width="920" height="380" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+              
+              <!-- Geographical Grid Lines -->
+              <line x1="0" y1="95" x2="920" y2="95" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="0" y1="190" x2="920" y2="190" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="0" y1="285" x2="920" y2="285" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="230" y1="0" x2="230" y2="380" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="460" y1="0" x2="460" y2="380" stroke="#f1f5f9" stroke-width="1"/>
+              <line x1="690" y1="0" x2="690" y2="380" stroke="#f1f5f9" stroke-width="1"/>
+
+              <!-- Main Regional Highway Network -->
+              <path d="M 160 140 Q 300 70 470 120 T 730 180" fill="none" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round"/>
+              <path d="M 470 120 L 470 240 Q 560 270 730 180" fill="none" stroke="#e2e8f0" stroke-width="4" stroke-linecap="round"/>
+
+              <!-- ROUTE 1: Surabaya -> Wonokromo & Rungkut -->
+              <path id="svgRoute1" d="M 160 140 C 210 120, 260 100, 310 90" fill="none" stroke="url(#routeSbyGradient)" stroke-width="4" stroke-dasharray="6,4"/>
+              <!-- Completed portion TRK-01 -->
+              <path d="M 160 140 C 200 126, 230 115, 262 104" fill="none" stroke="#059669" stroke-width="4"/>
+
+              <!-- ROUTE 2: Malang -> Singosari -->
+              <path id="svgRoute2" d="M 470 180 L 470 85" fill="none" stroke="#0284c7" stroke-width="4"/>
+
+              <!-- ROUTE 3: Jember -> Ambulu -->
+              <path id="svgRoute3" d="M 730 180 Q 755 230, 770 280" fill="none" stroke="url(#routeJbrGradient)" stroke-width="4" stroke-dasharray="6,4"/>
+              <!-- Completed portion TRK-03 -->
+              <path d="M 730 180 Q 738 198, 744 215" fill="none" stroke="#d97706" stroke-width="4"/>
+
+              <!-- REGIONAL HUB NODES -->
+              <!-- Surabaya Regional Hub -->
+              <g transform="translate(160, 140)">
+                <circle r="12" fill="#0d9488" opacity="0.15"/>
                 <circle r="6" fill="#0d9488"/>
-                <text x="0" y="-12" text-anchor="middle" font-size="10" font-weight="700" fill="#0d9488">TRK-01 (42 km/h)</text>
+                <text x="0" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Gudang Regional Surabaya</text>
+                <text x="0" y="37" text-anchor="middle" font-size="9" fill="#64748b">-7.2575, 112.7521</text>
               </g>
 
-              <g transform="translate(600, 130)">
-                <circle r="12" fill="#d97706" opacity="0.2"/>
+              <!-- Destination: Puskesmas Wonokromo -->
+              <g transform="translate(310, 90)">
+                <polygon points="0,-8 7,6 -7,6" fill="#059669"/>
+                <text x="0" y="20" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Pusk. Wonokromo</text>
+                <text x="0" y="32" text-anchor="middle" font-size="9" fill="#059669">Tujuan TRK-01 (ETA 25 mnt)</text>
+              </g>
+
+              <!-- Malang Regional Hub -->
+              <g transform="translate(470, 180)">
+                <circle r="12" fill="#0d9488" opacity="0.15"/>
+                <circle r="6" fill="#0d9488"/>
+                <text x="0" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Gudang Regional Malang</text>
+                <text x="0" y="37" text-anchor="middle" font-size="9" fill="#64748b">-7.9666, 112.6326</text>
+              </g>
+
+              <!-- Destination: Puskesmas Singosari -->
+              <g transform="translate(470, 85)">
+                <polygon points="0,-8 7,6 -7,6" fill="#0284c7"/>
+                <text x="0" y="-14" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Pusk. Singosari</text>
+                <text x="0" y="-3" text-anchor="middle" font-size="9" fill="#0284c7">Tiba &bull; Pembongkaran BAST</text>
+              </g>
+
+              <!-- Jember Regional Hub -->
+              <g transform="translate(730, 180)">
+                <circle r="12" fill="#0d9488" opacity="0.15"/>
+                <circle r="6" fill="#0d9488"/>
+                <text x="0" y="-18" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">Gudang Regional Jember</text>
+                <text x="0" y="-5" text-anchor="middle" font-size="9" fill="#64748b">-8.1724, 113.7007</text>
+              </g>
+
+              <!-- Destination: Puskesmas Ambulu -->
+              <g transform="translate(770, 280)">
+                <polygon points="0,-8 7,6 -7,6" fill="#d97706"/>
+                <text x="0" y="20" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">Pusk. Ambulu</text>
+                <text x="0" y="32" text-anchor="middle" font-size="9" fill="#d97706">Tujuan TRK-03 (ETA 45 mnt)</text>
+              </g>
+
+              <!-- LIVE VEHICLE MARKERS -->
+              <!-- TRK-01 (Surabaya -> Wonokromo) -->
+              <g id="svgMarkerARMADATRK01" class="gps-marker-truck" transform="translate(262, 104)" onclick="selectTruckMarker('ARMADA-TRK-01')" filter="url(#markerShadow)">
+                <circle class="radar-pulse" r="14" fill="#059669"/>
+                <circle r="16" fill="#ffffff" stroke="#059669" stroke-width="2.5"/>
+                <circle r="6" fill="#059669"/>
+                <!-- Vehicle Label Badge -->
+                <rect x="-42" y="-32" width="84" height="18" rx="4" fill="#059669"/>
+                <text x="0" y="-20" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">TRK-01 &bull; 42 km/h</text>
+                <rect x="-38" y="16" width="76" height="15" rx="3" fill="#ffffff" stroke="#a7f3d0" stroke-width="1"/>
+                <text x="0" y="27" text-anchor="middle" font-size="8.5" font-weight="700" fill="#059669">+3.8&deg;C &bull; ETA 25m</text>
+              </g>
+
+              <!-- TRK-02 (Malang -> Singosari, Arrived) -->
+              <g id="svgMarkerARMADATRK02" class="gps-marker-truck" transform="translate(470, 85)" onclick="selectTruckMarker('ARMADA-TRK-02')" filter="url(#markerShadow)">
+                <circle r="16" fill="#ffffff" stroke="#0284c7" stroke-width="2.5"/>
+                <circle r="6" fill="#0284c7"/>
+                <rect x="-44" y="-32" width="88" height="18" rx="4" fill="#0284c7"/>
+                <text x="0" y="-20" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">TRK-02 &bull; Tiba (0 km/h)</text>
+                <rect x="-38" y="16" width="76" height="15" rx="3" fill="#ffffff" stroke="#bae6fd" stroke-width="1"/>
+                <text x="0" y="27" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0284c7">+4.5&deg;C &bull; BAST</text>
+              </g>
+
+              <!-- TRK-03 (Jember -> Ambulu, Delayed / Warning) -->
+              <g id="svgMarkerARMADATRK03" class="gps-marker-truck" transform="translate(744, 215)" onclick="selectTruckMarker('ARMADA-TRK-03')" filter="url(#markerShadow)">
+                <circle class="radar-pulse" r="14" fill="#d97706"/>
+                <circle r="16" fill="#ffffff" stroke="#d97706" stroke-width="2.5"/>
                 <circle r="6" fill="#d97706"/>
-                <text x="0" y="-12" text-anchor="middle" font-size="10" font-weight="700" fill="#d97706">TRK-03 (7.8°C)</text>
+                <rect x="-45" y="-32" width="90" height="18" rx="4" fill="#d97706"/>
+                <text x="0" y="-20" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">TRK-03 &bull; 38 km/h</text>
+                <rect x="-42" y="16" width="84" height="15" rx="3" fill="#ffffff" stroke="#fde68a" stroke-width="1"/>
+                <text x="0" y="27" text-anchor="middle" font-size="8.5" font-weight="700" fill="#d97706">+7.8&deg;C &bull; ETA 45m</text>
               </g>
             </svg>
           </div>
+        </div>
+
+        <!-- FLEET CARDS GRID (AC 2 & AC 3) -->
+        <div class="gps-grid" id="gpsFleetCards">
+          
+          <!-- TRUCK 01 -->
+          <div class="gps-card" id="card-ARMADA-TRK-01" data-status="On Route">
+            <div class="gps-card-top">
+              <div>
+                <div class="gps-vehicle-id">ARMADA-TRK-01 &bull; L 9124 AB</div>
+                <div class="gps-vehicle-driver">Driver: Bambang Supriyadi &bull; 0812-3456-7890</div>
+              </div>
+              <span class="tag tag-success" id="badge-ARMADA-TRK-01">On Route</span>
+            </div>
+            <div class="sensor-route">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Gudang SBY &rarr; Puskesmas Wonokromo & Rungkut
+            </div>
+            
+            <div class="gps-progress-wrap">
+              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
+                <span>Progress Pengiriman</span>
+                <span id="gpsProgress1" style="font-weight:600; color:var(--text-main);">68%</span>
+              </div>
+              <div class="gps-progress-bar">
+                <div class="gps-progress-fill" id="gpsProgressFill1" style="width: 68%; background:var(--temp-safe)"></div>
+              </div>
+              <div class="gps-milestone-step">
+                <span class="gps-milestone-dot completed"></span><span>Gudang SBY</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot completed"></span><span>Tol Waru</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot active"></span><strong style="color:var(--text-main);">Wonokromo</strong>
+              </div>
+            </div>
+
+            <div class="gps-stats">
+              <div>
+                <div class="gps-stat-label">Kecepatan</div>
+                <div class="gps-stat-value" id="gpsSpeed1">42 km/jam</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Suhu Cold Box</div>
+                <div class="gps-stat-value text-safe" id="gpsTemp1">+3.8°C (Aman)</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Estimasi Tiba (ETA)</div>
+                <div class="gps-stat-value" id="gpsEta1" style="color:#059669;">25 Menit</div>
+              </div>
+            </div>
+
+            <div class="gps-card-actions">
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="focusTruckOnMap('ARMADA-TRK-01')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="m10 15 5-3-5-3v6Z"/></svg>
+                <span>Fokus di Peta</span>
+              </button>
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="openDriverContactModal('ARMADA-TRK-01')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                <span>Hubungi Driver</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TRUCK 02 -->
+          <div class="gps-card" id="card-ARMADA-TRK-02" data-status="Arrived">
+            <div class="gps-card-top">
+              <div>
+                <div class="gps-vehicle-id">ARMADA-TRK-02 &bull; N 8821 ZA</div>
+                <div class="gps-vehicle-driver">Driver: Hendra Kurniawan &bull; 0813-8899-2211</div>
+              </div>
+              <span class="tag tag-teal" id="badge-ARMADA-TRK-02">Arrived</span>
+            </div>
+            <div class="sensor-route">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px;"><polyline points="20 6 9 17 4 12"/></svg>
+              Gudang Malang &rarr; Puskesmas Singosari
+            </div>
+
+            <div class="gps-progress-wrap">
+              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
+                <span>Progress Pengiriman</span>
+                <span id="gpsProgress2" style="font-weight:600; color:var(--text-main);">100% (Selesai)</span>
+              </div>
+              <div class="gps-progress-bar">
+                <div class="gps-progress-fill" id="gpsProgressFill2" style="width: 100%; background:#0284c7"></div>
+              </div>
+              <div class="gps-milestone-step">
+                <span class="gps-milestone-dot completed"></span><span>Gudang Malang</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot completed"></span><span>Karanglo</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot completed"></span><strong style="color:#0284c7;">Singosari (Tiba)</strong>
+              </div>
+            </div>
+
+            <div class="gps-stats">
+              <div>
+                <div class="gps-stat-label">Kecepatan</div>
+                <div class="gps-stat-value" id="gpsSpeed2">0 km/jam (Parkir)</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Suhu Cold Box</div>
+                <div class="gps-stat-value text-safe" id="gpsTemp2">+4.5°C (Aman)</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Status ETA</div>
+                <div class="gps-stat-value" id="gpsEta2" style="color:#0284c7;">Tiba di Lokasi</div>
+              </div>
+            </div>
+
+            <div class="gps-card-actions">
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="focusTruckOnMap('ARMADA-TRK-02')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="m10 15 5-3-5-3v6Z"/></svg>
+                <span>Fokus di Peta</span>
+              </button>
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="openDriverContactModal('ARMADA-TRK-02')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                <span>Hubungi Driver</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- TRUCK 03 -->
+          <div class="gps-card" id="card-ARMADA-TRK-03" data-status="Delayed" style="border-color: var(--temp-warning-border)">
+            <div class="gps-card-top">
+              <div>
+                <div class="gps-vehicle-id">ARMADA-TRK-03 &bull; P 7412 KQ</div>
+                <div class="gps-vehicle-driver">Driver: Agus Prasetyo &bull; 0815-4422-9900</div>
+              </div>
+              <span class="tag tag-warning" id="badge-ARMADA-TRK-03">Delayed</span>
+            </div>
+            <div class="sensor-route">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              Gudang Jember &rarr; Puskesmas Ambulu
+            </div>
+
+            <div class="gps-progress-wrap">
+              <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted)">
+                <span>Progress Pengiriman</span>
+                <span id="gpsProgress3" style="font-weight:600; color:#d97706;">35%</span>
+              </div>
+              <div class="gps-progress-bar">
+                <div class="gps-progress-fill" id="gpsProgressFill3" style="width: 35%; background: var(--temp-warning)"></div>
+              </div>
+              <div class="gps-milestone-step">
+                <span class="gps-milestone-dot completed"></span><span>Gudang JBR</span>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot active"></span><strong style="color:#d97706;">Balung (Padat)</strong>
+                <span>&rarr;</span>
+                <span class="gps-milestone-dot"></span><span>Ambulu</span>
+              </div>
+            </div>
+
+            <div class="gps-stats">
+              <div>
+                <div class="gps-stat-label">Kecepatan</div>
+                <div class="gps-stat-value" id="gpsSpeed3">38 km/jam</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Suhu Cold Box</div>
+                <div class="gps-stat-value text-warning" id="gpsTemp3">+7.8°C (Waspada)</div>
+              </div>
+              <div>
+                <div class="gps-stat-label">Estimasi Tiba (ETA)</div>
+                <div class="gps-stat-value" id="gpsEta3" style="color:#d97706;">45 Menit (+15m)</div>
+              </div>
+            </div>
+
+            <div class="gps-card-actions">
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px;" onclick="focusTruckOnMap('ARMADA-TRK-03')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><circle cx="12" cy="12" r="10"/><path d="m10 15 5-3-5-3v6Z"/></svg>
+                <span>Fokus di Peta</span>
+              </button>
+              <button class="btn btn-secondary" style="flex:1; font-size:11.5px; padding:6px 8px; border-color:#fde68a; color:#b45309;" onclick="openDriverContactModal('ARMADA-TRK-03')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                <span>Hubungi Driver</span>
+              </button>
+            </div>
+          </div>
+
         </div>
       </section>
 
@@ -3215,35 +4254,58 @@
 
   <!-- MODAL: OUTBOUND ALOKASI FEFO (PBI 4) -->
   <div class="modal-overlay" id="outboundFefoModal">
-    <div class="modal-box">
+    <div class="modal-box" style="max-width: 620px;">
       <div class="modal-head">
-        <h3>Alokasi Pengeluaran Stok Berbasis FEFO</h3>
+        <h3>Alokasi Pengeluaran Stok Berbasis FEFO & Multi-Batch</h3>
         <button class="btn-table-action" onclick="closeModal('outboundFefoModal')">&times;</button>
       </div>
       <div class="modal-body">
-        <p>Sistem otomatis memprioritaskan batch dengan sisa masa kedaluwarsa paling dekat (First-Expired, First-Out).</p>
+        <p style="color:var(--text-muted); font-size:12px; margin-bottom:12px;">Sistem otomatis memprioritaskan batch dengan sisa masa kedaluwarsa paling dekat (First-Expired, First-Out) dan membagi alokasi multi-batch secara transparan jika kuota melebihi satu batch.</p>
         <div class="form-group">
-          <label class="form-label">Pilih Jenis Vaksin</label>
+          <label class="form-label" for="fefoVaccineSelect">Pilih Jenis Vaksin</label>
           <select class="form-select" id="fefoVaccineSelect" onchange="updateFefoRecommendation()">
-            <option value="BCG">BCG (Exp: 15 Nov 2026 - Urutan 1)</option>
-            <option value="Polio">Polio nOPV2 (Exp: 28 Jan 2027 - Urutan 2)</option>
-            <option value="MR">Measles-Rubella (Exp: 14 Jul 2027 - Urutan 3)</option>
+            <option value="CoronaVac 0.5ml">CoronaVac 0.5ml (Multi-Batch Ready)</option>
+            <option value="BCG (Bacillus Calmette-Guérin)">BCG (Bacillus Calmette-Guérin)</option>
+            <option value="Polio Oral nOPV2">Polio Oral nOPV2</option>
+            <option value="Measles-Rubella (MR)">Measles-Rubella (MR)</option>
+            <option value="Pentavalen DPT-HB-Hib">Pentavalen DPT-HB-Hib</option>
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Jumlah Dosis Dikeluarkan</label>
-          <input type="number" class="form-input" id="fefoQtyInput" value="1000">
+          <label class="form-label" for="outboundDestinationFacility">Fasilitas Pelayanan Kesehatan (Faskes) Tujuan</label>
+          <select class="form-select" id="outboundDestinationFacility">
+            <option value="Puskesmas Wonokromo Surabaya">Puskesmas Wonokromo Surabaya</option>
+            <option value="Puskesmas Sukolilo Surabaya">Puskesmas Sukolilo Surabaya</option>
+            <option value="Puskesmas Tambaksari Surabaya">Puskesmas Tambaksari Surabaya</option>
+            <option value="RSUD Dr. Soetomo Surabaya">RSUD Dr. Soetomo Surabaya</option>
+            <option value="Puskesmas Kepanjen Malang">Puskesmas Kepanjen Malang</option>
+            <option value="Puskesmas Ambulu Jember">Puskesmas Ambulu Jember</option>
+          </select>
         </div>
-        <div class="info-banner" id="fefoRecommendationBox">
+        <div class="form-group">
+          <label class="form-label" for="fefoQtyInput">Jumlah Dosis Diminta</label>
+          <input type="number" class="form-input" id="fefoQtyInput" value="3500" min="1" oninput="updateFefoRecommendation()">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="outboundNotesInput">Catatan Distribusi (Opsional)</label>
+          <input type="text" class="form-input" id="outboundNotesInput" placeholder="Contoh: Distribusi rutin program imunisasi dasar bulanan">
+        </div>
+        <div class="info-banner" id="fefoRecommendationBox" style="margin-top:12px;">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <div>
-            <strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-BCG-2401-A</strong> (Kedaluwarsa: 15 Nov 2026, sisa 3.450 vial).
+          <div id="fefoRecommendationContent">
+            <strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch prioritas FEFO.
           </div>
+        </div>
+        <div id="fefoQuarantineAlert" style="display:none; margin-top:10px; padding:10px; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; color:#991b1b; font-size:12px;">
+          <strong>Perhatian:</strong> Ditemukan batch berstatus <em>Terkarantina</em> pada jenis vaksin ini. Batch tersebut telah <strong>diblokir otomatis</strong> dan dilewati dari alokasi FEFO.
+        </div>
+        <div id="fefoWaterfallTableContainer" style="margin-top:12px;">
         </div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-secondary" onclick="closeModal('outboundFefoModal')">Batal</button>
-        <button class="btn btn-primary" onclick="confirmOutboundFefo()">Konfirmasi Pengeluaran FEFO</button>
+        <button class="btn btn-primary" id="btnConfirmOutbound" onclick="confirmOutboundFefo()">Konfirmasi Pengeluaran FEFO</button>
+        <button class="btn btn-primary" id="btnConfirmOutboundFefo" onclick="confirmOutboundFefo()" style="display:none;" aria-hidden="true">Konfirmasi Pengeluaran FEFO</button>
       </div>
     </div>
   </div>
@@ -3961,6 +5023,186 @@
   </div>
 </div>
 
+  <!-- MODAL: DETAIL ARMADA & HUBUNGI DRIVER (PBI 14 ARON) -->
+  <div class="modal-overlay" id="driverContactModal">
+    <div class="modal-box" style="max-width:560px;">
+      <div class="modal-head">
+        <div>
+          <h3 id="modalDriverTitle">Detail Armada Logistik & Kontak Pengemudi</h3>
+          <span style="font-size:11px; color:var(--text-muted);" id="modalDriverSubtitle">PBI 14 &bull; Komunikasi Cepat & Pantauan Telemetri Cold Chain</span>
+        </div>
+        <button class="btn-table-action" onclick="closeDriverContactModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:grid; grid-template-columns: 80px 1fr; gap:16px; align-items:center; padding:12px; background:var(--bg-subtle); border-radius:var(--radius-sm); margin-bottom:14px;">
+          <div style="width:72px; height:72px; border-radius:50%; background:#e2e8f0; display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:700; color:var(--text-muted);" id="modalDriverAvatar">
+            BS
+          </div>
+          <div>
+            <div style="font-size:15px; font-weight:700; color:var(--text-main);" id="modalDriverName">Bambang Supriyadi</div>
+            <div style="font-size:12px; color:var(--text-muted);" id="modalDriverVehicle">Truk Thermo Surabaya &bull; Plat: L 9124 AB</div>
+            <div style="margin-top:4px;">
+              <span class="tag tag-success" id="modalDriverBadge">On Route (Dalam Perjalanan)</span>
+              <span class="tag tag-neutral" id="modalDriverPhone">Telp: 0812-3456-7890</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">
+          <div class="form-group">
+            <label class="form-label">Koordinat GPS Live (WGS-84)</label>
+            <input type="text" class="form-input" id="modalDriverCoords" value="-7.2785, 112.7445" readonly style="font-family:monospace; background:#ffffff;">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Kecepatan & Sisa Waktu (ETA)</label>
+            <input type="text" class="form-input" id="modalDriverEta" value="42 km/jam &bull; 25 Menit" readonly style="background:#ffffff;">
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">
+          <div class="form-group">
+            <label class="form-label">Sensor IoT & Thermo-Box</label>
+            <input type="text" class="form-input" id="modalDriverBox" value="TBX-SBY-01 &bull; SNSR-IOT-091" readonly style="background:#ffffff;">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Suhu Telemetri Aktif</label>
+            <input type="text" class="form-input" id="modalDriverTemp" value="+3.8°C (Rentang Aman +2°C s.d +8°C)" readonly style="background:#ffffff; color:#059669; font-weight:600;">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Manifest Muatan Vaksin Terdaftar</label>
+          <div style="padding:10px 12px; background:#ffffff; border:1px solid var(--border-color); border-radius:6px; font-size:11.5px; color:var(--text-body);" id="modalDriverCargo">
+            12.800 Vial Polio Oral nOPV2 & MR &bull; Alokasi Puskesmas Wonokromo & Rungkut
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeDriverContactModal()">Tutup</button>
+        <button class="btn btn-secondary" onclick="triggerDriverCall()" id="btnCallDriver">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;margin-right:4px;"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span>Panggil via Radio / Telepon</span>
+        </button>
+        <button class="btn btn-primary" onclick="sendEmergencyTempAlert()" id="btnSendAlert">Kirim Instruksi Suhu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==============================================
+       MODAL: LAPORAN INSIDEN SUHU & LOCK KARANTINA BATCH (PBI 10 / PPLBC-10)
+       ============================================== -->
+  <div class="modal-overlay" id="incidentReportModal">
+    <div class="modal-box" style="max-width: 620px; max-height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-head" style="position: sticky; top: 0; z-index: 10; flex-shrink: 0; background: #ffffff;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;color:var(--temp-danger);"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+          <h3 style="margin:0;">Laporan Insiden Suhu & Lock Karantina Batch</h3>
+        </div>
+        <button class="btn-table-action" onclick="closeModal('incidentReportModal')">&times;</button>
+      </div>
+      <div class="modal-body" style="max-height: 80vh; overflow-y: auto; flex: 1 1 auto;">
+        <div class="info-banner" style="background:var(--temp-danger-bg); border-color:var(--temp-danger-border); color:var(--temp-danger); margin-bottom:12px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <div>
+            <strong>Peringatan Keamanan Cold Chain (PBI 10):</strong> Penguncian batch seketika mengubah status inventaris menjadi <strong>Terkarantina</strong>. Seluruh alokasi FEFO dan transaksi distribusi atas batch ini otomatis diblokir demi melindungi keselamatan pasien.
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="incidentBatchSelect">Batch Vaksin Terdampak *</label>
+          <select class="form-select" id="incidentBatchSelect" onchange="onIncidentBatchSelectChange()"></select>
+          <div class="info-banner" id="incidentBatchStockInfo" style="margin-top:6px; font-size:11.5px; display:none;"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="incidentCauseSelect">Akar Penyebab Kerusakan Suhu *</label>
+          <select class="form-select" id="incidentCauseSelect">
+            <option value="">-- Pilih Akar Penyebab Insiden --</option>
+            <option value="Kerusakan Unit Kompresor Chiller">Kerusakan Unit Kompresor Chiller</option>
+            <option value="Pemadaman Listrik Berkepanjangan">Pemadaman Listrik Berkepanjangan</option>
+            <option value="Pintu Cold Room / Thermo-box Terbuka">Pintu Cold Room / Thermo-box Terbuka</option>
+            <option value="Kegagalan Thermostat / Sensor Rusak">Kegagalan Thermostat / Sensor Rusak</option>
+            <option value="Ice-Gel Pack Habis / Meleleh Saat Distribusi">Ice-Gel Pack Habis / Meleleh Saat Distribusi</option>
+            <option value="Human Error / Penanganan Lapangan">Human Error / Penanganan Lapangan</option>
+          </select>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;" class="form-group">
+          <div>
+            <label class="form-label" for="incidentExtremeTemp">Suhu Ekstrem Tercatat (°C) *</label>
+            <input type="number" step="0.1" class="form-input" id="incidentExtremeTemp" placeholder="Misal: 9.4 atau 0.8" oninput="validateIncidentTempInput()">
+            <div class="form-hint" id="incidentTempHint" style="font-size:11px; color:var(--text-muted); margin-top:3px;">Rentang aman cold chain: +2.0°C s.d +8.0°C.</div>
+          </div>
+          <div>
+            <label class="form-label" for="incidentExposureDuration">Durasi Paparan Suhu *</label>
+            <div style="display:flex; gap:6px;">
+              <input type="number" min="1" class="form-input" id="incidentExposureDuration" placeholder="Misal: 45" style="flex:1;">
+              <select class="form-select" id="incidentDurationUnit" style="width:95px;">
+                <option value="Menit">Menit</option>
+                <option value="Jam">Jam</option>
+                <option value="Hari">Hari</option>
+              </select>
+            </div>
+            <div class="form-hint" style="font-size:11px; color:var(--text-muted); margin-top:3px;">Total waktu vaksin terpapar suhu abnormal.</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Bukti Foto / Lampiran Dokumentasi Lapangan</label>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+            <input type="file" id="incidentPhotoInput" accept="image/*" style="display:none;" onchange="handleIncidentPhotoUpload(this)">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('incidentPhotoInput').click()" id="btnUploadPhoto">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Unggah Foto Bukti</span>
+            </button>
+            <button type="button" class="btn btn-secondary" onclick="attachSampleIncidentPhoto()" id="btnSamplePhoto">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+              <span>Lampirkan Contoh Bukti Suhu</span>
+            </button>
+            <span id="incidentPhotoFileName" style="font-size:11px; color:var(--text-muted); max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Belum ada file dipilih</span>
+          </div>
+          <div id="incidentPhotoPreviewWrap" class="incident-photo-wrap" style="display:none; margin-top:6px; position:relative; max-height:280px; overflow:hidden;">
+            <img id="incidentPhotoPreviewImg" class="incident-photo-preview" src="" alt="Bukti Foto Kerusakan Suhu" style="max-width:100%; height:auto; max-height:280px; object-fit:contain; display:block; margin:0 auto;">
+            <button type="button" id="btnRemovePhoto" class="btn btn-secondary btn-table-action" onclick="removeIncidentPhoto()" style="position:absolute; top:6px; right:6px; background:rgba(255,255,255,0.95); font-weight:600; color:var(--temp-danger); z-index:5;">&times; Hapus Foto</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="incidentNotes">Catatan Lapangan & Investigasi Fisik *</label>
+          <textarea class="form-textarea" id="incidentNotes" placeholder="Deskripsikan kondisi fisik kemasan, indikator VVM (Vaccine Vial Monitor), suhu kompresor saat dicek, serta tindakan pengamanan awal..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Tindakan Penguncian Inventaris *</label>
+          <div style="display:flex; flex-direction:column; gap:6px; font-size:12px; background:var(--bg-subtle); padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--border-color);">
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer;">
+              <input type="radio" name="incidentActionTaken" value="Karantina Sementara untuk Uji Laboratorium Dinkes" checked style="margin-top:3px;">
+              <span><strong>Karantina Sementara</strong> &mdash; Batch dibekukan dari distribusi untuk uji laboratorium mutu dan verifikasi BPOM/Dinkes.</span>
+            </label>
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer;">
+              <input type="radio" name="incidentActionTaken" value="Pemusnahan Batch Rusak Total" style="margin-top:3px;">
+              <span><strong>Rekomendasi Pemusnahan</strong> &mdash; Vaksin rusak permanen akibat paparan ekstrem (siapkan Berita Acara Pemusnahan).</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="incident-meta-box">
+          <div><small>Petugas Pelapor</small><strong id="incidentReporterName">-</strong></div>
+          <div><small>Peran Akun</small><strong id="incidentReporterRole">-</strong></div>
+          <div><small>Fasilitas / Lokasi</small><strong id="incidentReporterFacility">-</strong></div>
+          <div><small>Waktu Pelaporan</small><strong id="incidentReportTime">-</strong></div>
+        </div>
+      </div>
+      <div class="modal-foot" style="position: sticky; bottom: 0; z-index: 10; flex-shrink: 0; background: var(--bg-page);">
+        <button class="btn btn-secondary" onclick="closeModal('incidentReportModal')">Batal</button>
+        <button class="btn btn-primary" id="btnConfirmLockQuarantine" onclick="confirmLockBatchAndQuarantine()" style="background:#dc2626; color:#ffffff; border-color:#dc2626;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Lock Batch & Karantina</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST NOTIFICATION -->
   <div class="toast" id="toastNotification">
     <svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
@@ -3985,6 +5227,8 @@
       totalStok: 184250,
       pendingRequests: 14,
       activePOs: 2,
+      quarantinedBatches: {},
+      incidents: [],
       sensors: [
         { id: 'BOX-SBY-01', temp: 3.6, status: 'Aman' },
         { id: 'BOX-MLG-04', temp: 4.8, status: 'Aman' },
@@ -3992,11 +5236,29 @@
         { id: 'COLD-ROOM-SBY', temp: 4.1, status: 'Optimal' }
       ]
     };
+    const TELEMETRY_SENSOR_NAMES = {
+      'BOX-SBY-01': 'BOX-SBY-01',
+      'BOX-MLG-04': 'BOX-MLG-04',
+      'BOX-JBR-02': 'BOX-JBR-02',
+      'COLD-ROOM-SBY': 'Cold Room SBY'
+    };
+    const TELEMETRY_BASELINE_TEMPERATURES = {
+      'BOX-SBY-01': 3.6,
+      'BOX-MLG-04': 4.8,
+      'BOX-JBR-02': 7.8,
+      'COLD-ROOM-SBY': 4.1
+    };
+    const TELEMETRY_HISTORY_LIMIT = 120;
+    const TELEMETRY_UPDATE_INTERVAL_MS = 5000;
+    const telemetryHistory = {};
+    let telemetryUpdateInterval = null;
+    let selectedTelemetrySensor = 'BOX-SBY-01';
 
     const viewTitles = {
       overview: 'Ringkasan Operasional',
       telemetry: 'Pemantauan Suhu IoT',
       fefo: 'Inventaris & FEFO',
+      stok: 'Dashboard Stok',
       faskes: 'Permintaan Faskes',
       procurement: 'Pengadaan Produsen (PO)',
       gps: 'Pelacakan Armada GPS'
@@ -4018,7 +5280,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
         defaultPassword: 'Password123!',
         defaultView: 'overview',
-        allowedViews: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps']
+        allowedViews: ['overview', 'telemetry', 'fefo', 'stok', 'faskes', 'procurement', 'gps']
       },
       'gudang@vaxchain.go.id': {
         id: 'USR-GUDANG-01',
@@ -4032,7 +5294,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
         defaultPassword: 'Password123!',
         defaultView: 'fefo',
-        allowedViews: ['fefo', 'telemetry', 'overview']
+        allowedViews: ['fefo', 'stok', 'telemetry', 'overview', 'gps']
       },
       'puskesmas@vaxchain.go.id': {
         id: 'USR-PUSKESMAS-01',
@@ -4046,7 +5308,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle', // Password123!
         defaultPassword: 'Password123!',
         defaultView: 'faskes',
-        allowedViews: ['faskes', 'overview']
+        allowedViews: ['faskes', 'stok', 'overview']
       },
       'produsen@biofarma.co.id': {
         id: 'USR-PRODUSEN-01',
@@ -4074,7 +5336,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle',
         defaultPassword: 'Password123!',
         defaultView: 'overview',
-        allowedViews: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps']
+        allowedViews: ['overview', 'telemetry', 'fefo', 'stok', 'faskes', 'procurement', 'gps']
       },
       'petugas@gudang.id': {
         id: 'USR-GUDANG-00',
@@ -4088,7 +5350,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle',
         defaultPassword: 'Password123!',
         defaultView: 'fefo',
-        allowedViews: ['fefo', 'telemetry', 'overview']
+        allowedViews: ['fefo', 'stok', 'telemetry', 'overview', 'gps']
       },
       'faskes@puskesmas.id': {
         id: 'USR-FASKES-00',
@@ -4102,7 +5364,7 @@
         passwordHash: '$2a$10$hqBKEES.mXeSPNNDtTLXCOPqSc3Qq1JdOmAttZl/ZLBvPehE8ZFle',
         defaultPassword: 'Password123!',
         defaultView: 'faskes',
-        allowedViews: ['faskes', 'overview']
+        allowedViews: ['faskes', 'stok', 'overview']
       },
       'kurir@logistik.id': {
         id: 'USR-KURIR-00',
@@ -4129,9 +5391,9 @@
     Object.freeze(USER_DATABASE);
 
     const ROLE_PERMISSIONS = {
-      dinkes: ['overview', 'telemetry', 'fefo', 'faskes', 'procurement', 'gps'],
-      gudang: ['fefo', 'telemetry', 'overview'],
-      puskesmas: ['faskes', 'overview'],
+      dinkes: ['overview', 'telemetry', 'fefo', 'stok', 'faskes', 'procurement', 'gps'],
+      gudang: ['fefo', 'stok', 'telemetry', 'overview', 'gps'],
+      puskesmas: ['faskes', 'stok', 'overview'],
       produsen: ['procurement', 'overview'],
       kurir: ['telemetry', 'gps', 'overview']
     };
@@ -4376,6 +5638,10 @@
           view.classList.remove('active');
         }
       });
+
+      if (viewName === 'stok' && typeof renderStokDashboard === 'function') {
+        renderStokDashboard();
+      }
 
       // Update breadcrumb
       const crumb = document.getElementById('currentSectionTitle');
@@ -4792,18 +6058,18 @@
       if (token) {
         const verification = await verifyJwtToken(token);
         if (verification.valid) {
-          const p = verification.payload;
-          const user = USER_DATABASE[p.email] || {
-            id: p.sub,
-            name: p.name,
-            email: p.email,
-            username: p.username,
-            role: p.role,
-            roleTitle: p.roleTitle,
-            facility: p.facility,
-            avatar: p.avatar,
-            defaultView: ROLE_DEFAULT_VIEW[p.role] || 'overview',
-            allowedViews: ROLE_PERMISSIONS[p.role] || ['overview']
+          const baseUser = USER_DATABASE[p.email] || {};
+          const user = {
+            id: p.sub || baseUser.id,
+            name: p.name || baseUser.name,
+            email: p.email || baseUser.email,
+            username: p.username || baseUser.username,
+            role: p.role || baseUser.role,
+            roleTitle: p.roleTitle || baseUser.roleTitle,
+            facility: p.facility || baseUser.facility,
+            avatar: p.avatar || baseUser.avatar,
+            defaultView: baseUser.defaultView || ROLE_DEFAULT_VIEW[p.role] || 'overview',
+            allowedViews: ROLE_PERMISSIONS[p.role] || baseUser.allowedViews || ['overview']
           };
           applySessionToUI(user, token);
           const targetView = user.defaultView || ROLE_DEFAULT_VIEW[user.role] || 'overview';
@@ -4851,7 +6117,12 @@
 
     function openAgregasiModal() { openModal('agregasiModal'); }
     function openInboundModal() { openModal('inboundModal'); }
-    function openOutboundFefoModal() { openModal('outboundFefoModal'); }
+    function openOutboundFefoModal() {
+      openModal('outboundFefoModal');
+      if (typeof updateFefoRecommendation === 'function') {
+        updateFefoRecommendation();
+      }
+    }
 
     // Requisition Approval
     function approveRequisition(btn, name) {
@@ -5012,7 +6283,7 @@
           '<td>' + sisaWaktuHtml + '</td>' +
           '<td class="stock-qty">' + qty.toLocaleString('id-ID') + ' Vial</td>' +
           '<td><span class="tag tag-neutral">Urutan Masuk</span></td>' +
-          '<td><button class="btn-table-action" onclick="quickAllocateFefo(\'' + escapeHtml(code) + '\', 500)">Alokasi 500</button></td>';
+          '<td><button class="btn-table-action" onclick="quickAllocateFefo(\'' + escapeHtml(code) + '\', 500)">Alokasi 500</button><button class="btn-table-action btn-table-quarantine" onclick="openIncidentReportModal(\'' + escapeHtml(code) + '\')">Lock</button></td>';
         tbody.prepend(tr);
       }
 
@@ -5039,46 +6310,315 @@
       }
     }
 
-    // Confirm Outbound FEFO
-    function confirmOutboundFefo() {
-      const vaccine = document.getElementById('fefoVaccineSelect').value;
-      const qty = parseInt(document.getElementById('fefoQtyInput').value, 10) || 1000;
-
-      closeModal('outboundFefoModal');
-      quickAllocateFefo('LOT-BCG-2401-A', qty);
+    // ===== PBI 4 & PBI 10: Outbound FEFO, Multi-Batch Allocation & Quarantine Protection =====
+    function getActiveBatchesFromDOM() {
+      const rows = document.querySelectorAll('#fefoTableBody tr');
+      const batches = [];
+      rows.forEach(r => {
+        const codeEl = r.querySelector('.batch-code');
+        const nameEl = r.querySelector('strong');
+        const qtyEl = r.querySelector('.stock-qty');
+        const isQuarantined = r.innerText.toLowerCase().includes('terkarantina') ||
+                              r.classList.contains('row-quarantined') ||
+                              (typeof isBatchQuarantined === 'function' && codeEl && isBatchQuarantined(codeEl.innerText.trim()));
+        if (codeEl && nameEl && qtyEl) {
+          const code = codeEl.innerText.trim();
+          const name = nameEl.innerText.trim();
+          const qty = parseInt(qtyEl.innerText.replace(/\D/g, ''), 10) || 0;
+          const cells = r.querySelectorAll('td');
+          const expiryText = cells.length >= 4 ? cells[3].innerText.trim() : '';
+          batches.push({
+            batch_code: code,
+            batchCode: code,
+            vaccine_name: name,
+            vaccineName: name,
+            quantity: qty,
+            expiry_date: expiryText,
+            expiryDate: expiryText,
+            status: isQuarantined ? 'Terkarantina' : 'Tersedia'
+          });
+        }
+      });
+      return batches;
     }
 
-    function quickAllocateFefo(batchId, deductQty) {
+    function updateFefoRecommendation() {
+      const vaccineEl = document.getElementById('fefoVaccineSelect');
+      const qtyEl = document.getElementById('fefoQtyInput');
+      const contentEl = document.getElementById('fefoRecommendationContent');
+      const alertEl = document.getElementById('fefoQuarantineAlert');
+      const tableContainer = document.getElementById('fefoWaterfallTableContainer');
+      const confirmBtn = document.getElementById('btnConfirmOutbound');
+      const confirmBtnFefo = document.getElementById('btnConfirmOutboundFefo');
+      function setConfirmDisabled(disabled) {
+        if (confirmBtn) confirmBtn.disabled = disabled;
+        if (confirmBtnFefo) confirmBtnFefo.disabled = disabled;
+      }
+
+      if (!vaccineEl || !qtyEl || !contentEl) return;
+
+      const vaccine = vaccineEl.value;
+      const qty = parseInt(qtyEl.value, 10) || 0;
+
+      const batches = getActiveBatchesFromDOM();
+      const res = (typeof VaxChainFEFO !== 'undefined' && VaxChainFEFO.calculateWaterfall)
+        ? VaxChainFEFO.calculateWaterfall(batches, vaccine, qty)
+        : { isSufficient: false, allocations: [], quarantinedSkipped: [], totalAvailableStock: 0 };
+
+      // Quarantine check via isBatchQuarantined() for matching vaccine batches
+      const matchingBatches = batches.filter(b => (b.vaccine_name === vaccine || b.vaccineName === vaccine));
+      const anyQuarantined = matchingBatches.some(b => typeof isBatchQuarantined === 'function' && isBatchQuarantined(b.batchCode || b.batch_code));
+
+      // Quarantine Alert Handling (PO Decision 1: Waterfall Auto-Skip with #fefoQuarantineAlert)
+      if (alertEl) {
+        if (anyQuarantined || (res.quarantinedSkipped && res.quarantinedSkipped.length > 0)) {
+          alertEl.style.display = 'block';
+          const skippedList = (res.quarantinedSkipped && res.quarantinedSkipped.length > 0)
+            ? res.quarantinedSkipped.map(q => escapeHtml(q.batchCode)).join(', ')
+            : matchingBatches.filter(b => typeof isBatchQuarantined === 'function' && isBatchQuarantined(b.batchCode || b.batch_code)).map(b => escapeHtml(b.batchCode || b.batch_code)).join(', ');
+          alertEl.innerHTML = '<strong>Perhatian Cold Chain (PBI 10):</strong> Batch <strong>' +
+            skippedList +
+            '</strong> berstatus <em>Terkarantina</em> dan diblokir secara otomatis dari pengeluaran FEFO.';
+        } else {
+          alertEl.style.display = 'none';
+        }
+      }
+
+      // Recommendation Text Handling
+      if (qty <= 0) {
+        contentEl.innerHTML = '<strong>Peringatan:</strong> Masukkan jumlah dosis pengeluaran yang valid (> 0).';
+        setConfirmDisabled(true);
+        if (tableContainer) tableContainer.innerHTML = '';
+        return;
+      }
+
+      if (!res.isSufficient) {
+        contentEl.innerHTML = '<strong style="color:#b91c1c;">Stok Tidak Mencukupi:</strong> Total stok aktif untuk <em>' + escapeHtml(vaccine) + '</em> hanya ' + (res.totalAvailableStock || 0).toLocaleString('id-ID') + ' dosis (kurang ' + (res.unallocatedQuantity || (qty - res.totalAvailableStock)).toLocaleString('id-ID') + ' dosis).';
+        setConfirmDisabled(true);
+      } else if (res.isMultiBatch) {
+        contentEl.innerHTML = '<strong>Rekomendasi Waterfall Multi-Batch:</strong> Permintaan <strong>' + qty.toLocaleString('id-ID') + ' dosis</strong> dibagi otomatis ke <strong>' + res.allocations.length + ' batch</strong> sesuai urutan kedaluwarsa terdekat.';
+        setConfirmDisabled(false);
+      } else if (res.allocations.length === 1) {
+        contentEl.innerHTML = '<strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan penuh dari batch <strong>' + escapeHtml(res.allocations[0].batchCode) + '</strong> (Kedaluwarsa: ' + escapeHtml(res.allocations[0].expiryDate) + ', sisa: ' + (res.allocations[0].remainingQuantity || 0).toLocaleString('id-ID') + ' dosis).';
+        setConfirmDisabled(false);
+      } else {
+        contentEl.innerHTML = '<strong>Peringatan:</strong> Tidak ditemukan batch tersedia untuk produk ini.';
+        setConfirmDisabled(true);
+      }
+
+      // Waterfall Breakdown Table Rendering
+      if (tableContainer) {
+        if (res.allocations.length > 0) {
+          let rowsHtml = '';
+          res.allocations.forEach((a, i) => {
+            rowsHtml += '<tr>' +
+              '<td><span class="batch-code">' + escapeHtml(a.batchCode) + '</span></td>' +
+              '<td>' + escapeHtml(a.expiryDate) + '</td>' +
+              '<td>' + a.availableQuantity.toLocaleString('id-ID') + '</td>' +
+              '<td style="color:var(--primary); font-weight:700;">-' + a.allocatedQuantity.toLocaleString('id-ID') + '</td>' +
+              '<td>' + a.remainingQuantity.toLocaleString('id-ID') + '</td>' +
+              '<td><span class="tag ' + (i === 0 ? 'tag-fefo-1' : 'tag-neutral') + '">Urutan ' + (i + 1) + '</span></td>' +
+            '</tr>';
+          });
+
+          tableContainer.innerHTML =
+            '<div style="border:1px solid var(--border-color); border-radius:6px; overflow:hidden; margin-top:8px;">' +
+              '<table class="data-table" style="width:100%; font-size:11px;">' +
+                '<thead style="background:var(--bg-subtle);">' +
+                  '<tr>' +
+                    '<th>Nomor Batch</th>' +
+                    '<th>Kedaluwarsa</th>' +
+                    '<th>Stok Awal</th>' +
+                    '<th>Dialokasikan</th>' +
+                    '<th>Sisa Kuota</th>' +
+                    '<th>Prioritas</th>' +
+                  '</tr>' +
+                '</thead>' +
+                '<tbody>' + rowsHtml + '</tbody>' +
+              '</table>' +
+            '</div>';
+        } else {
+          tableContainer.innerHTML = '';
+        }
+      }
+    }
+
+    function addOutboundHistoryRow(tx) {
+      const historyBody = document.getElementById('outboundHistoryTableBody');
+      const emptyRow = document.getElementById('row-empty-outbound');
+      if (emptyRow) emptyRow.remove();
+
+      if (!historyBody || !tx) return;
+
+      const tr = document.createElement('tr');
+      tr.id = 'row-outbound-' + (tx.outbound_code || tx.outboundCode);
+      const items = tx.items || [];
+      const batchBadges = items.map(a =>
+        '<span class="tag tag-neutral" style="font-size:10px; margin-right:4px;">' +
+        escapeHtml(a.batch_code || a.batchCode) + ' (' + (a.allocated_quantity || a.allocatedQuantity || 0).toLocaleString('id-ID') + ')</span>'
+      ).join('');
+
+      let timeStr = '-';
+      if (tx.created_at) {
+        try {
+          timeStr = new Date(tx.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+        } catch (e) {
+          timeStr = String(tx.created_at);
+        }
+      }
+
+      tr.innerHTML =
+        '<td><span class="batch-code">' + escapeHtml(tx.outbound_code || tx.outboundCode) + '</span></td>' +
+        '<td>' + timeStr + '</td>' +
+        '<td><strong>' + escapeHtml(tx.vaccine_name || tx.vaccineName) + '</strong></td>' +
+        '<td><span class="tag tag-teal" style="font-weight:700;">' + (tx.total_quantity || tx.totalQuantity || 0).toLocaleString('id-ID') + ' Dosis</span></td>' +
+        '<td>' + escapeHtml(tx.destination_facility || tx.destinationFacility) + '</td>' +
+        '<td>' + (batchBadges || '-') + '</td>' +
+        '<td><span class="tag tag-success">Teralokasi (Gudang)</span></td>';
+      historyBody.prepend(tr);
+
+      const countEl = document.getElementById('outboundHistoryCount');
+      if (countEl) {
+        const rows = historyBody.querySelectorAll('tr').length;
+        countEl.innerText = rows + ' Transaksi';
+      }
+    }
+
+    async function loadOutboundHistory() {
+      if (typeof VaxChainFEFO === 'undefined' || !VaxChainFEFO.fetchHistory) return;
+      const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+      if (!token) return;
+
+      try {
+        const history = await VaxChainFEFO.fetchHistory(token);
+        if (Array.isArray(history) && history.length > 0) {
+          const historyBody = document.getElementById('outboundHistoryTableBody');
+          if (historyBody) historyBody.innerHTML = '';
+          history.slice().reverse().forEach(tx => addOutboundHistoryRow(tx));
+        }
+      } catch (e) {
+        console.warn('[FEFO] Gagal memuat riwayat outbound:', e);
+      }
+    }
+
+    function confirmOutboundFefo() {
+      const vaccineEl = document.getElementById('fefoVaccineSelect');
+      const qtyEl = document.getElementById('fefoQtyInput');
+      const facilityEl = document.getElementById('outboundDestinationFacility');
+      const notesEl = document.getElementById('outboundNotesInput');
+
+      const vaccine = vaccineEl ? vaccineEl.value : '';
+      const qty = parseInt(qtyEl ? qtyEl.value : '0', 10) || 0;
+      const facility = facilityEl ? facilityEl.value : 'Puskesmas Wonokromo Surabaya';
+      const notes = notesEl ? notesEl.value : '';
+
+      if (qty <= 0) {
+        showToast("Validasi Gagal", "Jumlah dosis yang dikeluarkan harus lebih besar dari 0.", "error");
+        return;
+      }
+
+      const batches = getActiveBatchesFromDOM();
+      // Guard PBI 10: jika seluruh batch kandidat terkarantina (isBatchQuarantined)
+      const matchingBatches = batches.filter(b => (b.vaccine_name === vaccine || b.vaccineName === vaccine));
+      const allQuarantined = matchingBatches.length > 0 && matchingBatches.every(b => typeof isBatchQuarantined === 'function' && isBatchQuarantined(b.batchCode || b.batch_code));
+      if (allQuarantined) {
+        showToast(
+          "Distribusi Ditolak (PBI 10)",
+          "Seluruh stok vaksin " + vaccine + " sedang dalam status TERKARANTINA akibat insiden suhu! Transaksi pengeluaran diblokir demi keamanan pasien."
+        );
+        return;
+      }
+
+      const res = (typeof VaxChainFEFO !== 'undefined' && VaxChainFEFO.calculateWaterfall)
+        ? VaxChainFEFO.calculateWaterfall(batches, vaccine, qty)
+        : null;
+
+      if (!res || !res.isSufficient) {
+        showToast("Stok Tidak Cukup", "Stok fisik di gudang tidak mencukupi untuk memenuhi alokasi FEFO.", "error");
+        return;
+      }
+
+      closeModal('outboundFefoModal');
+
+      // Potong stok di DOM untuk setiap batch yang dialokasikan secara senyap (tanpa duplicate toasts)
+      res.allocations.forEach(a => {
+        quickAllocateFefo(a.batchCode, a.allocatedQuantity, true);
+      });
+
+      // Catat ke Sub-panel Riwayat Outbound di UI
+      const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      const outboundCode = 'OUT-' + datePrefix + '-' + randomSuffix;
+
+      addOutboundHistoryRow({
+        outbound_code: outboundCode,
+        created_at: new Date().toISOString(),
+        vaccine_name: vaccine,
+        total_quantity: qty,
+        destination_facility: facility,
+        items: res.allocations.map(a => ({
+          batch_code: a.batchCode,
+          allocated_quantity: a.allocatedQuantity
+        })),
+        user_name: (state.currentUser && state.currentUser.name) || 'Petugas Gudang'
+      });
+
+      showToast("Alokasi FEFO Berhasil", "Pengeluaran " + qty.toLocaleString('id-ID') + " dosis (" + vaccine + ") ke " + facility + " berhasil dialokasikan [" + outboundCode + "].");
+
+      // Kirim transaksi ke backend REST API (ACID SQLite)
+      if (typeof VaxChainFEFO !== 'undefined' && VaxChainFEFO.submitOutbound) {
+        const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+        VaxChainFEFO.submitOutbound({
+          vaccineName: vaccine,
+          requestedQuantity: qty,
+          destinationFacility: facility,
+          notes: notes,
+          allocations: res.allocations.map(a => ({
+            batchCode: a.batchCode,
+            allocatedQuantity: a.allocatedQuantity
+          }))
+        }, token).then(resp => {
+          if (!resp.ok) {
+            console.warn('[FEFO Outbound] Backend response warning:', resp.message);
+          }
+        }).catch(err => {
+          console.warn('[FEFO Outbound] Async backend submission error:', err);
+        });
+      }
+    }
+
+    function quickAllocateFefo(batchId, deductQty, silent) {
+      if (typeof isBatchQuarantined === 'function' && isBatchQuarantined(batchId)) {
+        showToast(
+          "Alokasi Ditolak (PBI 10)",
+          "Batch " + batchId + " sedang dalam status TERKARANTINA. Seluruh transaksi distribusi dan pemakaian diblokir demi keamanan pasien!"
+        );
+        return false;
+      }
+
       const row = document.getElementById('row-' + batchId);
       if (row) {
         const qtyCell = row.querySelector('.stock-qty');
         if (qtyCell) {
-          const currentVal = parseInt(qtyCell.innerText.replace(/\D/g, ''), 10) || 3000;
+          const currentVal = parseInt(qtyCell.innerText.replace(/\D/g, ''), 10) || 0;
           const nextVal = Math.max(0, currentVal - deductQty);
           qtyCell.innerText = nextVal.toLocaleString('id-ID') + ' Vial';
+          if (nextVal === 0) {
+            qtyCell.innerHTML = '<span class="tag" style="background:#f1f5f9; color:#94a3b8; border-color:#e2e8f0;">Habis (0)</span>';
+          }
         }
       }
 
-      if (state.totalStok > deductQty) {
+      if (state.totalStok >= deductQty) {
         state.totalStok -= deductQty;
         const kpiStok = document.getElementById('kpiTotalStok');
         if (kpiStok) kpiStok.innerHTML = state.totalStok.toLocaleString('id-ID') + ' <span class="metric-unit">Dosis</span>';
       }
 
-      showToast("Alokasi FEFO Sukses", deductQty + " vial berhasil dialokasikan dari batch " + batchId + ".");
-    }
-
-    function updateFefoRecommendation() {
-      const v = document.getElementById('fefoVaccineSelect').value;
-      const box = document.getElementById('fefoRecommendationBox');
-      if (!box) return;
-      if (v === 'BCG') {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-BCG-2401-A</strong> (Kedaluwarsa: 15 Nov 2026, sisa 3.450 vial).</div>';
-      } else if (v === 'Polio') {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-POL-2403-B</strong> (Kedaluwarsa: 28 Jan 2027, sisa 12.800 vial).</div>';
-      } else {
-        box.innerHTML = '<div><strong>Rekomendasi FEFO Otomatis:</strong> Dialokasikan dari batch <strong>LOT-MR-2408-C</strong> (Kedaluwarsa: 14 Jul 2027, sisa 8.200 vial).</div>';
+      if (!silent) {
+        showToast("Alokasi FEFO Sukses", deductQty + " vial berhasil dialokasikan dari batch " + batchId + ".");
       }
+      return true;
     }
 
     // ===== VAX-3: e-Requisition Puskesmas =====
@@ -5205,6 +6745,209 @@
       showToast("Surat Jalan Diterima", "PT Bio Farma mengirim Dispatch Notice: Vaksin Polio siap kirim ke Gudang SBY.");
     }
 
+    function telemetryIsSafe(temp) {
+      return temp >= 2.0 && temp <= 8.0;
+    }
+
+    function telemetryFormatWib(timestamp) {
+      return new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        dateStyle: 'medium',
+        timeStyle: 'medium'
+      }).format(timestamp) + ' WIB';
+    }
+
+    function telemetryAddReading(sensorId, temperature, timestamp = new Date()) {
+      const history = telemetryHistory[sensorId];
+      if (!history || !Number.isFinite(Number(temperature))) return;
+      history.push({ timestamp: new Date(timestamp), temperature: Number(temperature) });
+      if (history.length > TELEMETRY_HISTORY_LIMIT) history.shift();
+
+      const sensor = state.sensors.find(item => item.id === sensorId);
+      if (sensor) {
+        sensor.temp = Number(temperature);
+        sensor.status = telemetryIsSafe(sensor.temp) ? 'Aman' : 'UNSAFE';
+      }
+
+      if (selectedTelemetrySensor === sensorId) renderTelemetryGraph();
+    }
+
+    function telemetryRenderCurrentReading(reading, sensorId) {
+      const tempEl = document.getElementById('telemetryCurrentTemp');
+      const timeEl = document.getElementById('telemetryCurrentTime');
+      const statusEl = document.getElementById('telemetryCurrentStatus');
+      const safe = telemetryIsSafe(reading.temperature);
+      if (tempEl) tempEl.innerText = reading.temperature.toFixed(1) + '°C';
+      if (timeEl) timeEl.innerText = 'Terakhir diperbarui: ' + telemetryFormatWib(reading.timestamp);
+      if (statusEl) {
+        statusEl.innerText = safe ? 'SAFE' : 'UNSAFE';
+        statusEl.classList.toggle('is-unsafe', !safe);
+      }
+    }
+
+    function renderTelemetryGraph() {
+      const history = telemetryHistory[selectedTelemetrySensor];
+      const svg = document.getElementById('telemetryChart');
+      if (!history || !history.length || !svg) return;
+
+      const width = 800;
+      const left = 64;
+      const right = 782;
+      const top = 26;
+      const bottom = 258;
+      const plotWidth = right - left;
+      const plotHeight = bottom - top;
+      const yForTemp = temp => top + ((10 - temp) / 10) * plotHeight;
+      const xForIndex = index => left + (history.length < 2 ? plotWidth : (index / (history.length - 1)) * plotWidth);
+      const points = history.map((reading, index) => ({
+        x: xForIndex(index),
+        y: yForTemp(reading.temperature),
+        reading
+      }));
+      const linePath = points.map((point, index) => (index ? 'L' : 'M') + point.x.toFixed(1) + ' ' + point.y.toFixed(1)).join(' ');
+      const safeTop = yForTemp(8);
+      const safeBottom = yForTemp(2);
+      const sensorName = TELEMETRY_SENSOR_NAMES[selectedTelemetrySensor] || selectedTelemetrySensor;
+      const gridValues = [0, 2, 4, 6, 8, 10];
+      const grid = gridValues.map(temp => {
+        const y = yForTemp(temp);
+        return '<line class="telemetry-chart-gridline" x1="' + left + '" y1="' + y + '" x2="' + right + '" y2="' + y + '"></line>' +
+          '<text class="telemetry-chart-axis" x="' + (left - 12) + '" y="' + (y + 4) + '" text-anchor="end">' + temp + '°C</text>';
+      }).join('');
+      const thresholdLines = [2, 8].map(temp =>
+        '<line class="telemetry-chart-threshold" x1="' + left + '" y1="' + yForTemp(temp) + '" x2="' + right + '" y2="' + yForTemp(temp) + '"></line>'
+      ).join('');
+      const firstTime = history[0].timestamp;
+      const middleTime = history[Math.floor((history.length - 1) / 2)].timestamp;
+      const lastTime = history[history.length - 1].timestamp;
+      const timeLabels = [
+        { x: left, time: firstTime, anchor: 'start' },
+        { x: left + plotWidth / 2, time: middleTime, anchor: 'middle' },
+        { x: right, time: lastTime, anchor: 'end' }
+      ].map(label =>
+        '<text class="telemetry-chart-axis" x="' + label.x + '" y="' + (bottom + 24) + '" text-anchor="' + label.anchor + '">' +
+        new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).format(label.time) + '</text>'
+      ).join('');
+      const unsafePoints = points.map(point => telemetryIsSafe(point.reading.temperature) ? '' :
+        '<circle class="telemetry-chart-point is-unsafe" cx="' + point.x.toFixed(1) + '" cy="' + point.y.toFixed(1) + '" r="4"></circle>'
+      ).join('');
+
+      svg.setAttribute('aria-label', 'Grafik suhu ' + sensorName + ', data simulasi');
+      svg.innerHTML =
+        '<rect class="telemetry-chart-safe-zone" x="' + left + '" y="' + safeTop + '" width="' + plotWidth + '" height="' + (safeBottom - safeTop) + '"></rect>' +
+        grid + thresholdLines +
+        '<path class="telemetry-chart-line" d="' + linePath + '"></path>' +
+        unsafePoints +
+        '<line x1="' + left + '" y1="' + top + '" x2="' + left + '" y2="' + bottom + '" stroke="#cbd5e1"></line>' +
+        '<line x1="' + left + '" y1="' + bottom + '" x2="' + right + '" y2="' + bottom + '" stroke="#cbd5e1"></line>' +
+        timeLabels;
+
+      telemetryRenderCurrentReading(history[history.length - 1], selectedTelemetrySensor);
+    }
+
+    function telemetryShowTooltip(event) {
+      const history = telemetryHistory[selectedTelemetrySensor];
+      const svg = document.getElementById('telemetryChart');
+      const wrap = document.getElementById('telemetryChartWrap');
+      const tooltip = document.getElementById('telemetryChartTooltip');
+      if (!history || !svg || !wrap || !tooltip || !history.length) return;
+
+      const rect = svg.getBoundingClientRect();
+      const chartX = ((event.clientX - rect.left) / rect.width) * 800;
+      const left = 64;
+      const right = 782;
+      const index = history.length < 2 ? 0 : Math.round(Math.max(0, Math.min(1, (chartX - left) / (right - left))) * (history.length - 1));
+      const reading = history[index];
+      const safe = telemetryIsSafe(reading.temperature);
+      const sensorName = TELEMETRY_SENSOR_NAMES[selectedTelemetrySensor] || selectedTelemetrySensor;
+      tooltip.innerHTML = '<strong>' + sensorName + '</strong><br>' + telemetryFormatWib(reading.timestamp) +
+        '<br>' + reading.temperature.toFixed(2) + '°C · <strong>' + (safe ? 'SAFE' : 'UNSAFE') + '</strong>';
+      const wrapRect = wrap.getBoundingClientRect();
+      const x = event.clientX - wrapRect.left + 12;
+      const y = event.clientY - wrapRect.top + 12;
+      tooltip.style.left = Math.max(6, Math.min(x, wrap.clientWidth - tooltip.offsetWidth - 6)) + 'px';
+      tooltip.style.top = Math.max(6, Math.min(y, wrap.clientHeight - tooltip.offsetHeight - 6)) + 'px';
+      tooltip.style.display = 'block';
+    }
+
+    function telemetryHideTooltip() {
+      const tooltip = document.getElementById('telemetryChartTooltip');
+      if (tooltip) tooltip.style.display = 'none';
+    }
+
+    function exportTelemetryCsv() {
+      const history = telemetryHistory[selectedTelemetrySensor];
+      if (!history || !history.length) {
+        showToast('Data Telemetri Kosong', 'Belum ada riwayat suhu untuk sensor yang dipilih.');
+        return;
+      }
+
+      const rows = [
+        ['timestamp_utc', 'timestamp_wib', 'sensor_id', 'temperature_c', 'status'],
+        ...history.map(reading => [
+          reading.timestamp.toISOString(),
+          telemetryFormatWib(reading.timestamp),
+          selectedTelemetrySensor,
+          reading.temperature.toFixed(2),
+          telemetryIsSafe(reading.temperature) ? 'SAFE' : 'UNSAFE'
+        ])
+      ];
+      const csv = '\uFEFF' + rows.map(row => row.map(value => '"' + String(value).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'telemetry_' + selectedTelemetrySensor.replace(/[^a-zA-Z0-9_-]/g, '_') + '.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function initTelemetryGraph() {
+      const selector = document.getElementById('telemetrySensorSelect');
+      const svg = document.getElementById('telemetryChart');
+      const exportButton = document.getElementById('telemetryExportBtn');
+      if (!selector || !svg || !exportButton || telemetryUpdateInterval) return;
+
+      const now = Date.now();
+      state.sensors.filter(sensor => TELEMETRY_SENSOR_NAMES[sensor.id]).forEach(sensor => {
+        const history = [];
+        for (let index = 29; index >= 0; index -= 1) {
+          const variation = (Math.random() - 0.5) * 0.6;
+          const temperature = Math.min(7.8, Math.max(2.2, sensor.temp + variation));
+          history.push({
+            timestamp: new Date(now - index * 10000),
+            temperature: Number(temperature.toFixed(2))
+          });
+        }
+        telemetryHistory[sensor.id] = history;
+      });
+
+      selector.addEventListener('change', () => {
+        selectedTelemetrySensor = selector.value;
+        telemetryHideTooltip();
+        renderTelemetryGraph();
+      });
+      exportButton.addEventListener('click', exportTelemetryCsv);
+      svg.addEventListener('pointermove', telemetryShowTooltip);
+      svg.addEventListener('pointerdown', telemetryShowTooltip);
+      svg.addEventListener('pointerleave', telemetryHideTooltip);
+      renderTelemetryGraph();
+
+      telemetryUpdateInterval = window.setInterval(() => {
+        state.sensors.filter(sensor => TELEMETRY_SENSOR_NAMES[sensor.id]).forEach(sensor => {
+          const last = telemetryHistory[sensor.id][telemetryHistory[sensor.id].length - 1];
+          const delta = (Math.random() - 0.5) * 0.3;
+          const unsafe = !telemetryIsSafe(last.temperature);
+          const baseline = TELEMETRY_BASELINE_TEMPERATURES[sensor.id];
+          const recovery = unsafe ? (baseline - last.temperature) * 0.08 : 0;
+          const next = Math.min(unsafe ? 9.5 : 7.9, Math.max(unsafe ? 1.5 : 2.1, last.temperature + delta + recovery));
+          telemetryAddReading(sensor.id, Number(next.toFixed(2)));
+        });
+      }, TELEMETRY_UPDATE_INTERVAL_MS);
+    }
+
     // Telemetry Sensor Simulator
     function simulateTempFluctuation() {
       const temps = [
@@ -5213,6 +6956,10 @@
         (7.5 + Math.random() * 0.4).toFixed(1),
         (4.0 + Math.random() * 0.3).toFixed(1)
       ];
+
+      ['BOX-SBY-01', 'BOX-MLG-04', 'BOX-JBR-02', 'COLD-ROOM-SBY'].forEach((sensorId, index) => {
+        telemetryAddReading(sensorId, temps[index]);
+      });
 
       document.getElementById('sensorVal1').innerText = temps[0] + '°C';
       document.getElementById('sensorVal2').innerText = temps[1] + '°C';
@@ -5253,14 +7000,332 @@
       showToast("Sinkronisasi IoT", "Telemetri 16 sensor termo terhubung berhasil diperbarui dari IoT Gateway.");
     }
 
-    function simulateGpsPing() {
-      const p1 = document.getElementById('gpsProgress1');
-      if (p1) {
-        const cur = parseInt(p1.innerText, 10) || 68;
-        const next = Math.min(100, cur + 5);
-        p1.innerText = next + '%';
+    /* ========================================================
+       PBI 14: PELACAKAN POSISI GPS LIVE ARMADA LOGISTIK PADA PETA
+       PIC: Aron (Aron Ernesto Salomo Siregar)
+       ======================================================== */
+    const FLEET_STATE = {
+      activeFilter: 'all',
+      autoTrackTimer: null,
+      zoomLevel: 1.0,
+      activeTruckId: null,
+      trucks: {
+        'ARMADA-TRK-01': {
+          id: 'ARMADA-TRK-01',
+          plate: 'L 9124 AB',
+          region: 'Surabaya',
+          driver: 'Bambang Supriyadi',
+          phone: '0812-3456-7890',
+          avatar: 'BS',
+          status: 'On Route',
+          statusLabel: 'On Route',
+          statusClass: 'tag-success',
+          route: 'Gudang SBY → Puskesmas Wonokromo & Rungkut',
+          cargo: '12.800 Vial Polio Oral nOPV2 & MR (Chamber 1)',
+          boxId: 'TBX-SBY-01',
+          sensorId: 'SNSR-IOT-091',
+          speed: 42,
+          temp: 3.8,
+          tempStatus: 'Aman',
+          etaMinutes: 25,
+          progress: 68,
+          coords: { lat: -7.2891, lng: 112.7412 },
+          svgPos: { x: 262, y: 104 }
+        },
+        'ARMADA-TRK-02': {
+          id: 'ARMADA-TRK-02',
+          plate: 'N 8821 ZA',
+          region: 'Malang',
+          driver: 'Hendra Kurniawan',
+          phone: '0813-8899-2211',
+          avatar: 'HK',
+          status: 'Arrived',
+          statusLabel: 'Arrived',
+          statusClass: 'tag-teal',
+          route: 'Gudang Malang → Puskesmas Singosari',
+          cargo: '8.200 Vial BCG & MR (Chamber 2)',
+          boxId: 'TBX-MLG-01',
+          sensorId: 'SNSR-IOT-088',
+          speed: 0,
+          temp: 4.5,
+          tempStatus: 'Aman',
+          etaMinutes: 0,
+          progress: 100,
+          coords: { lat: -7.8926, lng: 112.6653 },
+          svgPos: { x: 470, y: 85 }
+        },
+        'ARMADA-TRK-03': {
+          id: 'ARMADA-TRK-03',
+          plate: 'P 7412 KQ',
+          region: 'Jember',
+          driver: 'Agus Prasetyo',
+          phone: '0815-4422-9900',
+          avatar: 'AP',
+          status: 'Delayed',
+          statusLabel: 'Delayed',
+          statusClass: 'tag-warning',
+          route: 'Gudang Jember → Puskesmas Ambulu',
+          cargo: '5.000 Vial Pentavalen DPT-HB-Hib (Chamber 3)',
+          boxId: 'TBX-JBR-02',
+          sensorId: 'SNSR-IOT-092',
+          speed: 38,
+          temp: 7.8,
+          tempStatus: 'Waspada Suhu (<8°C)',
+          etaMinutes: 45,
+          progress: 35,
+          coords: { lat: -8.2450, lng: 113.6450 },
+          svgPos: { x: 744, y: 215 }
+        }
       }
-      showToast("Posisi Armada Terkini", "Koordinat GPS 3 armada pengiriman telah disinkronkan dengan peta rute.");
+    };
+
+    function filterFleet(status) {
+      FLEET_STATE.activeFilter = status;
+      
+      // Update filter pills UI
+      const filters = ['All', 'OnRoute', 'Arrived', 'Delayed'];
+      filters.forEach(f => {
+        const btn = document.getElementById('filterGps' + f);
+        if (btn) btn.classList.remove('active');
+      });
+
+      if (status === 'all') {
+        const b = document.getElementById('filterGpsAll');
+        if (b) b.classList.add('active');
+      } else if (status === 'On Route') {
+        const b = document.getElementById('filterGpsOnRoute');
+        if (b) b.classList.add('active');
+      } else if (status === 'Arrived') {
+        const b = document.getElementById('filterGpsArrived');
+        if (b) b.classList.add('active');
+      } else if (status === 'Delayed') {
+        const b = document.getElementById('filterGpsDelayed');
+        if (b) b.classList.add('active');
+      }
+
+      // Filter fleet cards
+      for (const id in FLEET_STATE.trucks) {
+        const truck = FLEET_STATE.trucks[id];
+        const card = document.getElementById('card-' + id);
+        const marker = document.getElementById('svgMarker' + id.replace(/[^A-Za-z0-9]/g, ''));
+        const match = (status === 'all' || truck.status === status);
+
+        if (card) {
+          card.style.display = match ? 'flex' : 'none';
+        }
+        if (marker) {
+          marker.style.opacity = match ? '1' : '0.15';
+        }
+      }
+
+      showToast("Filter Armada Diterapkan", "Menampilkan status armada: " + (status === 'all' ? 'Semua Armada' : status) + ".");
+    }
+
+    function selectTruckMarker(truckId) {
+      FLEET_STATE.activeTruckId = truckId;
+      const truck = FLEET_STATE.trucks[truckId];
+      if (!truck) return;
+
+      // Highlight card
+      document.querySelectorAll('.gps-card').forEach(c => c.classList.remove('focused'));
+      const card = document.getElementById('card-' + truckId);
+      if (card) {
+        card.classList.add('focused');
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      showToast(
+        "Marker " + truck.id + " (" + truck.status + ")",
+        "Driver: " + truck.driver + " &bull; Suhu: " + truck.temp + "°C &bull; ETA: " + (truck.etaMinutes > 0 ? truck.etaMinutes + ' mnt' : 'Tiba')
+      );
+    }
+
+    function focusTruckOnMap(truckId) {
+      selectTruckMarker(truckId);
+      const truck = FLEET_STATE.trucks[truckId];
+      if (!truck) return;
+
+      const svg = document.getElementById('interactiveGpsSvg');
+      if (svg) {
+        // Flash pulse effect
+        const marker = document.getElementById('svgMarker' + truckId.replace(/[^A-Za-z0-9]/g, ''));
+        if (marker) {
+          marker.style.transform = 'translate(' + truck.svgPos.x + 'px, ' + truck.svgPos.y + 'px) scale(1.25)';
+          setTimeout(() => {
+            marker.style.transform = 'translate(' + truck.svgPos.x + 'px, ' + truck.svgPos.y + 'px) scale(1)';
+          }, 400);
+        }
+      }
+    }
+
+    function zoomMap(delta) {
+      FLEET_STATE.zoomLevel = Math.max(0.7, Math.min(1.8, FLEET_STATE.zoomLevel + delta));
+      const svg = document.getElementById('interactiveGpsSvg');
+      const label = document.getElementById('mapZoomLevel');
+      if (svg) {
+        svg.style.transform = 'scale(' + FLEET_STATE.zoomLevel + ')';
+      }
+      if (label) {
+        label.innerText = Math.round(FLEET_STATE.zoomLevel * 100) + '%';
+      }
+    }
+
+    function resetMapZoom() {
+      FLEET_STATE.zoomLevel = 1.0;
+      const svg = document.getElementById('interactiveGpsSvg');
+      const label = document.getElementById('mapZoomLevel');
+      if (svg) {
+        svg.style.transform = 'scale(1)';
+      }
+      if (label) {
+        label.innerText = '100%';
+      }
+    }
+
+    function simulateGpsPing() {
+      // Advance TRK-01 along route
+      const t1 = FLEET_STATE.trucks['ARMADA-TRK-01'];
+      if (t1) {
+        t1.progress = Math.min(98, t1.progress + 3);
+        t1.etaMinutes = Math.max(5, t1.etaMinutes - 2);
+        t1.speed = 38 + Math.floor(Math.random() * 8);
+        t1.coords.lat = parseFloat((t1.coords.lat - 0.0015).toFixed(4));
+        t1.coords.lng = parseFloat((t1.coords.lng + 0.0010).toFixed(4));
+        t1.svgPos.x = Math.min(300, t1.svgPos.x + 3);
+
+        const progEl = document.getElementById('gpsProgress1');
+        const fillEl = document.getElementById('gpsProgressFill1');
+        const speedEl = document.getElementById('gpsSpeed1');
+        const etaEl = document.getElementById('gpsEta1');
+        const m1 = document.getElementById('svgMarkerARMADATRK01');
+
+        if (progEl) progEl.innerText = t1.progress + '%';
+        if (fillEl) fillEl.style.width = t1.progress + '%';
+        if (speedEl) speedEl.innerText = t1.speed + ' km/jam';
+        if (etaEl) etaEl.innerText = t1.etaMinutes + ' Menit';
+        if (m1) m1.setAttribute('transform', 'translate(' + t1.svgPos.x + ', ' + t1.svgPos.y + ')');
+      }
+
+      // Slightly fluctuate TRK-03 temp
+      const t3 = FLEET_STATE.trucks['ARMADA-TRK-03'];
+      if (t3) {
+        t3.temp = parseFloat((7.6 + Math.random() * 0.3).toFixed(1));
+        const tempEl = document.getElementById('gpsTemp3');
+        if (tempEl) tempEl.innerText = '+' + t3.temp + '°C (Waspada)';
+      }
+
+      const stamp = document.getElementById('gpsLastUpdateStamp');
+      if (stamp) {
+        const timeStr = new Date().toLocaleTimeString('id-ID');
+        stamp.innerHTML = 'Update Terakhir: <strong style="color:var(--text-main);">' + timeStr + ' WIB</strong> &bull; Satelit: <strong style="color:var(--primary);">12 Terkunci</strong>';
+      }
+
+      showToast("Telemetri GPS Terkini", "Koordinat 3 armada thermo-truck dan suhu muatan telah diperbarui dari satelit GPS.");
+    }
+
+    function simulateDelayTrk03() {
+      const t3 = FLEET_STATE.trucks['ARMADA-TRK-03'];
+      if (!t3) return;
+
+      if (t3.status === 'Delayed') {
+        t3.status = 'On Route';
+        t3.statusClass = 'tag-success';
+        t3.speed = 46;
+        t3.etaMinutes = 25;
+        t3.temp = 6.2;
+        showToast("Rute TRK-03 Lancar", "Kemacetan Balung terurai. Armada TRK-03 kembali On Route (+6.2°C).");
+      } else {
+        t3.status = 'Delayed';
+        t3.statusClass = 'tag-warning';
+        t3.speed = 18;
+        t3.etaMinutes = 55;
+        t3.temp = 7.9;
+        showToast("Waspada Keterlambatan TRK-03", "Kemacetan terdeteksi di Balung. ETA bertambah +30 menit. Suhu waspada 7.9°C!", "warning");
+      }
+
+      const b3 = document.getElementById('badge-ARMADA-TRK-03');
+      const s3 = document.getElementById('gpsSpeed3');
+      const eta3 = document.getElementById('gpsEta3');
+      const tmp3 = document.getElementById('gpsTemp3');
+
+      if (b3) {
+        b3.className = 'tag ' + t3.statusClass;
+        b3.innerText = t3.status;
+      }
+      if (s3) s3.innerText = t3.speed + ' km/jam';
+      if (eta3) eta3.innerText = t3.etaMinutes + ' Menit';
+      if (tmp3) tmp3.innerText = '+' + t3.temp + '°C (' + (t3.status === 'Delayed' ? 'Waspada' : 'Aman') + ')';
+    }
+
+    function toggleAutoTrack() {
+      const btn = document.getElementById('btnAutoTrack');
+      const text = document.getElementById('btnAutoTrackText');
+      if (FLEET_STATE.autoTrackTimer) {
+        clearInterval(FLEET_STATE.autoTrackTimer);
+        FLEET_STATE.autoTrackTimer = null;
+        if (btn) btn.classList.remove('btn-primary');
+        if (btn) btn.classList.add('btn-secondary');
+        if (text) text.innerText = 'Auto-Track: Nonaktif';
+        showToast("Auto-Tracking Berhenti", "Pembaruan otomatis 5 detik dinonaktifkan.");
+      } else {
+        FLEET_STATE.autoTrackTimer = setInterval(simulateGpsPing, 5000);
+        if (btn) btn.classList.remove('btn-secondary');
+        if (btn) btn.classList.add('btn-primary');
+        if (text) text.innerText = 'Auto-Track: Aktif (5s)';
+        simulateGpsPing();
+        showToast("Auto-Tracking Aktif", "Armada GPS akan diperbarui otomatis setiap 5 detik.");
+      }
+    }
+
+    function openDriverContactModal(truckId) {
+      const truck = FLEET_STATE.trucks[truckId] || FLEET_STATE.trucks['ARMADA-TRK-01'];
+      FLEET_STATE.activeTruckId = truck.id;
+
+      const title = document.getElementById('modalDriverTitle');
+      const avatar = document.getElementById('modalDriverAvatar');
+      const name = document.getElementById('modalDriverName');
+      const vehicle = document.getElementById('modalDriverVehicle');
+      const badge = document.getElementById('modalDriverBadge');
+      const phone = document.getElementById('modalDriverPhone');
+      const coords = document.getElementById('modalDriverCoords');
+      const eta = document.getElementById('modalDriverEta');
+      const box = document.getElementById('modalDriverBox');
+      const temp = document.getElementById('modalDriverTemp');
+      const cargo = document.getElementById('modalDriverCargo');
+
+      if (title) title.innerText = "Detail " + truck.id + " & Kontak Pengemudi";
+      if (avatar) avatar.innerText = truck.avatar;
+      if (name) name.innerText = truck.driver;
+      if (vehicle) vehicle.innerText = "Truk Thermo " + truck.region + " • Plat: " + truck.plate;
+      if (badge) {
+        badge.className = 'tag ' + truck.statusClass;
+        badge.innerText = truck.status;
+      }
+      if (phone) phone.innerText = "Telp: " + truck.phone;
+      if (coords) coords.value = truck.coords.lat + ", " + truck.coords.lng;
+      if (eta) eta.value = truck.speed + " km/jam • ETA: " + (truck.etaMinutes > 0 ? truck.etaMinutes + " Menit" : "Tiba");
+      if (box) box.value = truck.boxId + " • " + truck.sensorId;
+      if (temp) {
+        temp.value = "+" + truck.temp + "°C (" + truck.tempStatus + ")";
+        temp.style.color = (truck.temp >= 7.5 ? '#d97706' : '#059669');
+      }
+      if (cargo) cargo.innerText = truck.cargo + " • Rute: " + truck.route;
+
+      openModal('driverContactModal');
+    }
+
+    function closeDriverContactModal() {
+      closeModal('driverContactModal');
+    }
+
+    function triggerDriverCall() {
+      const truck = FLEET_STATE.trucks[FLEET_STATE.activeTruckId] || FLEET_STATE.trucks['ARMADA-TRK-01'];
+      showToast("Menghubungi Driver...", "Melakukan panggilan suara radio HT & seluler ke " + truck.driver + " (" + truck.phone + "). Terhubung.");
+    }
+
+    function sendEmergencyTempAlert() {
+      const truck = FLEET_STATE.trucks[FLEET_STATE.activeTruckId] || FLEET_STATE.trucks['ARMADA-TRK-01'];
+      showToast("Instruksi Terkirim", "Instruksi pemeriksaan unit pendingin thermo-box " + truck.boxId + " telah dikirim ke perangkat dasbor driver " + truck.driver + ".");
     }
 
     // Minimal Toast System
@@ -5820,6 +7885,7 @@
       const isHeatBreach = breachTemp > 8.0;
       const isCritical = isColdBreach || isHeatBreach;
       const breachType = isHeatBreach ? 'Ekskursi Panas Kritis!' : (isColdBreach ? 'Ekskursi Beku Kritis!' : 'Peringatan Fluktuasi Suhu');
+      telemetryAddReading(sensorId, breachTemp);
 
       // Resolve sensor metadata dynamically
       let batchCode = 'LOT-POL-2403-B';
@@ -5994,48 +8060,330 @@
       );
     }
 
-    function quarantineAffectedBatch() {
-      const alarm = activeAlarm || {
-        sensorId: 'BOX-JBR-02',
-        batchCode: 'LOT-POL-2403-B'
-      };
-      const batchCode = alarm.batchCode || 'LOT-POL-2403-B';
-      const sensorId = alarm.sensorId || 'BOX-JBR-02';
-      const safeId = sensorId.replace(/[^a-zA-Z0-9]/g, '_');
+    /* ========================================================
+       PBI 10 / PPLBC-10: TEMPERATURE INCIDENT REPORT & QUARANTINE LOCK
+       Fitur: Validasi Insiden Suhu, Penguncian Karantina Batch & Pemblokiran Transaksi Distribusi
+       ======================================================== */
+    let currentIncidentPhotoData = '';
 
-      // Update sensor badge
-      if (sensorId === 'BOX-JBR-02') {
+    function isBatchQuarantined(batchId) {
+      if (!batchId) return false;
+      const cleanId = String(batchId).trim().toUpperCase();
+      if (state.quarantinedBatches && state.quarantinedBatches[cleanId]) return true;
+      const row = document.getElementById('row-' + cleanId);
+      if (row && (row.classList.contains('row-quarantined') || row.innerText.includes('Terkarantina'))) {
+        return true;
+      }
+      return false;
+    }
+
+    function openIncidentReportModal(preselectedBatch, customDetails) {
+      syncIncidentBatchDropdown(preselectedBatch);
+
+      const user = state.currentUser || {};
+      const reporterName = user.name || 'Petugas Puskesmas / Gudang';
+      const reporterRole = user.roleTitle || user.role || 'Pengelola Gudang';
+      const reporterFacility = user.facility || 'UPTD Gudang Farmasi Surabaya';
+      const nowStr = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+
+      const nameEl = document.getElementById('incidentReporterName');
+      const roleEl = document.getElementById('incidentReporterRole');
+      const facEl = document.getElementById('incidentReporterFacility');
+      const timeEl = document.getElementById('incidentReportTime');
+      if (nameEl) nameEl.textContent = reporterName;
+      if (roleEl) roleEl.textContent = reporterRole;
+      if (facEl) facEl.textContent = reporterFacility;
+      if (timeEl) timeEl.textContent = nowStr;
+
+      const details = customDetails || {};
+      const causeEl = document.getElementById('incidentCauseSelect');
+      const tempEl = document.getElementById('incidentExtremeTemp');
+      const durEl = document.getElementById('incidentExposureDuration');
+      const unitEl = document.getElementById('incidentDurationUnit');
+      const notesEl = document.getElementById('incidentNotes');
+
+      if (causeEl) causeEl.value = details.cause || '';
+      if (tempEl) tempEl.value = details.extremeTemp !== undefined ? details.extremeTemp : '';
+      if (durEl) durEl.value = details.duration !== undefined ? details.duration : '';
+      if (unitEl) unitEl.value = details.durationUnit || 'Menit';
+      if (notesEl) notesEl.value = details.notes || '';
+
+      removeIncidentPhoto();
+      validateIncidentTempInput();
+      onIncidentBatchSelectChange();
+
+      openModal('incidentReportModal');
+    }
+
+    function syncIncidentBatchDropdown(selectedCode) {
+      const select = document.getElementById('incidentBatchSelect');
+      if (!select) return;
+      select.innerHTML = '';
+
+      const defaultBatches = [
+        { code: 'LOT-BCG-2401-A', name: 'BCG (Bacillus Calmette-Guérin)' },
+        { code: 'LOT-POL-2403-B', name: 'Polio Oral nOPV2' },
+        { code: 'LOT-MR-2408-C', name: 'Measles-Rubella (MR)' },
+        { code: 'LOT-PNT-2410-D', name: 'Pentavalen DPT-HB-Hib' }
+      ];
+
+      const tbody = document.getElementById('fefoTableBody');
+      const addedCodes = new Set();
+
+      if (tbody) {
+        const rows = tbody.querySelectorAll('tr');
+        rows.forEach(r => {
+          const codeEl = r.querySelector('.batch-code');
+          if (codeEl) {
+            const c = codeEl.innerText.trim();
+            if (c && !addedCodes.has(c)) {
+              addedCodes.add(c);
+              const opt = document.createElement('option');
+              opt.value = c;
+              const nameEl = r.querySelector('strong');
+              const name = nameEl ? nameEl.innerText.trim() : c;
+              const isQ = isBatchQuarantined(c);
+              opt.textContent = c + ' - ' + name + (isQ ? ' [TERKARANTINA]' : '');
+              select.appendChild(opt);
+            }
+          }
+        });
+      }
+
+      defaultBatches.forEach(b => {
+        if (!addedCodes.has(b.code)) {
+          addedCodes.add(b.code);
+          const opt = document.createElement('option');
+          opt.value = b.code;
+          const isQ = isBatchQuarantined(b.code);
+          opt.textContent = b.code + ' - ' + b.name + (isQ ? ' [TERKARANTINA]' : '');
+          select.appendChild(opt);
+        }
+      });
+
+      if (selectedCode) {
+        const cleanTarget = String(selectedCode).trim().toUpperCase();
+        for (let i = 0; i < select.options.length; i++) {
+          if (select.options[i].value.toUpperCase() === cleanTarget) {
+            select.selectedIndex = i;
+            break;
+          }
+        }
+      }
+    }
+
+    function onIncidentBatchSelectChange() {
+      const select = document.getElementById('incidentBatchSelect');
+      const banner = document.getElementById('incidentBatchStockInfo');
+      if (!select || !banner) return;
+
+      const code = select.value;
+      if (!code) {
+        banner.style.display = 'none';
+        return;
+      }
+
+      banner.style.display = 'flex';
+      const isQ = isBatchQuarantined(code);
+      if (isQ) {
+        banner.style.background = 'var(--temp-danger-bg)';
+        banner.style.borderColor = 'var(--temp-danger-border)';
+        banner.style.color = 'var(--temp-danger)';
+        banner.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div><strong>Status Saat Ini: TERKARANTINA.</strong> Batch ini sudah terkunci dari distribusi. Anda dapat melaporkan insiden lanjutan atau mencatat detail investigasi.</div>';
+      } else {
+        banner.style.background = 'var(--bg-subtle)';
+        banner.style.borderColor = 'var(--border-color)';
+        banner.style.color = 'var(--text-main)';
+        banner.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:16px;height:16px;flex-shrink:0;"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg><div>Batch <strong>' + escapeHtml(code) + '</strong> aktif di inventaris. Mengunci batch akan seketika membekukan seluruh alokasi FEFO dan transaksi distribusi.</div>';
+      }
+    }
+
+    function validateIncidentTempInput() {
+      const tempInput = document.getElementById('incidentExtremeTemp');
+      const hint = document.getElementById('incidentTempHint');
+      if (!tempInput || !hint) return;
+
+      const val = parseFloat(tempInput.value);
+      if (isNaN(val)) {
+        hint.style.color = 'var(--text-muted)';
+        hint.textContent = 'Rentang aman cold chain: +2.0°C s.d +8.0°C. Masukkan suhu di bawah 2°C atau di atas 8°C.';
+        return;
+      }
+
+      if (val >= 2.0 && val <= 8.0) {
+        hint.style.color = 'var(--temp-warning)';
+        hint.textContent = 'PERHATIAN: Suhu ' + val + '°C masih dalam rentang aman (+2.0°C s.d +8.0°C). Pelaporan insiden hanya valid untuk suhu ekskursi < 2.0°C atau > 8.0°C.';
+      } else {
+        hint.style.color = 'var(--temp-danger)';
+        hint.textContent = 'VALIDASI EKSKURSI: Suhu ' + val + '°C berada di luar toleransi keamanan (' + (val < 2.0 ? 'Pembekuan/Freezing' : 'Panas/Overheating') + '). Wajib dikarantina!';
+      }
+    }
+
+    function handleIncidentPhotoUpload(fileInput) {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+
+      const nameEl = document.getElementById('incidentPhotoFileName');
+      const wrapEl = document.getElementById('incidentPhotoPreviewWrap');
+      const imgEl = document.getElementById('incidentPhotoPreviewImg');
+
+      if (nameEl) nameEl.textContent = file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)';
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        currentIncidentPhotoData = e.target.result;
+        if (imgEl) imgEl.src = currentIncidentPhotoData;
+        if (wrapEl) wrapEl.style.display = 'block';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function attachSampleIncidentPhoto() {
+      const sampleSvg = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200"><rect width="100%" height="100%" fill="%23fee2e2"/><text x="20" y="40" font-family="Arial" font-size="16" font-weight="bold" fill="%23991b1b">BUKTI KERUSAKAN SUHU (EKSKURSI)</text><text x="20" y="80" font-family="Arial" font-size="13" fill="%237f1d1d">Log Sensor: BOX-JBR-02</text><text x="20" y="110" font-family="Arial" font-size="13" fill="%237f1d1d">Suhu Tercatat: +9.4 C (Batas Maksimal: +8.0 C)</text><text x="20" y="140" font-family="Arial" font-size="13" fill="%237f1d1d">Indikator VVM Tahap 3 (Segi empat lebih gelap)</text><rect x="20" y="160" width="360" height="24" rx="4" fill="%23dc2626"/><text x="110" y="177" font-family="Arial" font-size="12" font-weight="bold" fill="%23ffffff">STATUS: LOCK KARANTINA OTOMATIS</text></svg>';
+
+      currentIncidentPhotoData = sampleSvg;
+      const nameEl = document.getElementById('incidentPhotoFileName');
+      const wrapEl = document.getElementById('incidentPhotoPreviewWrap');
+      const imgEl = document.getElementById('incidentPhotoPreviewImg');
+
+      if (nameEl) nameEl.textContent = 'bukti_ekskursi_suhu_chiller_9.4c.svg';
+      if (imgEl) imgEl.src = sampleSvg;
+      if (wrapEl) wrapEl.style.display = 'block';
+
+      showToast("Foto Dilampirkan", "Bukti foto contoh suhu ekskursi +9.4°C berhasil dilampirkan.");
+    }
+
+    function removeIncidentPhoto() {
+      currentIncidentPhotoData = '';
+      const input = document.getElementById('incidentPhotoInput');
+      const nameEl = document.getElementById('incidentPhotoFileName');
+      const wrapEl = document.getElementById('incidentPhotoPreviewWrap');
+      const imgEl = document.getElementById('incidentPhotoPreviewImg');
+
+      if (input) input.value = '';
+      if (nameEl) nameEl.textContent = 'Belum ada file dipilih';
+      if (imgEl) imgEl.src = '';
+      if (wrapEl) wrapEl.style.display = 'none';
+    }
+
+    function confirmLockBatchAndQuarantine() {
+      const batchCode = (document.getElementById('incidentBatchSelect').value || '').trim();
+      const cause = (document.getElementById('incidentCauseSelect').value || '').trim();
+      const tempVal = parseFloat(document.getElementById('incidentExtremeTemp').value);
+      const durationVal = (document.getElementById('incidentExposureDuration').value || '').trim();
+      const durationUnit = (document.getElementById('incidentDurationUnit').value || 'Menit').trim();
+      const notes = (document.getElementById('incidentNotes').value || '').trim();
+      const actionRadio = document.querySelector('input[name="incidentActionTaken"]:checked');
+      const actionTaken = actionRadio ? actionRadio.value : 'Karantina Sementara untuk Uji Laboratorium Dinkes';
+
+      if (!batchCode) {
+        showToast("Validasi Gagal", "Pilih batch vaksin yang terdampak insiden suhu.");
+        return;
+      }
+      if (!cause) {
+        showToast("Validasi Gagal", "Penyebab insiden kerusakan suhu wajib dipilih.");
+        return;
+      }
+      if (isNaN(tempVal)) {
+        showToast("Validasi Gagal", "Suhu ekstrem tercatat wajib diisi dengan format angka valid.");
+        return;
+      }
+      if (tempVal >= 2.0 && tempVal <= 8.0) {
+        showToast("Suhu Masih Aman", "Suhu " + tempVal + "°C masih dalam batas aman (+2.0°C s.d +8.0°C). Pelaporan insiden hanya untuk suhu < 2.0°C atau > 8.0°C.");
+        return;
+      }
+      if (!durationVal) {
+        showToast("Validasi Gagal", "Durasi paparan suhu ekstrem wajib diisi.");
+        return;
+      }
+      if (!notes || notes.length < 5) {
+        showToast("Validasi Gagal", "Catatan lapangan dan rekomendasi investigasi wajib diisi minimal 5 karakter.");
+        return;
+      }
+
+      const user = state.currentUser || {};
+      const incidentPayload = {
+        batchCode: batchCode,
+        cause: cause,
+        extremeTemp: tempVal,
+        exposureDuration: durationVal + ' ' + durationUnit,
+        notes: notes,
+        photoUrl: currentIncidentPhotoData,
+        actionTaken: actionTaken,
+        reportedBy: user.name || 'Petugas Puskesmas / Gudang',
+        reporterRole: user.roleTitle || user.role || 'gudang',
+        facility: user.facility || 'UPTD Gudang Farmasi Surabaya',
+        sensorId: 'BOX-JBR-02'
+      };
+
+      executeQuarantineBatch(batchCode, incidentPayload);
+      closeModal('incidentReportModal');
+
+      showToast(
+        "Batch Dikarantina (PBI 10)",
+        "Batch " + batchCode + " resmi dikunci dan berstatus TERKARANTINA! Transaksi distribusi otomatis diblokir."
+      );
+    }
+
+    function executeQuarantineBatch(batchCode, incidentData) {
+      const code = String(batchCode || '').trim().toUpperCase();
+      if (!code) return;
+
+      if (!state.quarantinedBatches) state.quarantinedBatches = {};
+      state.quarantinedBatches[code] = true;
+
+      // Update FEFO row if present
+      const fefoRow = document.getElementById('row-' + code);
+      if (fefoRow) {
+        fefoRow.classList.add('row-quarantined');
+        const priorityCell = fefoRow.children[6];
+        const actionCell = fefoRow.children[7];
+        if (priorityCell) {
+          priorityCell.innerHTML = '<span class="tag tag-danger" style="background:#fee2e2; color:#991b1b; border-color:#fca5a5;">Terkarantina (PBI 10)</span>';
+        }
+        if (actionCell) {
+          actionCell.innerHTML = '<button class="btn-table-action" disabled style="opacity:0.5; color:#991b1b; cursor:not-allowed;" title="Batch Terkarantina">Terkunci</button>';
+        }
+      }
+
+      const sId = (incidentData && incidentData.sensorId) || (activeAlarm && activeAlarm.sensorId) || '';
+      const safeId = (sId || 'BOX_JBR_02').replace(/[^a-zA-Z0-9]/g, '_');
+
+      // Update sensor badges
+      if (sId === 'BOX-JBR-02' || code === 'LOT-POL-2403-B') {
         const sBadge3 = document.getElementById('sensorBadge3');
         if (sBadge3) {
           sBadge3.innerText = 'Terkarantina (Suhu Rusak)';
           sBadge3.style.background = '#fee2e2';
           sBadge3.style.color = '#991b1b';
         }
-      } else if (sensorId === 'BOX-SBY-01') {
+      } else if (sId === 'BOX-SBY-01' || code === 'LOT-BCG-2401-A') {
         const sBadge1 = document.getElementById('sensorBadge1');
-        if (sBadge1) { sBadge1.innerText = 'Terkarantina (Suhu Rusak)'; sBadge1.style.background = '#fee2e2'; sBadge1.style.color = '#991b1b'; }
-      } else if (sensorId === 'BOX-MLG-04') {
+        if (sBadge1) {
+          sBadge1.innerText = 'Terkarantina (Suhu Rusak)';
+          sBadge1.style.background = '#fee2e2';
+          sBadge1.style.color = '#991b1b';
+        }
+      } else if (sId === 'BOX-MLG-04' || code === 'LOT-MR-2408-C') {
         const sBadge2 = document.getElementById('sensorBadge2');
-        if (sBadge2) { sBadge2.innerText = 'Terkarantina (Suhu Rusak)'; sBadge2.style.background = '#fee2e2'; sBadge2.style.color = '#991b1b'; }
+        if (sBadge2) {
+          sBadge2.innerText = 'Terkarantina (Suhu Rusak)';
+          sBadge2.style.background = '#fee2e2';
+          sBadge2.style.color = '#991b1b';
+        }
       } else {
         const cBadge = document.getElementById('sensorBadge_' + safeId);
-        if (cBadge) { cBadge.innerText = 'Terkarantina (Suhu Rusak)'; cBadge.style.background = '#fee2e2'; cBadge.style.color = '#991b1b'; }
+        if (cBadge) {
+          cBadge.innerText = 'Terkarantina (Suhu Rusak)';
+          cBadge.style.background = '#fee2e2';
+          cBadge.style.color = '#991b1b';
+        }
       }
 
-      // Update FEFO Table row if exists
-      const fefoRow = document.getElementById('row-' + batchCode);
-      if (fefoRow) {
-        const priorityCell = fefoRow.children[6];
-        const actionCell = fefoRow.children[7];
-        if (priorityCell) priorityCell.innerHTML = '<span class="tag tag-warning" style="background:#fee2e2; color:#991b1b; border-color:#fca5a5;">Terkarantina</span>';
-        if (actionCell) actionCell.innerHTML = '<button class="btn-table-action" disabled style="opacity:0.5; color:#991b1b;">Terkunci</button>';
-      }
-
-      // Update incident audit log status
       const incStatus = document.getElementById('inc-status-' + safeId);
       const incAction = document.getElementById('inc-action-' + safeId);
       if (incStatus) {
-        incStatus.className = 'tag tag-warning';
+        incStatus.className = 'tag tag-danger';
         incStatus.style.background = '#fee2e2';
         incStatus.style.color = '#991b1b';
         incStatus.innerText = 'Terkarantina (PBI 10)';
@@ -6044,8 +8392,63 @@
         incAction.innerText = 'Muatan batch dikunci dari sistem FEFO demi keamanan pasien.';
       }
 
-      dismissTempAlarmBanner();
-      showToast("Muatan Dikarantina (PBI 10)", "Batch " + batchCode + " resmi dikunci dan dikarantina dari sistem FEFO demi keamanan pasien.");
+      if (typeof dismissTempAlarmBanner === 'function') {
+        dismissTempAlarmBanner();
+      }
+
+      if (incidentData) {
+        if (!state.incidents) state.incidents = [];
+        state.incidents.unshift(incidentData);
+      }
+
+      // Async backend persistence to SQLite
+      if (typeof VaxChainIncident !== 'undefined' && VaxChainIncident.lockQuarantineBatch) {
+        const token = state.jwtToken || sessionStorage.getItem('vaxchain_jwt_token') || localStorage.getItem('vaxchain_jwt_token');
+        VaxChainIncident.lockQuarantineBatch(incidentData || { batchCode: code, cause: 'Insiden Suhu Ekstrem', extremeTemp: 9.4, exposureDuration: '45 Menit' }, token)
+          .then(res => {
+            console.log('[Incident] Backend quarantine synced:', res);
+          })
+          .catch(e => {
+            console.warn('[Incident] Backend sync warning:', e);
+          });
+      }
+    }
+
+    function quarantineAffectedBatch() {
+      const alarm = activeAlarm || {
+        sensorId: 'BOX-JBR-02',
+        batchCode: 'LOT-POL-2403-B',
+        breachTemp: 9.4
+      };
+      const batchCode = alarm.batchCode || 'LOT-POL-2403-B';
+      const sensorId = alarm.sensorId || 'BOX-JBR-02';
+      const breachTemp = alarm.breachTemp || 9.4;
+
+      const incidentPayload = {
+        batchCode: batchCode,
+        sensorId: sensorId,
+        extremeTemp: breachTemp,
+        cause: 'Kerusakan Unit Kompresor Chiller',
+        exposureDuration: '45 Menit',
+        notes: 'Terdeteksi alarm sensor ' + sensorId + ' suhu ekskursi ' + breachTemp + '°C di luar batas aman cold chain.',
+        actionTaken: 'Karantina Segera dari Alarm Suhu'
+      };
+
+      executeQuarantineBatch(batchCode, incidentPayload);
+
+      openIncidentReportModal(batchCode, {
+        sensorId: sensorId,
+        extremeTemp: breachTemp,
+        cause: 'Kerusakan Unit Kompresor Chiller',
+        duration: 45,
+        durationUnit: 'Menit',
+        notes: 'Terdeteksi alarm sensor ' + sensorId + ' suhu ekskursi ' + breachTemp + '°C di atas batas aman cold chain.'
+      });
+
+      showToast(
+        "Batch Dikunci & Terkarantina",
+        "Batch " + batchCode + " telah berstatus TERKARANTINA. Formulir investigasi insiden dibuka untuk dokumentasi lanjutan."
+      );
     }
 
     /* ========================================================
@@ -6702,8 +9105,161 @@ function useScanResult() {
   }
 }
 
+    // ==============================================
+// PBI 6: Dashboard Visual Kondisi Stok & Analytic Cards
+// ==============================================
+const BULAN_ID = { jan:0, feb:1, mar:2, apr:3, mei:4, jun:5, jul:6, agu:7, agt:7, sep:8, okt:9, nov:10, des:11 };
+const ANTIGEN_COLORS = ['#0d9488', '#2563eb', '#d97706', '#7c3aed', '#db2777', '#64748b'];
+const STOK_KRITIS_HARI = 30;
+
+function parseExpiry(txt) {
+  txt = String(txt || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(txt)) return new Date(txt + 'T00:00:00');
+  const m = txt.match(/(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{4})/);
+  if (!m) return null;
+  const mo = BULAN_ID[m[2].toLowerCase()];
+  return mo === undefined ? null : new Date(+m[3], mo, +m[1]);
+}
+
+function antigenOf(name) {
+  const n = String(name).toLowerCase();
+  if (n.includes('bcg')) return 'BCG';
+  if (n.includes('polio')) return 'Polio';
+  if (n.includes('measles') || n.includes('campak') || /\bmr\b/.test(n)) return 'Campak-Rubella (MR)';
+  if (n.includes('penta') || n.includes('dpt')) return 'Pentavalen';
+  if (n.includes('rota')) return 'Rotavirus';
+  return 'Lainnya';
+}
+
+// Baca data dari tabel FEFO supaya selalu sinkron dengan inbound/outbound/karantina
+function collectStokData() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const batches = [];
+  document.querySelectorAll('#fefoTableBody tr').forEach(tr => {
+    const td = tr.children;
+    if (td.length < 7) return;
+    const code = td[0].innerText.trim();
+    const strongEl = td[1].querySelector('strong');
+    const name = (strongEl ? strongEl.innerText : td[1].innerText).trim();
+    const expDate = parseExpiry(td[3].innerText);
+    const qty = parseInt(td[5].innerText.replace(/\D/g, ''), 10) || 0;
+    const karantina = /karantina/i.test(td[6].innerText);
+    const days = expDate ? Math.ceil((expDate - today) / 86400000) : null;
+
+    let status = 'aman';
+    if (karantina) status = 'karantina';
+    else if (days !== null && days < 0) status = 'kedaluwarsa';
+    else if (days !== null && days < STOK_KRITIS_HARI) status = 'kritis';
+
+    batches.push({ code, name, antigen: antigenOf(name), expText: td[3].innerText.trim(), days, qty, status });
+  });
+  return batches;
+}
+
+function renderStokDashboard() {
+  const data = collectStokData();
+  const fmtN = n => Number(n).toLocaleString('id-ID');
+  const sum = (arr) => arr.reduce((a, b) => a + b.qty, 0);
+  const byStatus = s => data.filter(b => b.status === s);
+  const setHtml = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+
+  const aman = sum(byStatus('aman'));
+  const kritis = sum(byStatus('kritis'));
+  const karantina = sum(byStatus('karantina'));
+  const expired = sum(byStatus('kedaluwarsa'));
+  const antigens = [...new Set(data.map(b => b.antigen))];
+
+  // ---- Kartu metrik ----
+  setHtml('stokAman', fmtN(aman) + ' <span class="metric-unit">Dosis</span>');
+  setHtml('stokAmanSub', byStatus('aman').length + ' batch &bull; ED &ge; ' + STOK_KRITIS_HARI + ' hari, tidak karantina');
+  setHtml('stokKritis', fmtN(kritis) + ' <span class="metric-unit">Dosis</span>');
+  setHtml('stokKritisSub', byStatus('kritis').length + ' batch &bull; ED &lt; ' + STOK_KRITIS_HARI + ' hari (prioritas FEFO)');
+  setHtml('stokKarantina', fmtN(karantina) + ' <span class="metric-unit">Dosis</span>');
+  setHtml('stokKarantinaSub', byStatus('karantina').length + ' batch terkunci' + (expired ? ' &bull; ' + fmtN(expired) + ' kedaluwarsa' : ''));
+  setHtml('stokBatch', data.length + ' <span class="metric-unit">Batch</span>');
+  setHtml('stokBatchSub', antigens.length + ' kategori antigen');
+
+  // ---- Donut: proporsi stok layak pakai (aman + kritis) per antigen ----
+  const usable = {};
+  data.filter(b => b.status === 'aman' || b.status === 'kritis')
+      .forEach(b => { usable[b.antigen] = (usable[b.antigen] || 0) + b.qty; });
+  const usableKeys = Object.keys(usable).filter(k => usable[k] > 0);
+  const usableTotal = usableKeys.reduce((a, k) => a + usable[k], 0);
+
+  if (!usableTotal) {
+    setHtml('stokDonut', '<div class="chart-empty">Belum ada stok layak pakai untuk ditampilkan.</div>');
+  } else {
+    let offset = 25; // mulai dari jam 12
+    let circles = '', legend = '';
+    usableKeys.forEach((k, i) => {
+      const pct = usable[k] / usableTotal * 100;
+      const color = ANTIGEN_COLORS[i % ANTIGEN_COLORS.length];
+      circles += '<circle cx="21" cy="21" r="15.915" fill="none" stroke="' + color + '" stroke-width="6" ' +
+                 'stroke-dasharray="' + pct.toFixed(2) + ' ' + (100 - pct).toFixed(2) + '" stroke-dashoffset="' + offset.toFixed(2) + '">' +
+                 '<title>' + esc(k) + ': ' + fmtN(usable[k]) + ' (' + pct.toFixed(1) + '%)</title></circle>';
+      offset -= pct;
+      legend += '<div class="legend-item"><span class="legend-dot" style="background:' + color + '"></span>' +
+                '<span>' + esc(k) + '</span><span class="legend-val">' + pct.toFixed(1) + '%</span></div>';
+    });
+    setHtml('stokDonut',
+      '<div class="donut-wrap">' +
+        '<svg class="donut-svg" viewBox="0 0 42 42" role="img" aria-label="Proporsi stok per antigen">' +
+          '<circle cx="21" cy="21" r="15.915" fill="none" stroke="#f1f5f9" stroke-width="6"/>' + circles +
+          '<text x="21" y="21.5" text-anchor="middle" class="donut-center-num">' + fmtN(usableTotal) + '</text>' +
+          '<text x="21" y="26" text-anchor="middle" class="donut-center-lbl">total layak pakai</text>' +
+        '</svg>' +
+        '<div class="chart-legend">' + legend + '</div>' +
+      '</div>');
+  }
+
+  // ---- Batang bertumpuk: kondisi stok per antigen ----
+  if (!data.length) {
+    setHtml('stokBars', '<div class="chart-empty">Belum ada data batch.</div>');
+  } else {
+    const rows = antigens.map(a => {
+      const items = data.filter(b => b.antigen === a);
+      const t = s => sum(items.filter(b => b.status === s));
+      const total = sum(items);
+      const seg = (s, cls) => total ? '<div class="bar-seg ' + cls + '" style="width:' + (t(s) / total * 100) + '%" title="' + s + ': ' + fmtN(t(s)) + '"></div>' : '';
+      return '<div><div class="bar-row-label"><span>' + esc(a) + '</span><span>' + fmtN(total) + ' dosis</span></div>' +
+             '<div class="bar-track">' + seg('aman', 'seg-aman') + seg('kritis', 'seg-kritis') + seg('karantina', 'seg-karantina') + seg('kedaluwarsa', 'seg-ed') + '</div></div>';
+    }).join('');
+    setHtml('stokBars',
+      '<div class="bar-chart">' + rows + '</div>' +
+      '<div class="bar-legend">' +
+        '<span class="legend-item"><span class="legend-dot" style="background:var(--temp-safe)"></span>Aman</span>' +
+        '<span class="legend-item"><span class="legend-dot" style="background:var(--temp-warning)"></span>Kritis (ED &lt; 30 hari)</span>' +
+        '<span class="legend-item"><span class="legend-dot" style="background:var(--temp-danger)"></span>Karantina</span>' +
+        '<span class="legend-item"><span class="legend-dot" style="background:#64748b"></span>Kedaluwarsa</span>' +
+      '</div>');
+  }
+
+  // ---- Tabel batch perlu perhatian ----
+  const attention = data.filter(b => b.status !== 'aman').sort((a, b) => (a.days ?? 9999) - (b.days ?? 9999));
+  const tagFor = s => ({
+    kritis: '<span class="tag tag-warning">Kritis</span>',
+    karantina: '<span class="tag tag-danger">Terkarantina</span>',
+    kedaluwarsa: '<span class="tag tag-neutral">Kedaluwarsa</span>'
+  }[s]);
+  setHtml('stokAttentionBody', attention.length
+    ? attention.map(b => '<tr><td><span class="batch-code">' + esc(b.code) + '</span></td><td>' + esc(b.antigen) + '</td><td>' + esc(b.expText) + '</td>' +
+        '<td>' + (b.days === null ? '-' : (b.days < 0 ? 'Lewat ' + Math.abs(b.days) + ' hari' : b.days + ' hari')) + '</td>' +
+        '<td>' + fmtN(b.qty) + '</td><td>' + tagFor(b.status) + '</td></tr>').join('')
+    : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">Semua batch dalam kondisi aman.</td></tr>');
+}
+
+// Auto-refresh dashboard kalau tabel FEFO berubah (inbound / alokasi / karantina)
+(function observeFefoTable() {
+  const target = document.getElementById('fefoTableBody');
+  if (!target || typeof MutationObserver === 'undefined') return;
+  new MutationObserver(() => {
+    if (state.activeView === 'stok') renderStokDashboard();
+  }).observe(target, { childList: true, subtree: true, characterData: true });
+})();
+
     // Bootstrap Auth on Load
     document.addEventListener('DOMContentLoaded', () => {
+      initTelemetryGraph();
       initAuthSession();
     });
   </script>
