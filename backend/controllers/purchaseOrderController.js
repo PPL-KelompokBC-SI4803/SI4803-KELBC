@@ -454,6 +454,9 @@ function dispatchPurchaseOrder(req, res) {
         if (b.health_status === 'terkarantina') {
           throw new AppError(422, 'ERR_QUARANTINED_BATCH_BLOCKED', `Kotak ${b.box_code} berstatus terkarantina.`);
         }
+        if (b.health_status === 'bahaya') {
+          throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${b.box_code} sedang berstatus bahaya suhu dan tidak dapat digunakan untuk pengiriman.`);
+        }
         return { box: b, isNew: false };
       }
       if (targetBoxCode) {
@@ -880,95 +883,77 @@ function receivePurchaseOrder(req, res) {
       notes || null
     );
 
-    if (isQuarantined) {
-      for (const { box, boxTemp } of boxTempDetails) {
-        db.prepare(`
-          UPDATE batches
-          SET status = 'terkarantina',
-              available_quantity = initial_quantity,
-              arrival_temp_c = ?,
-              storage_location = ?
-          WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-            AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
-        `).run(boxTemp, `Area Karantina — ${storageLocation}`, po.id, box.id);
-      }
+    for (const { box, boxTemp, boxOut } of boxTempDetails) {
+      const boxShouldAlarm = boxOut || !tempOutOfRange;
+      const boxQuarantined = isQuarantined && boxShouldAlarm;
+
+      const activeBoxItemsForSnapshot = db
+        .prepare(`
+          SELECT bi.batch_id, b.batch_code, v.name AS vaccine_name, bi.quantity_doses
+          FROM box_items bi
+          JOIN batches b ON bi.batch_id = b.id
+          JOIN vaccines v ON bi.vaccine_id = v.id
+          WHERE bi.box_id = ? AND bi.status = 'di_dalam_kotak'
+        `)
+        .all(box.id);
+
+      db.prepare(`
+        INSERT INTO temperature_logs (
+          box_id, shipment_id, temperature_c, min_safe_temp_c, max_safe_temp_c,
+          is_breach, breach_type, source, recorded_by, note
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'penerimaan', ?, ?)
+      `).run(
+        box.id,
+        shipment.id,
+        boxTemp,
+        box.min_safe_temp_c,
+        box.max_safe_temp_c,
+        boxOut ? 1 : 0,
+        boxTemp > box.max_safe_temp_c ? 'terlalu_panas' : boxTemp < box.min_safe_temp_c ? 'terlalu_dingin' : 'normal',
+        user.name,
+        notes || (boxQuarantined ? 'Suhu bermasalah saat penerimaan di gudang' : 'Diterima baik di gudang')
+      );
+
+      const targetBatchStatus = boxQuarantined ? 'terkarantina' : 'tersedia';
+      const targetBatchLoc = boxQuarantined ? `Area Karantina — ${storageLocation}` : storageLocation;
       db.prepare(`
         UPDATE batches
-        SET status = 'terkarantina',
+        SET status = ?,
             available_quantity = initial_quantity,
             arrival_temp_c = ?,
             storage_location = ?
         WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-      `).run(summaryTemp, `Area Karantina — ${storageLocation}`, po.id);
+          AND id IN (SELECT batch_id FROM box_items WHERE box_id = ? AND status = 'di_dalam_kotak')
+      `).run(targetBatchStatus, boxTemp, targetBatchLoc, po.id, box.id);
 
-      for (const { box, boxTemp, boxOut } of boxTempDetails) {
-        const activeBoxItemsForSnapshot = db
-          .prepare(`
-            SELECT bi.batch_id, b.batch_code, v.name AS vaccine_name, bi.quantity_doses
-            FROM box_items bi
-            JOIN batches b ON bi.batch_id = b.id
-            JOIN vaccines v ON bi.vaccine_id = v.id
-            WHERE bi.box_id = ? AND bi.status = 'di_dalam_kotak'
-          `)
-          .all(box.id);
+      const nextBoxItemStatus = boxQuarantined ? 'dikarantina_gudang' : 'diterima';
+      db.prepare(`
+        UPDATE box_items SET status = ?, unpacked_at = CURRENT_TIMESTAMP
+        WHERE box_id = ? AND status = 'di_dalam_kotak'
+      `).run(nextBoxItemStatus, box.id);
 
-        db.prepare(`
-          UPDATE box_items SET status = 'terkarantina', unpacked_at = CURRENT_TIMESTAMP
-          WHERE box_id = ? AND status = 'di_dalam_kotak'
-        `).run(box.id);
+      const openAlarms = db
+        .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui')")
+        .all(box.id);
 
-        db.prepare(`
-          INSERT INTO temperature_logs (
-            box_id, shipment_id, temperature_c, min_safe_temp_c, max_safe_temp_c,
-            is_breach, breach_type, source, recorded_by, note
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'penerimaan', ?, ?)
-        `).run(
-          box.id,
-          shipment.id,
-          boxTemp,
-          box.min_safe_temp_c,
-          box.max_safe_temp_c,
-          boxOut ? 1 : 0,
-          boxTemp > box.max_safe_temp_c ? 'terlalu_panas' : boxTemp < box.min_safe_temp_c ? 'terlalu_dingin' : 'normal',
-          user.name,
-          notes || 'Suhu bermasalah saat penerimaan di gudang'
-        );
-
-        const openAlarms = db
-          .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui')")
-          .all(box.id);
-        const boxShouldAlarm = boxOut || !tempOutOfRange;
-
+      if (boxQuarantined) {
         if (openAlarms.length > 0) {
-          if (boxShouldAlarm) {
-            db.prepare(`
-              UPDATE temperature_alarms
-              SET status = 'dikarantina',
-                  acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
-                  acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
-                  resolution_action = 'Karantina saat penerimaan gudang',
-                  resolution_notes = ?,
-                  resolved_by_user_id = ?,
-                  resolved_at = CURRENT_TIMESTAMP
-              WHERE box_id = ? AND status IN ('aktif', 'diketahui')
-            `).run(user.id, notes || 'Dikarantina saat pemeriksaan tiba di gudang', user.id, box.id);
-          } else {
-            db.prepare(`
-              UPDATE temperature_alarms
-              SET status = 'selesai_normal',
-                  acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
-                  acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
-                  resolution_action = 'Diterima aman di gudang',
-                  resolved_by_user_id = ?,
-                  resolved_at = CURRENT_TIMESTAMP
-              WHERE box_id = ? AND status IN ('aktif', 'diketahui')
-            `).run(user.id, user.id, box.id);
-          }
+          db.prepare(`
+            UPDATE temperature_alarms
+            SET status = 'dikarantina',
+                acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
+                acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
+                resolution_action = 'Karantina saat penerimaan gudang',
+                resolution_notes = ?,
+                resolved_by_user_id = ?,
+                resolved_at = CURRENT_TIMESTAMP
+            WHERE box_id = ? AND status IN ('aktif', 'diketahui')
+          `).run(user.id, notes || 'Dikarantina saat pemeriksaan tiba di gudang', user.id, box.id);
           for (const oa of openAlarms) {
             const refreshed = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(oa.id);
             if (refreshed) updatedAlarms.push(refreshed);
           }
-        } else if (boxShouldAlarm) {
+        } else {
           const snapshotItems = activeBoxItemsForSnapshot.length > 0
             ? activeBoxItemsForSnapshot
             : transitBatches.map((b) => ({
@@ -1002,96 +987,53 @@ function receivePurchaseOrder(req, res) {
           const inserted = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(alarmInfo.lastInsertRowid);
           if (inserted) updatedAlarms.push(inserted);
         }
-
+      } else if (openAlarms.length > 0) {
         db.prepare(`
-          UPDATE cold_boxes
-          SET custody_type = 'manufacturer',
-              region_id = 1,
-              warehouse_id = NULL,
-              active_shipment_id = NULL,
-              current_temp_c = ?,
-              min_safe_temp_c = 2.0,
-              max_safe_temp_c = 8.0,
-              health_status = 'normal',
-              last_temp_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `).run(boxTemp, box.id);
-      }
-
-      db.prepare("UPDATE shipments SET status = 'terkarantina', arrived_at = CURRENT_TIMESTAMP WHERE id = ?").run(shipment.id);
-      db.prepare("UPDATE purchase_orders SET status = 'diterima_gudang', updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(po.id);
-    } else {
-      for (const { box, boxTemp } of boxTempDetails) {
-        db.prepare(`
-          UPDATE batches
-          SET status = 'tersedia',
-              available_quantity = initial_quantity,
-              arrival_temp_c = ?,
-              storage_location = ?
-          WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-            AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
-        `).run(boxTemp, storageLocation, po.id, box.id);
-      }
-      db.prepare(`
-        UPDATE batches
-        SET status = 'tersedia',
-            available_quantity = initial_quantity,
-            arrival_temp_c = ?,
-            storage_location = ?
-        WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-      `).run(summaryTemp, storageLocation, po.id);
-
-      for (const { box, boxTemp } of boxTempDetails) {
-        db.prepare(`
-          UPDATE box_items SET status = 'diterima', unpacked_at = CURRENT_TIMESTAMP
-          WHERE box_id = ? AND status = 'di_dalam_kotak'
-        `).run(box.id);
-
-        const openAlarms = db
-          .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui')")
-          .all(box.id);
-        if (openAlarms.length > 0) {
-          db.prepare(`
-            UPDATE temperature_alarms
-            SET status = 'selesai_normal',
-                acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
-                acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
-                resolution_action = 'Diterima aman di gudang',
-                resolved_by_user_id = ?,
-                resolved_at = CURRENT_TIMESTAMP
-            WHERE box_id = ? AND status IN ('aktif', 'diketahui')
-          `).run(user.id, user.id, box.id);
-          for (const oa of openAlarms) {
-            const refreshed = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(oa.id);
-            if (refreshed) updatedAlarms.push(refreshed);
-          }
+          UPDATE temperature_alarms
+          SET status = 'selesai_normal',
+              acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
+              acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
+              resolution_action = 'Diterima aman di gudang',
+              resolved_by_user_id = ?,
+              resolved_at = CURRENT_TIMESTAMP
+          WHERE box_id = ? AND status IN ('aktif', 'diketahui')
+        `).run(user.id, user.id, box.id);
+        for (const oa of openAlarms) {
+          const refreshed = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(oa.id);
+          if (refreshed) updatedAlarms.push(refreshed);
         }
-
-        db.prepare(`
-          INSERT INTO temperature_logs (
-            box_id, shipment_id, temperature_c, min_safe_temp_c, max_safe_temp_c,
-            is_breach, breach_type, source, recorded_by, note
-          ) VALUES (?, ?, ?, ?, ?, 0, 'normal', 'penerimaan', ?, ?)
-        `).run(box.id, shipment.id, boxTemp, box.min_safe_temp_c, box.max_safe_temp_c, user.name, notes || 'Diterima baik di gudang');
-
-        db.prepare(`
-          UPDATE cold_boxes
-          SET custody_type = 'manufacturer',
-              region_id = 1,
-              warehouse_id = NULL,
-              active_shipment_id = NULL,
-              current_temp_c = ?,
-              min_safe_temp_c = 2.0,
-              max_safe_temp_c = 8.0,
-              health_status = 'normal',
-              last_temp_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `).run(boxTemp, box.id);
       }
 
-      db.prepare("UPDATE shipments SET status = 'diterima_bast', arrived_at = CURRENT_TIMESTAMP WHERE id = ?").run(shipment.id);
-      db.prepare("UPDATE purchase_orders SET status = 'diterima_gudang', updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(po.id);
+      db.prepare(`
+        UPDATE cold_boxes
+        SET custody_type = 'manufacturer',
+            region_id = 1,
+            warehouse_id = NULL,
+            active_shipment_id = NULL,
+            current_temp_c = 4.2,
+            min_safe_temp_c = 2.0,
+            max_safe_temp_c = 8.0,
+            health_status = 'normal',
+            last_temp_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(box.id);
     }
+
+    const fallbackStatus = isQuarantined ? 'terkarantina' : 'tersedia';
+    const fallbackLoc = isQuarantined ? `Area Karantina — ${storageLocation}` : storageLocation;
+    db.prepare(`
+      UPDATE batches
+      SET status = ?,
+          available_quantity = initial_quantity,
+          arrival_temp_c = ?,
+          storage_location = ?
+      WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
+    `).run(fallbackStatus, summaryTemp, fallbackLoc, po.id);
+
+    db.prepare('UPDATE shipments SET status = ?, arrived_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(isQuarantined ? 'terkarantina' : 'diterima_bast', shipment.id);
+    db.prepare("UPDATE purchase_orders SET status = 'diterima_gudang', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .run(po.id);
 
     const bastRow = db.prepare('SELECT * FROM bast_records WHERE bast_number = ?').get(bastNumber);
     const bast = bastRow
@@ -1104,10 +1046,26 @@ function receivePurchaseOrder(req, res) {
           }))
         }
       : null;
-    receiptResult = { bast, quarantined: isQuarantined, batch_count: transitBatches.length };
+
+    const poBatchesAfter = db.prepare('SELECT status FROM batches WHERE source_po_id = ?').all(po.id);
+    const quarantinedBatchCount = poBatchesAfter.filter((b) => b.status === 'terkarantina').length;
+    const acceptedBatchCount = poBatchesAfter.filter((b) => b.status === 'tersedia').length;
+
+    receiptResult = {
+      bast,
+      quarantined: isQuarantined,
+      batch_count: transitBatches.length,
+      quarantined_batch_count: quarantinedBatchCount,
+      accepted_batch_count: acceptedBatchCount
+    };
 
     const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
     const produsenIds = getApprovedUserIdsByFilter({ roles: ['produsen'], manufacturerId: po.manufacturer_id });
+    const notifMessage = isQuarantined
+      ? (acceptedBatchCount > 0
+          ? `${po.target_warehouse_name} mengkarantina ${quarantinedBatchCount} batch bermasalah dan menerima ${acceptedBatchCount} batch bersuhu aman dari kiriman ${po.po_number}.`
+          : `${po.target_warehouse_name} mengkarantina kiriman ${po.po_number} karena suhu tiba bermasalah.`)
+      : `${po.target_warehouse_name} telah menerima ${transitBatches.length} batch vaksin dari ${po.manufacturer_name} (${bastNumber}).`;
     createdNotifs = createNotificationsForUsers([...dinkesIds, ...produsenIds], {
       region_id: po.target_region_id,
       category: isQuarantined ? 'alarm_suhu' : 'pengiriman',
@@ -1115,9 +1073,7 @@ function receivePurchaseOrder(req, res) {
       title: isQuarantined
         ? `Kiriman Pabrik Dikarantina (${po.po_number})`
         : `Kiriman Pabrik Diterima Gudang (${po.po_number})`,
-      message: isQuarantined
-        ? `${po.target_warehouse_name} mengkarantina kiriman ${po.po_number} karena suhu tiba bermasalah.`
-        : `${po.target_warehouse_name} telah menerima ${transitBatches.length} batch vaksin dari ${po.manufacturer_name} (${bastNumber}).`,
+      message: notifMessage,
       reference_type: 'purchase_order',
       reference_id: po.id
     });
@@ -1135,12 +1091,16 @@ function receivePurchaseOrder(req, res) {
     { type: 'po_received', po_id: po.id, ...receiptResult }
   );
 
+  const responseMessage = receiptResult.quarantined
+    ? (receiptResult.accepted_batch_count > 0
+        ? `Kiriman ${po.po_number} dicatat bermasalah: ${receiptResult.quarantined_batch_count} batch dikarantina dan ${receiptResult.accepted_batch_count} batch bersuhu aman diterima ke stok (${receiptResult.bast.bast_number}).`
+        : `Kiriman ${po.po_number} dicatat bermasalah dan seluruh batch otomatis dikarantina (${receiptResult.bast.bast_number}).`)
+    : `Kiriman ${po.po_number} berhasil diterima ke stok gudang dan BAST ${receiptResult.bast.bast_number} diterbitkan.`;
+
   return sendSuccess(
     res,
     201,
-    receiptResult.quarantined
-      ? `Kiriman ${po.po_number} dicatat bermasalah dan seluruh batch otomatis dikarantina (${receiptResult.bast.bast_number}).`
-      : `Kiriman ${po.po_number} berhasil diterima ke stok gudang dan BAST ${receiptResult.bast.bast_number} diterbitkan.`,
+    responseMessage,
     receiptResult
   );
 }

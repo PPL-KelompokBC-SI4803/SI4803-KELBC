@@ -18,25 +18,47 @@ function clearAuthAlert() {
   box.className = 'inline-alert hidden';
 }
 
+let cachedRegions = [];
+
+function populateRegistrationRegions(selectedRole) {
+  const select = document.getElementById('regRegion');
+  if (!select) return;
+  const fallbackRegions = [
+    { id: 1, code: 'JTM-PROV', region_name: 'Provinsi Jawa Timur' },
+    { id: 2, code: 'SBY', region_name: 'Kota Surabaya' },
+    { id: 3, code: 'MLG', region_name: 'Kota Malang' },
+    { id: 4, code: 'JBR', region_name: 'Kabupaten Jember' }
+  ];
+  const baseRegions = cachedRegions.length > 0 ? cachedRegions : fallbackRegions;
+  const allowProvince = selectedRole === 'produsen';
+  const regions = allowProvince
+    ? baseRegions
+    : baseRegions.filter((r) => r.code !== 'JTM-PROV');
+
+  const prevVal = select.value;
+  select.innerHTML = regions
+    .map((r) => `<option value="${r.id}">${escapeHtml(r.region_name)}</option>`)
+    .join('');
+
+  if (prevVal && regions.some((r) => String(r.id) === String(prevVal))) {
+    select.value = prevVal;
+  } else if (allowProvince) {
+    const prov = regions.find((r) => r.code === 'JTM-PROV');
+    if (prov) select.value = String(prov.id);
+  }
+}
+
 export async function loadRegistrationRegions() {
   const select = document.getElementById('regRegion');
+  const roleEl = document.getElementById('regRole');
   if (!select) return;
   try {
     const res = await apiRequest('/auth/regions', { skipAuth: true });
-    const regions = (res.data || []).filter((r) => r.code !== 'JTM-PROV');
-    select.innerHTML = regions
-      .map((r) => `<option value="${r.id}">${escapeHtml(r.region_name)}</option>`)
-      .join('');
-    if (regions.length === 0) {
-      select.innerHTML = '<option value="2">Kota Surabaya</option>';
-    }
+    cachedRegions = res.data || [];
   } catch (_) {
-    select.innerHTML = `
-      <option value="2">Kota Surabaya</option>
-      <option value="3">Kota Malang</option>
-      <option value="4">Kabupaten Jember</option>
-    `;
+    cachedRegions = [];
   }
+  populateRegistrationRegions(roleEl?.value || 'puskesmas');
 }
 
 export function initAuthScreen(onLoginSuccess) {
@@ -65,6 +87,10 @@ export function initAuthScreen(onLoginSuccess) {
 
   tabLoginBtn?.addEventListener('click', () => switchTab('login'));
   tabRegisterBtn?.addEventListener('click', () => switchTab('register'));
+
+  document.getElementById('regRole')?.addEventListener('change', (e) => {
+    populateRegistrationRegions(e.target.value);
+  });
 
   togglePassBtn?.addEventListener('click', () => {
     if (!passInput) return;

@@ -62,7 +62,8 @@ export const PO_STATUS_MAP = {
   siap_kirim: { label: 'Siap Dikirim', badge: 'badge-info' },
   dalam_perjalanan: { label: 'Sedang Dikirim', badge: 'badge-info' },
   diterima_gudang: { label: 'Sudah Diterima Gudang', badge: 'badge-safe' },
-  ditolak: { label: 'Ditolak Pabrik', badge: 'badge-danger' }
+  ditolak: { label: 'Ditolak Pabrik', badge: 'badge-danger' },
+  terkarantina: { label: 'Kiriman Dikarantina', badge: 'badge-danger' }
 };
 
 export const SHIPMENT_STATUS_MAP = {
@@ -76,9 +77,11 @@ export const SHIPMENT_STATUS_MAP = {
 export const BATCH_STATUS_MAP = {
   tersedia: { label: 'Siap Dipakai', badge: 'badge-safe' },
   terkarantina: { label: 'Terkarantina', badge: 'badge-danger' },
+  rusak: { label: 'Dimusnahkan', badge: 'badge-danger' },
   habis: { label: 'Stok Habis', badge: 'badge-neutral' },
   kedaluwarsa: { label: 'Kedaluwarsa', badge: 'badge-danger' },
-  dalam_pengiriman_pabrik: { label: 'Dalam Pengiriman', badge: 'badge-info' }
+  dalam_pengiriman_pabrik: { label: 'Dalam Pengiriman', badge: 'badge-info' },
+  dikembalikan_pabrik: { label: 'Dikembalikan ke Pabrik', badge: 'badge-neutral' }
 };
 
 export function getBoxHealthBadge(box) {

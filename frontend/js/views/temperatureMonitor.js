@@ -10,6 +10,7 @@ import {
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 import { handleAcknowledgeAlarm, openQuarantineModal } from '../components/alarmBanner.js';
+import { openReleaseBoxQuarantineModal } from '../components/quarantineModal.js';
 
 export async function renderTemperatureMonitorView(container) {
   container.innerHTML = '<div class="empty-state">Memuat data suhu kotak pendingin...</div>';
@@ -27,7 +28,8 @@ export async function renderTemperatureMonitorView(container) {
 
     const filteredBoxes = boxes.filter((b) => {
       if (!q) return true;
-      const itemsText = (b.items || []).map((i) => `${i.vaccine_name} ${i.batch_code}`).join(' ');
+      const itemsArr = (b.items && b.items.length > 0) ? b.items : (b.all_items || []);
+      const itemsText = itemsArr.map((i) => `${i.vaccine_name} ${i.batch_code}`).join(' ');
       return `${b.box_code} ${b.label} ${b.route_label} ${itemsText}`.toLowerCase().includes(q);
     });
 
@@ -61,15 +63,20 @@ export async function renderTemperatureMonitorView(container) {
                 const badge = getBoxHealthBadge(box);
                 const isDanger = badge.badge === 'badge-danger';
                 const isQuar = box.health_status === 'terkarantina';
+                const displayItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
                 const itemsHtml =
-                  box.items && box.items.length > 0
-                    ? box.items
+                  displayItems.length > 0
+                    ? displayItems
                         .map(
                           (i) =>
-                            `<li><strong>${escapeHtml(i.vaccine_name)}</strong> (${formatDoses(i.quantity_doses)}, Batch ${escapeHtml(i.batch_code)})</li>`
+                            `<li><strong>${escapeHtml(i.vaccine_name)}</strong> (${formatDoses(i.quantity_doses)}, Batch ${escapeHtml(i.batch_code)})${i.status === 'terkarantina' ? ' <span class="badge badge-warn">Terkarantina</span>' : ''}</li>`
                         )
                         .join('')
                     : '<li>Kotak belum berisi vaksin</li>';
+                const canReleaseQuar =
+                  isQuar &&
+                  ['dinkes', 'gudang'].includes(state.user?.role) &&
+                  (state.user.role === 'dinkes' || (box.warehouse_id != null && box.warehouse_id === state.user.warehouse_id));
 
                 return `
                   <div class="cold-box-card ${isDanger ? 'danger' : isQuar ? 'quarantined' : ''}" data-box-code="${escapeHtml(box.box_code)}">
@@ -89,11 +96,17 @@ export async function renderTemperatureMonitorView(container) {
                       <ul style="padding-left:18px;font-size:14px;">${itemsHtml}</ul>
                     </div>
 
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;padding-top:8px;border-top:1px solid #e2e8f0;">
+                    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;padding-top:8px;border-top:1px solid #e2e8f0;">
                       <span class="badge ${badge.badge}">${escapeHtml(badge.label)}</span>
-                      <button type="button" class="btn btn-secondary btn-box-history" data-box-id="${box.id}">
-                        Riwayat Suhu &amp; Kejadian
-                      </button>
+                      <div class="row-actions">
+                        ${canReleaseQuar
+                          ? `<button type="button" class="btn btn-warn btn-release-box-quar" data-box-id="${box.id}">Selesaikan Karantina</button>`
+                          : ''
+                        }
+                        <button type="button" class="btn btn-secondary btn-box-history" data-box-id="${box.id}">
+                          Riwayat Suhu &amp; Kejadian
+                        </button>
+                      </div>
                     </div>
                   </div>
                 `;
@@ -170,6 +183,13 @@ export async function renderTemperatureMonitorView(container) {
 
     container.querySelectorAll('.btn-box-history').forEach((btn) => {
       btn.addEventListener('click', () => openBoxHistoryModal(Number(btn.dataset.boxId)));
+    });
+
+    container.querySelectorAll('.btn-release-box-quar').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const box = boxes.find((b) => b.id === Number(btn.dataset.boxId));
+        if (box) openReleaseBoxQuarantineModal(box, () => renderTemperatureMonitorView(container));
+      });
     });
 
     container.querySelectorAll('.btn-alarm-ack').forEach((btn) => {

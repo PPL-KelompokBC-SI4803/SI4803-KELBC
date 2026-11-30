@@ -1,7 +1,7 @@
 import { apiRequest } from '../api.js';
 import { state } from '../state.js';
 import { escapeHtml, formatTemp } from '../copy.js';
-import { syncAlarmSound, setAudioMutedLocally } from '../audio.js';
+import { syncAlarmSound, setAudioMutedLocally, unlockAudio } from '../audio.js';
 import { openModal, closeModal } from './modal.js';
 import { showToast } from './toast.js';
 
@@ -84,8 +84,9 @@ export function renderAlarmBanner() {
   }
   const muteBtn = document.getElementById('bannerMuteBtn');
   if (muteBtn) {
-    muteBtn.addEventListener('click', () => {
+    muteBtn.addEventListener('click', async () => {
       setAudioMutedLocally(!state.audioMutedLocally);
+      await unlockAudio();
       syncAlarmSound(activeAlarms);
       renderAlarmBanner();
     });

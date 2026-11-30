@@ -572,6 +572,7 @@ function seedDatabase({ reset = false } = {}) {
     insertColdBox.run(6, 'BOX-JBR-01', 'Kotak Pendingin Jember 01', 'transit_puskesmas', 'warehouse', 4, 3, null, null, null, 4.4, 2.0, 8.0, 'normal');
     insertColdBox.run(7, 'BOX-MFG-01', 'Kotak Transit Bio Farma 01', 'transit_pabrik', 'manufacturer', 1, null, null, 1, null, 4.0, 2.0, 8.0, 'normal');
     insertColdBox.run(8, 'BOX-MFG-02', 'Kotak Transit Kimia Farma 01', 'transit_pabrik', 'manufacturer', 1, null, null, 2, null, 4.2, 2.0, 8.0, 'normal');
+    insertColdBox.run(9, 'BOX-SBY-04', 'Kotak Pendingin Surabaya 04', 'transit_puskesmas', 'warehouse', 2, 1, null, null, null, 4.3, 2.0, 8.0, 'normal');
 
     // 13. Box Items (Demonstrating multiple vaccines inside a single cold box)
     const insertBoxItem = db.prepare(`

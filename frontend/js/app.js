@@ -19,7 +19,7 @@ import { initAuthScreen } from './views/auth.js';
 import { renderApprovalsView } from './views/approvals.js';
 import { renderOverviewView } from './views/overview.js';
 import { renderInventoryView } from './views/inventory.js';
-import { renderOrderVaccinesView } from './views/orderVaccines.js';
+import { renderOrderVaccinesView, getActiveOrderTab } from './views/orderVaccines.js';
 import { renderProcurementView } from './views/procurement.js';
 import { renderTemperatureMonitorView } from './views/temperatureMonitor.js';
 import { renderShipmentsView } from './views/shipments.js';
@@ -135,6 +135,8 @@ function showAppShell() {
 function showAuthScreen() {
   closeModal();
   document.getElementById('notifDropdown')?.classList.add('hidden');
+  const searchInput = document.getElementById('globalSearchInput');
+  if (searchInput) searchInput.value = '';
   disconnectSseStream();
   if (fallbackPollTimerId) {
     clearInterval(fallbackPollTimerId);
@@ -178,27 +180,45 @@ async function startAuthenticatedSession(user) {
           'bahaya'
         );
       }
-      if (state.activeView === 'temperature' || state.activeView === 'overview' || state.activeView === 'approvals') {
+      if (
+        ['temperature', 'overview', 'approvals', 'shipments', 'inventory'].includes(state.activeView) ||
+        (state.activeView === 'order' && getActiveOrderTab() === 'track')
+      ) {
         renderCurrentView();
       }
     },
     alarm_updated: async () => {
       await Promise.all([loadAlarmsAndSyncBanner(), loadNotifications()]);
-      if (state.activeView === 'temperature' || state.activeView === 'overview') {
+      if (
+        ['temperature', 'overview', 'shipments', 'inventory', 'procurement'].includes(state.activeView) ||
+        (state.activeView === 'order' && getActiveOrderTab() === 'track')
+      ) {
         renderCurrentView();
       }
     },
     box_temp_updated: async () => {
       await loadAlarmsAndSyncBanner();
-      if (state.activeView === 'temperature' || state.activeView === 'overview') {
+      if (
+        ['temperature', 'overview', 'shipments', 'inventory'].includes(state.activeView) ||
+        (state.activeView === 'order' && getActiveOrderTab() === 'track')
+      ) {
         renderCurrentView();
       }
     },
-    notification_created: async () => {
+    notification_created: async (notif) => {
       await loadNotifications();
+      if (
+        (notif?.category === 'akun_baru' || notif?.reference_type === 'user') &&
+        ['users', 'approvals'].includes(state.activeView)
+      ) {
+        renderCurrentView();
+      }
     },
     order_updated: async () => {
       await loadNotifications();
+      if (state.activeView === 'order' && getActiveOrderTab() !== 'track') {
+        return;
+      }
       renderCurrentView();
     }
   });

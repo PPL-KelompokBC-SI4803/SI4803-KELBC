@@ -23,7 +23,33 @@ const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"
   <circle cx="48" cy="18" r="5" fill="#fef08a"/>
 </svg>`;
 
-function createFrontendHttpServer() {
+function injectFrontendConfig(html, apiBaseUrl) {
+  const scriptTag = `<script>window.__VAXCHAIN_API_BASE__ = ${JSON.stringify(apiBaseUrl)};</script>`;
+  if (html.includes('</head>')) {
+    return html.replace('</head>', `  ${scriptTag}\n</head>`);
+  }
+  return `${scriptTag}\n${html}`;
+}
+
+function serveFrontendIndex(res, apiBaseUrl) {
+  const indexPath = path.join(ROOT, 'index.html');
+  fs.readFile(indexPath, 'utf8', (readErr, html) => {
+    if (readErr) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('500 Kesalahan Server');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(injectFrontendConfig(html, apiBaseUrl));
+  });
+}
+
+function createFrontendHttpServer(options = {}) {
+  const defaultApiBase =
+    process.env.API_BASE_URL ||
+    (process.env.BACKEND_PORT ? `http://localhost:${process.env.BACKEND_PORT}/api` : 'http://localhost:3000/api');
+  const apiBaseUrl = options.apiBaseUrl || defaultApiBase;
+
   return http.createServer((req, res) => {
     const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     let pathname = decodeURIComponent(parsed.pathname);
@@ -34,8 +60,9 @@ function createFrontendHttpServer() {
       return;
     }
 
-    if (pathname === '/' || pathname === '') {
-      pathname = '/index.html';
+    if (pathname === '/' || pathname === '' || pathname === '/index.html') {
+      serveFrontendIndex(res, apiBaseUrl);
+      return;
     }
 
     const filePath = path.resolve(ROOT, '.' + pathname);
@@ -54,16 +81,7 @@ function createFrontendHttpServer() {
           res.end(`404 Berkas tidak ditemukan: ${pathname}`);
           return;
         }
-        const indexPath = path.join(ROOT, 'index.html');
-        fs.readFile(indexPath, 'utf8', (readErr, html) => {
-          if (readErr) {
-            res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-            res.end('500 Kesalahan Server');
-            return;
-          }
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(html);
-        });
+        serveFrontendIndex(res, apiBaseUrl);
         return;
       }
 
@@ -77,21 +95,23 @@ function createFrontendHttpServer() {
   });
 }
 
-function startFrontendServer(port = PORT) {
+function startFrontendServer(port = PORT, options = {}) {
   return new Promise((resolve, reject) => {
-    const server = createFrontendHttpServer();
+    const server = createFrontendHttpServer(options);
     server.listen(port, '::', () => {
+      const actualPort = server.address()?.port ?? port;
       console.log('='.repeat(62));
       console.log('  VAXCHAIN ID - PORTAL OPERASIONAL VAKSIN');
-      console.log(`  Reachable URL:  http://localhost:${port}`);
+      console.log(`  Reachable URL:  http://localhost:${actualPort}`);
       console.log('='.repeat(62));
       resolve(server);
     });
     server.on('error', (err) => {
       if (err.code === 'EAFNOSUPPORT' || err.code === 'EINVAL') {
-        const fallback = createFrontendHttpServer();
+        const fallback = createFrontendHttpServer(options);
         fallback.listen(port, '0.0.0.0', () => {
-          console.log(`  FRONTEND listening on http://localhost:${port} (0.0.0.0)`);
+          const actualPort = fallback.address()?.port ?? port;
+          console.log(`  FRONTEND listening on http://localhost:${actualPort} (0.0.0.0)`);
           resolve(fallback);
         });
         fallback.on('error', reject);

@@ -1,6 +1,12 @@
 const { db } = require('../config/database');
-const { sendSuccess, sendError } = require('../services/errors');
+const { AppError, sendSuccess, sendError } = require('../services/errors');
 const { canAccessBatch } = require('../services/scopeService');
+const {
+  createNotificationsForUsers,
+  emitCreatedNotifications,
+  getApprovedUserIdsByFilter
+} = require('../services/notificationService');
+const sseHub = require('../services/sseHub');
 
 function getBatches(req, res) {
   const user = req.user;
@@ -261,8 +267,169 @@ function createInboundBatch(req, res) {
   );
 }
 
+function resolveBatchQuarantine(req, res) {
+  const user = req.user;
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID batch tidak valid.');
+  }
+
+  const batch = db
+    .prepare(`
+      SELECT
+        b.*,
+        v.sku_code, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c,
+        m.name AS manufacturer_name,
+        w.name AS warehouse_name, w.code AS warehouse_code,
+        reg.region_name
+      FROM batches b
+      JOIN vaccines v ON b.vaccine_id = v.id
+      JOIN manufacturers m ON b.manufacturer_id = m.id
+      JOIN warehouses w ON b.warehouse_id = w.id
+      JOIN regions reg ON b.region_id = reg.id
+      WHERE b.id = ?
+    `)
+    .get(id);
+
+  if (!batch) {
+    return sendError(res, 404, 'ERR_NOT_FOUND', 'Batch vaksin tidak ditemukan.');
+  }
+
+  if (!canAccessBatch(user, batch)) {
+    return sendError(
+      res,
+      403,
+      'ERR_FORBIDDEN_SCOPE',
+      'Anda tidak memiliki akses menyelesaikan karantina batch milik gudang wilayah lain.'
+    );
+  }
+
+  if (batch.status !== 'terkarantina') {
+    return sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Batch ${batch.batch_code} tidak sedang dalam status terkarantina.`
+    );
+  }
+
+  const body = req.body || {};
+  const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
+  if (!['restore', 'dispose'].includes(action)) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Tindakan penyelesaian karantina wajib dipilih (pulihkan stok atau musnahkan batch).'
+    );
+  }
+  const storageLocation = typeof body.storage_location === 'string' ? body.storage_location.trim() : '';
+  const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+
+  let updatedBatch;
+  let createdNotifs = [];
+
+  db.transaction(() => {
+    const linkedQuarBox = db
+      .prepare(`
+        SELECT cb.box_code
+        FROM box_items bi
+        JOIN cold_boxes cb ON bi.box_id = cb.id
+        WHERE bi.batch_id = ? AND bi.status = 'terkarantina' AND cb.health_status = 'terkarantina'
+        LIMIT 1
+      `)
+      .get(batch.id);
+    if (linkedQuarBox) {
+      throw new AppError(
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Batch ${batch.batch_code} masih terikat pada kotak terkarantina ${linkedQuarBox.box_code}. Selesaikan karantina kotak tersebut terlebih dahulu.`
+      );
+    }
+
+    if (action === 'restore') {
+
+      const isTransitOrigin =
+        batch.source_po_id &&
+        batch.available_quantity === 0 &&
+        (batch.storage_location || '').includes('Pengiriman Pabrik');
+      const restoredQty = isTransitOrigin ? batch.initial_quantity : batch.available_quantity;
+      const nextStatus = restoredQty > 0 ? 'tersedia' : 'habis';
+
+      let nextLocation = storageLocation;
+      if (!nextLocation) {
+        const rawLoc = (batch.storage_location || '').trim();
+        if (/^Area Karantina\s*[—-]\s*/i.test(rawLoc)) {
+          const stripped = rawLoc.replace(/^Area Karantina\s*[—-]\s*/i, '').trim();
+          nextLocation =
+            stripped && !stripped.includes('Pengiriman Pabrik')
+              ? stripped
+              : 'Lemari Pendingin Utama';
+        } else if (/^Area Karantina/i.test(rawLoc) || !rawLoc) {
+          nextLocation = 'Lemari Pendingin Utama';
+        } else {
+          nextLocation = rawLoc;
+        }
+      }
+
+      db.prepare('UPDATE batches SET status = ?, available_quantity = ?, storage_location = ? WHERE id = ?')
+        .run(nextStatus, restoredQty, nextLocation, batch.id);
+    } else {
+      const disposedLocation =
+        storageLocation || (notes ? `Dimusnahkan (${notes})` : 'Dimusnahkan (Bekas Karantina)');
+      db.prepare("UPDATE batches SET status = 'rusak', available_quantity = 0, storage_location = ? WHERE id = ?")
+        .run(disposedLocation, batch.id);
+    }
+
+    updatedBatch = db
+      .prepare(`
+        SELECT
+          b.*,
+          v.sku_code, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c,
+          m.name AS manufacturer_name,
+          w.name AS warehouse_name, w.code AS warehouse_code,
+          reg.region_name
+        FROM batches b
+        JOIN vaccines v ON b.vaccine_id = v.id
+        JOIN manufacturers m ON b.manufacturer_id = m.id
+        JOIN warehouses w ON b.warehouse_id = w.id
+        JOIN regions reg ON b.region_id = reg.id
+        WHERE b.id = ?
+      `)
+      .get(batch.id);
+
+    const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
+    const gudangIds = getApprovedUserIdsByFilter({ roles: ['gudang'], warehouseId: batch.warehouse_id });
+    createdNotifs = createNotificationsForUsers([...dinkesIds, ...gudangIds], {
+      region_id: batch.region_id,
+      category: 'alarm_suhu',
+      severity: action === 'restore' ? 'sukses' : 'peringatan',
+      title: `Karantina Batch ${batch.batch_code} Diselesaikan`,
+      message: `${user.name} menyelesaikan karantina batch ${batch.batch_code} (${batch.vaccine_name}): ${action === 'restore' ? `dipulihkan ke stok siap pakai di ${updatedBatch.storage_location}` : 'dimusnahkan dari stok'}.`,
+      reference_type: 'batch',
+      reference_id: batch.id
+    });
+  })();
+
+  emitCreatedNotifications(createdNotifs);
+  sseHub.broadcastOrderUpdate(
+    (u) => u.role === 'dinkes' || (u.role === 'gudang' && u.warehouse_id === batch.warehouse_id),
+    { type: 'batch_quarantine_resolved', batch: updatedBatch, action }
+  );
+
+  return sendSuccess(
+    res,
+    200,
+    action === 'restore'
+      ? `Batch ${batch.batch_code} berhasil dipulihkan ke stok siap pakai.`
+      : `Batch ${batch.batch_code} telah dimusnahkan dan dikeluarkan dari stok aktif.`,
+    updatedBatch
+  );
+}
+
 module.exports = {
   getBatches,
   getBatchById,
-  createInboundBatch
+  createInboundBatch,
+  resolveBatchQuarantine
 };

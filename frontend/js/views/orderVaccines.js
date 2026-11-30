@@ -13,6 +13,10 @@ import { printBastDocument } from '../components/bastPrint.js';
 
 let activeOrderTab = 'catalog';
 
+export function getActiveOrderTab() {
+  return activeOrderTab;
+}
+
 export async function renderOrderVaccinesView(container) {
   container.innerHTML = '<div class="empty-state">Memuat daftar vaksin dan pesanan Anda...</div>';
 
@@ -31,12 +35,19 @@ export async function renderOrderVaccinesView(container) {
 
     const filteredVaccines = vaccines.filter((v) => {
       if (!q) return true;
-      return `${v.name} ${v.description_id}`.toLowerCase().includes(q);
+      return `${v.name} ${v.sku_code || ''} ${v.description_id}`.toLowerCase().includes(q);
     });
     const filteredOrders = myOrders.filter((o) => {
       if (!q) return true;
+      const stLabel = REQUISITION_STATUS_MAP[o.status]?.label || o.status;
       const itemsText = (o.items || []).map((i) => i.vaccine_name).join(' ');
-      return `${o.order_number} ${o.warehouse_name} ${o.status} ${itemsText}`.toLowerCase().includes(q);
+      const boxCodes = (o.shipment?.boxes || []).map((b) => b.box_code).join(' ');
+      const shipText = o.shipment
+        ? `${o.shipment.shipment_code || ''} ${o.shipment.delivery_note_number || ''} ${o.shipment.bast_number || ''} ${boxCodes}`
+        : '';
+      return `${o.order_number} ${o.warehouse_name} ${o.status} ${stLabel} ${itemsText} ${shipText}`
+        .toLowerCase()
+        .includes(q);
     });
 
     container.innerHTML = `
@@ -52,7 +63,7 @@ export async function renderOrderVaccinesView(container) {
           Katalog &amp; Keranjang Pesanan (${state.cart.length})
         </button>
         <button type="button" class="tab-btn ${activeOrderTab === 'track' ? 'active' : ''}" data-order-tab="track">
-          Lacak Pesanan Saya (${myOrders.length})
+          Lacak Pesanan Saya (${filteredOrders.length})
         </button>
       </div>
 
@@ -312,7 +323,16 @@ function renderTrackOrders(host, orders, refreshFn) {
           ${boxes.length > 0
             ? `
               <div class="stat-hint" style="margin-bottom:10px;">
-                Kotak Pendingin: ${boxes.map((b) => `<strong>${escapeHtml(b.box_code)}</strong> (${formatTemp(b.current_temp_c)})`).join(', ')}
+                Kotak Pendingin: ${boxes
+                  .map((b) => {
+                    const hasBast = Boolean(o.shipment?.bast_number);
+                    const tempVal = hasBast
+                      ? (b.arrival_temp_c ?? o.shipment?.bast_arrival_temp_c ?? b.current_temp_c)
+                      : b.current_temp_c;
+                    return `<strong>${escapeHtml(b.box_code)}</strong> (${hasBast ? 'Tiba: ' : ''}${formatTemp(tempVal)})`;
+                  })
+                  .join(', ')}
+                ${o.shipment?.bast_number ? ` • BAST: <strong>${escapeHtml(o.shipment.bast_number)}</strong>` : ''}
               </div>
             `
             : ''

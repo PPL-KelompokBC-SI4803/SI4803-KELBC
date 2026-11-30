@@ -16,8 +16,13 @@ function ensureAudioContext() {
 }
 
 export async function unlockAudio() {
+  const isNew = !audioCtx;
   const ctx = ensureAudioContext();
   if (!ctx) return 'unsupported';
+  if (ctx.state === 'running') {
+    if (isNew) updateAudioPillUI();
+    return 'running';
+  }
   if (ctx.state === 'suspended') {
     try {
       await ctx.resume();

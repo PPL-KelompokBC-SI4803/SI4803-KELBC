@@ -26,7 +26,8 @@ function hydrateRequisitions(rows) {
     ORDER BY ri.id ASC
   `);
   const getShipmentStmt = db.prepare(`
-    SELECT s.*, b.bast_number, b.signed_at AS bast_signed_at, b.condition_status AS bast_condition
+    SELECT s.*, b.bast_number, b.signed_at AS bast_signed_at, b.condition_status AS bast_condition,
+           b.arrival_temp_c AS bast_arrival_temp_c
     FROM shipments s
     LEFT JOIN bast_records b ON b.shipment_id = s.id
     WHERE s.requisition_id = ?
@@ -39,11 +40,28 @@ function hydrateRequisitions(rows) {
     JOIN cold_boxes cb ON sb.box_id = cb.id
     WHERE sb.shipment_id = ?
   `);
+  const getBoxBastTempStmt = db.prepare(`
+    SELECT temperature_c
+    FROM temperature_logs
+    WHERE shipment_id = ? AND box_id = ? AND source = 'penerimaan'
+    ORDER BY id DESC
+    LIMIT 1
+  `);
 
   return rows.map((row) => {
     const items = getItemsStmt.all(row.id);
     const shipment = getShipmentStmt.get(row.id) || null;
-    const boxes = shipment ? getShipmentBoxesStmt.all(shipment.id) : [];
+    const boxes = shipment
+      ? getShipmentBoxesStmt.all(shipment.id).map((b) => {
+          const tempLog = shipment.bast_number ? getBoxBastTempStmt.get(shipment.id, b.id) : null;
+          return {
+            ...b,
+            arrival_temp_c: shipment.bast_number
+              ? (tempLog ? tempLog.temperature_c : shipment.bast_arrival_temp_c)
+              : null
+          };
+        })
+      : [];
     const totalRequestedDoses = items.reduce((s, i) => s + i.requested_doses, 0);
     return {
       ...row,
@@ -592,8 +610,13 @@ function fefoPreview(req, res) {
       FROM cold_boxes cb
       WHERE cb.warehouse_id = ? AND cb.custody_type = 'warehouse'
         AND cb.box_category = 'transit_puskesmas'
-        AND cb.active_shipment_id IS NULL AND cb.health_status != 'terkarantina'
-      ORDER BY active_item_count ASC, cb.id ASC
+        AND cb.active_shipment_id IS NULL
+        AND cb.health_status = 'normal'
+        AND NOT EXISTS (
+          SELECT 1 FROM box_items bi
+          WHERE bi.box_id = cb.id AND bi.status = 'di_dalam_kotak'
+        )
+      ORDER BY cb.id ASC
     `)
     .all(reqRow.warehouse_id);
 
@@ -702,6 +725,9 @@ function packAndDispatch(req, res) {
       if (box.health_status === 'terkarantina') {
         throw new AppError(422, 'ERR_QUARANTINED_BATCH_BLOCKED', `Kotak ${box.box_code} sedang terkarantina dan tidak dapat dipakai.`);
       }
+      if (box.health_status === 'bahaya') {
+        throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${box.box_code} sedang berstatus bahaya suhu dan tidak dapat dipakai untuk pengiriman.`);
+      }
       if (box.custody_type !== 'warehouse' || box.active_shipment_id !== null) {
         throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${box.box_code} sedang digunakan pada pengiriman lain.`);
       }
@@ -710,6 +736,13 @@ function packAndDispatch(req, res) {
       }
 
       const existingBoxItems = getActiveBoxItems(box.id);
+      if (existingBoxItems.length > 0) {
+        throw new AppError(
+          422,
+          'ERR_DOMAIN_VALIDATION',
+          `Kotak ${box.box_code} masih berisi stok vaksin gudang lain yang belum dialokasikan. Gunakan kotak transit yang kosong.`
+        );
+      }
       const packItems = [];
 
       for (const line of boxAlloc.items) {

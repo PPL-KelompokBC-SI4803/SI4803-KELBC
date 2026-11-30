@@ -3,6 +3,7 @@ const { sendSuccess, sendError } = require('../services/errors');
 const {
   computeSafeRange,
   getActiveBoxItems,
+  getQuarantinedBoxItems,
   hydrateBoxes,
   getBoxWithMetaByIdOrCode
 } = require('../services/boxService');
@@ -76,7 +77,21 @@ function recordBoxTemperature(req, res) {
 
   db.transaction(() => {
     const activeItems = getActiveBoxItems(boxMeta.id);
-    const { min_safe_temp_c, max_safe_temp_c } = computeSafeRange(activeItems);
+    let safeRange;
+    if (activeItems.length > 0) {
+      safeRange = computeSafeRange(activeItems);
+    } else if (boxMeta.health_status === 'terkarantina') {
+      const quarantinedItems = getQuarantinedBoxItems(boxMeta.id);
+      safeRange = quarantinedItems.length > 0
+        ? computeSafeRange(quarantinedItems)
+        : {
+            min_safe_temp_c: Number(boxMeta.min_safe_temp_c),
+            max_safe_temp_c: Number(boxMeta.max_safe_temp_c)
+          };
+    } else {
+      safeRange = computeSafeRange([]);
+    }
+    const { min_safe_temp_c, max_safe_temp_c } = safeRange;
     const isHot = temp > max_safe_temp_c;
     const isCold = temp < min_safe_temp_c;
     const isBreach = isHot || isCold;
@@ -191,7 +206,7 @@ function recordBoxTemperature(req, res) {
           reference_id: updatedBox.id
         }
       );
-    } else if (!isBreach) {
+    } else if (!isBreach && boxMeta.health_status !== 'terkarantina') {
       // Return any active/acknowledged unquarantined alarm to normal status without erasing history
       db.prepare(`
         UPDATE temperature_alarms
@@ -208,11 +223,16 @@ function recordBoxTemperature(req, res) {
       log: logRow,
       alarm_triggered: shouldTriggerAlarm,
       alarm: alarmRow,
-      notified_user_ids: createdNotifs.map((n) => n.recipient_user_id),
-      notified_recipients: recipients.map((r) => ({ id: r.id, role: r.role, email: r.email })),
+      notified_user_ids: shouldTriggerAlarm ? createdNotifs.map((n) => n.recipient_user_id) : [],
+      notified_recipients: shouldTriggerAlarm
+        ? recipients.map((r) => ({ id: r.id, role: r.role, email: r.email }))
+        : [],
       active_shipment: entities.shipment
     };
   })();
+
+  const isLogBreach = txOutput.log.is_breach === 1;
+  const isBoxQuarantined = txOutput.box.health_status === 'terkarantina';
 
   emitCreatedNotifications(createdNotifs);
   sseHub.broadcastBoxEvent(
@@ -221,7 +241,9 @@ function recordBoxTemperature(req, res) {
     {
       box: txOutput.box,
       log: txOutput.log,
-      alarm_triggered: txOutput.alarm_triggered
+      alarm_triggered: txOutput.alarm_triggered,
+      is_breach: isLogBreach,
+      box_quarantined: isBoxQuarantined
     },
     txOutput.active_shipment
   );
@@ -238,16 +260,27 @@ function recordBoxTemperature(req, res) {
     );
   }
 
+  let responseMessage;
+  if (txOutput.alarm_triggered) {
+    responseMessage = `Peringatan suhu berbahaya (${temp.toFixed(1)}°C) dikirim untuk ${txOutput.box.box_code}.`;
+  } else if (isBoxQuarantined && isLogBreach) {
+    responseMessage = `Suhu di luar batas aman (${temp.toFixed(1)}°C) dicatat untuk kotak terkarantina ${txOutput.box.box_code} (peringatan baru tidak dipicu ulang).`;
+  } else if (isBoxQuarantined) {
+    responseMessage = `Suhu (${temp.toFixed(1)}°C) dicatat untuk kotak terkarantina ${txOutput.box.box_code}. Kotak tetap dikarantina hingga pemeriksaan selesai.`;
+  } else {
+    responseMessage = `Suhu aman (${temp.toFixed(1)}°C) dicatat untuk ${txOutput.box.box_code}.`;
+  }
+
   return sendSuccess(
     res,
     200,
-    txOutput.alarm_triggered
-      ? `Peringatan suhu berbahaya (${temp.toFixed(1)}°C) dikirim untuk ${txOutput.box.box_code}.`
-      : `Suhu aman (${temp.toFixed(1)}°C) dicatat untuk ${txOutput.box.box_code}.`,
+    responseMessage,
     {
       box: txOutput.box,
       log: txOutput.log,
       alarm_triggered: txOutput.alarm_triggered,
+      is_breach: isLogBreach,
+      box_quarantined: isBoxQuarantined,
       alarm: txOutput.alarm,
       notified_user_ids: txOutput.notified_user_ids,
       notified_recipients: txOutput.notified_recipients

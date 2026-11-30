@@ -47,6 +47,7 @@ export function clearSessionState() {
   state.unreadCount = 0;
   state.boxes = [];
   state.searchQuery = '';
+  state.audioMutedLocally = false;
   state.selectedMonitorBoxId = null;
 }
 

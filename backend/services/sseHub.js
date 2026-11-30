@@ -65,11 +65,21 @@ function broadcastOrderUpdate(scopeMatcher, payload) {
   }
 }
 
+function closeAllClients() {
+  for (const client of Array.from(clients)) {
+    try {
+      client.res.end();
+    } catch (_) {}
+    clients.delete(client);
+  }
+}
+
 module.exports = {
   addClient,
   sendSseEvent,
   broadcastBoxEvent,
   broadcastAlarmEvent,
   pushNotificationToUser,
-  broadcastOrderUpdate
+  broadcastOrderUpdate,
+  closeAllClients
 };

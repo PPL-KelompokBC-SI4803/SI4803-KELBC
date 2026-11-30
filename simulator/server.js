@@ -2,7 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = parseInt(process.env.SIMULATOR_PORT || '5174', 10);
+const PORT = parseInt(process.env.SIMULATOR_PORT || process.env.PORT || '5174', 10);
 const ROOT = path.resolve(__dirname);
 
 const MIME_TYPES = {
@@ -21,7 +21,36 @@ const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"
   <circle cx="32" cy="44" r="6" fill="#fef08a"/>
 </svg>`;
 
-function createSimulatorHttpServer() {
+function injectSimulatorConfig(html, simConfig) {
+  const scriptTag = `<script>window.__VAXCHAIN_SIM_CONFIG__ = ${JSON.stringify(simConfig)};</script>`;
+  if (html.includes('</head>')) {
+    return html.replace('</head>', `  ${scriptTag}\n</head>`);
+  }
+  return `${scriptTag}\n${html}`;
+}
+
+function serveSimulatorIndex(res, simConfig) {
+  const indexPath = path.join(ROOT, 'index.html');
+  fs.readFile(indexPath, 'utf8', (readErr, html) => {
+    if (readErr) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 Tidak Ditemukan');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(injectSimulatorConfig(html, simConfig));
+  });
+}
+
+function createSimulatorHttpServer(options = {}) {
+  const defaultApiBase =
+    process.env.API_BASE_URL ||
+    (process.env.BACKEND_PORT ? `http://localhost:${process.env.BACKEND_PORT}/api` : 'http://localhost:3000/api');
+  const simConfig = {
+    API_BASE_URL: options.apiBaseUrl || defaultApiBase,
+    SIMULATOR_KEY: options.simulatorKey || process.env.SIMULATOR_API_KEY || 'vaxchain-sim-dev-key-2026'
+  };
+
   return http.createServer((req, res) => {
     const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     let pathname = decodeURIComponent(parsed.pathname);
@@ -32,8 +61,9 @@ function createSimulatorHttpServer() {
       return;
     }
 
-    if (pathname === '/' || pathname === '') {
-      pathname = '/index.html';
+    if (pathname === '/' || pathname === '' || pathname === '/index.html') {
+      serveSimulatorIndex(res, simConfig);
+      return;
     }
 
     const filePath = path.resolve(ROOT, '.' + pathname);
@@ -46,16 +76,7 @@ function createSimulatorHttpServer() {
     fs.stat(filePath, (err, stats) => {
       if (err || !stats.isFile()) {
         // SPA fallback
-        const fallback = path.join(ROOT, 'index.html');
-        fs.readFile(fallback, 'utf8', (readErr, html) => {
-          if (readErr) {
-            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-            res.end('404 Tidak Ditemukan');
-            return;
-          }
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(html);
-        });
+        serveSimulatorIndex(res, simConfig);
         return;
       }
 
@@ -69,21 +90,23 @@ function createSimulatorHttpServer() {
   });
 }
 
-function startSimulatorServer(port = PORT) {
+function startSimulatorServer(port = PORT, options = {}) {
   return new Promise((resolve, reject) => {
-    const server = createSimulatorHttpServer();
+    const server = createSimulatorHttpServer(options);
     server.listen(port, '::', () => {
+      const actualPort = server.address()?.port ?? port;
       console.log('='.repeat(62));
       console.log('  VAXCHAIN ID - PENGATUR SIMULASI SUHU KOTAK PENDINGIN');
-      console.log(`  Reachable URL:  http://localhost:${port}`);
+      console.log(`  Reachable URL:  http://localhost:${actualPort}`);
       console.log('='.repeat(62));
       resolve(server);
     });
     server.on('error', (err) => {
       if (err.code === 'EAFNOSUPPORT' || err.code === 'EINVAL') {
-        const fallback = createSimulatorHttpServer();
+        const fallback = createSimulatorHttpServer(options);
         fallback.listen(port, '0.0.0.0', () => {
-          console.log(`  SIMULATOR listening on http://localhost:${port} (0.0.0.0)`);
+          const actualPort = fallback.address()?.port ?? port;
+          console.log(`  SIMULATOR listening on http://localhost:${actualPort} (0.0.0.0)`);
           resolve(fallback);
         });
         fallback.on('error', reject);

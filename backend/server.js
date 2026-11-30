@@ -4,6 +4,7 @@ const cors = require('cors');
 const { db, initDb } = require('./config/database');
 const { seedDatabase } = require('./seeders/seed_initial_data');
 const { AppError, sendError } = require('./services/errors');
+const sseHub = require('./services/sseHub');
 
 const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
@@ -43,12 +44,13 @@ app.use((req, res, next) => {
   next();
 });
 
-// Initialize schema and auto-seed if empty
-initDb();
-const userCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
-if (userCount === 0) {
-  console.log('[Backend] Empty database detected, executing initial seed...');
-  seedDatabase({ reset: true });
+function ensureDatabaseReady() {
+  initDb();
+  const userCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
+  if (userCount === 0) {
+    console.log('[Backend] Empty database detected, executing initial seed...');
+    seedDatabase({ reset: true });
+  }
 }
 
 app.get('/api/health', (req, res) => {
@@ -108,14 +110,16 @@ app.use((err, req, res, next) => {
 });
 
 function startBackendServer(port = PORT) {
+  ensureDatabaseReady();
   return new Promise((resolve, reject) => {
     const server = http.createServer(app);
     server.listen(port, '::', () => {
+      const actualPort = server.address()?.port ?? port;
       console.log('='.repeat(62));
       console.log('  VAXCHAIN ID - MAIN BACKEND API & REAL-TIME HUB');
-      console.log(`  Reachable URL:  http://localhost:${port}`);
-      console.log(`  Healthcheck:    http://localhost:${port}/api/health`);
-      console.log(`  Real-time SSE:  http://localhost:${port}/api/events/stream`);
+      console.log(`  Reachable URL:  http://localhost:${actualPort}`);
+      console.log(`  Healthcheck:    http://localhost:${actualPort}/api/health`);
+      console.log(`  Real-time SSE:  http://localhost:${actualPort}/api/events/stream`);
       console.log('='.repeat(62));
       resolve(server);
     });
@@ -124,7 +128,8 @@ function startBackendServer(port = PORT) {
       if (err.code === 'EAFNOSUPPORT' || err.code === 'EINVAL') {
         const fallback = http.createServer(app);
         fallback.listen(port, '0.0.0.0', () => {
-          console.log(`  VAXCHAIN ID BACKEND listening on http://localhost:${port} (0.0.0.0)`);
+          const actualPort = fallback.address()?.port ?? port;
+          console.log(`  VAXCHAIN ID BACKEND listening on http://localhost:${actualPort} (0.0.0.0)`);
           resolve(fallback);
         });
         fallback.on('error', reject);
@@ -141,6 +146,7 @@ if (require.main === module) {
   const gracefulClose = () => {
     if (closing) return;
     closing = true;
+    sseHub.closeAllClients();
     if (!activeServer) {
       try {
         db.close();
@@ -184,4 +190,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { app, startBackendServer };
+module.exports = { app, startBackendServer, ensureDatabaseReady };

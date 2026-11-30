@@ -30,6 +30,23 @@ function getActiveBoxItems(boxId) {
     .all(boxId);
 }
 
+function getQuarantinedBoxItems(boxId) {
+  return db
+    .prepare(`
+      SELECT
+        bi.id, bi.box_id, bi.batch_id, bi.vaccine_id, bi.quantity_doses,
+        bi.status, bi.packed_by_user_id, bi.packed_at, bi.unpacked_at,
+        b.batch_code, b.expiry_date, b.status AS batch_status,
+        v.sku_code, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c, v.doses_per_vial
+      FROM box_items bi
+      JOIN batches b ON bi.batch_id = b.id
+      JOIN vaccines v ON bi.vaccine_id = v.id
+      WHERE bi.box_id = ? AND bi.status = 'terkarantina'
+      ORDER BY b.expiry_date ASC, bi.id ASC
+    `)
+    .all(boxId);
+}
+
 function validateVaccinesCompatibility(existingItems, newVaccines) {
   const combined = [
     ...(existingItems || []).map((i) => ({
@@ -120,7 +137,10 @@ function hydrateBoxes(rawBoxes) {
   `);
 
   return rawBoxes.map((box) => {
-    const items = getItemsStmt.all(box.id);
+    const rawItems = getItemsStmt.all(box.id);
+    const items = box.health_status === 'terkarantina'
+      ? rawItems
+      : rawItems.filter((i) => i.status === 'di_dalam_kotak');
     const activeItemsOnly = items.filter((i) => i.status === 'di_dalam_kotak');
     const activeAlarm = getActiveAlarmStmt.get(box.id) || null;
     const shipment = box.active_shipment_id ? getShipmentStmt.get(box.active_shipment_id) : null;
@@ -169,6 +189,7 @@ function getBoxWithMetaByIdOrCode(boxIdOrCode) {
 module.exports = {
   computeSafeRange,
   getActiveBoxItems,
+  getQuarantinedBoxItems,
   validateVaccinesCompatibility,
   recalculateBoxSafeRange,
   hydrateBoxes,
