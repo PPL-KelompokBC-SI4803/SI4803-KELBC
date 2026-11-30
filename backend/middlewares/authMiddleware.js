@@ -1,45 +1,83 @@
 const jwt = require('jsonwebtoken');
+const { db } = require('../config/database');
+const { sendError } = require('../services/errors');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'vaxchain_super_secret_jwt_signature_key_sprint1_2026';
+const JWT_SECRET = process.env.JWT_SECRET || 'vaxchain_prod_jwt_signing_key_2026';
+
+function fetchActiveUserById(userId) {
+  return db
+    .prepare(`
+      SELECT
+        u.id, u.username, u.email, u.role_id, u.region_id,
+        u.warehouse_id, u.facility_id, u.manufacturer_id,
+        u.name, u.role_title, u.avatar, u.status,
+        r.role_name AS role,
+        reg.region_name, reg.code AS region_code,
+        w.name AS warehouse_name, w.code AS warehouse_code,
+        f.name AS facility_name, f.code AS facility_code, f.default_warehouse_id,
+        m.name AS manufacturer_name, m.code AS manufacturer_code
+      FROM users u
+      JOIN roles r ON u.role_id = r.id
+      LEFT JOIN regions reg ON u.region_id = reg.id
+      LEFT JOIN warehouses w ON u.warehouse_id = w.id
+      LEFT JOIN facilities f ON u.facility_id = f.id
+      LEFT JOIN manufacturers m ON u.manufacturer_id = m.id
+      WHERE u.id = ?
+    `)
+    .get(userId);
+}
+
+function extractToken(req) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && typeof authHeader === 'string') {
+    const parts = authHeader.split(' ');
+    if (parts.length === 2 && parts[0] === 'Bearer' && parts[1]) {
+      return parts[1].trim();
+    }
+  }
+  if (req.query && typeof req.query.token === 'string' && req.query.token.trim()) {
+    return req.query.token.trim();
+  }
+  return null;
+}
 
 function authMiddleware(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  if (!authHeader) {
-    return res.status(401).json({
-      success: false,
-      message: 'Akses ditolak: Header Authorization Bearer token diperlukan.'
-    });
+  const token = extractToken(req);
+  if (!token) {
+    return sendError(res, 401, 'ERR_UNAUTHORIZED', 'Sesi masuk Anda tidak ditemukan. Silakan masuk kembali.');
   }
 
-  const parts = authHeader.split(' ');
-  if (parts.length !== 2 || parts[0] !== 'Bearer') {
-    return res.status(401).json({
-      success: false,
-      message: 'Akses ditolak: Format token tidak valid (harus "Bearer <token>").'
-    });
-  }
-
-  const token = parts[1];
-
+  let decoded;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    req.user = decoded;
-    next();
+    decoded = jwt.verify(token, JWT_SECRET);
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
-      return res.status(401).json({
-        success: false,
-        message: 'Sesi token JWT telah kedaluwarsa (Expired). Silakan login ulang.'
-      });
+      return sendError(res, 401, 'ERR_UNAUTHORIZED', 'Sesi masuk Anda telah berakhir. Silakan masuk kembali.');
     }
-    return res.status(401).json({
-      success: false,
-      message: 'Token otentikasi tidak valid atau tanda tangan kriptografis rusak.'
-    });
+    return sendError(res, 401, 'ERR_UNAUTHORIZED', 'Sesi masuk tidak sah. Silakan masuk kembali.');
   }
+
+  const userId = decoded.id || Number(decoded.sub);
+  const freshUser = fetchActiveUserById(userId);
+  if (!freshUser) {
+    return sendError(res, 401, 'ERR_UNAUTHORIZED', 'Akun tidak ditemukan. Silakan masuk kembali.');
+  }
+
+  if (freshUser.status !== 'approved') {
+    return sendError(
+      res,
+      403,
+      'ERR_FORBIDDEN_SCOPE',
+      'Akun Anda belum aktif atau dinonaktifkan oleh Admin Dinas Kesehatan.'
+    );
+  }
+
+  req.user = freshUser;
+  next();
 }
 
 module.exports = {
   authMiddleware,
+  fetchActiveUserById,
   JWT_SECRET
 };

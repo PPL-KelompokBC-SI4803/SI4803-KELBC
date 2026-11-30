@@ -1,0 +1,827 @@
+import { apiRequest } from '../api.js';
+import { state } from '../state.js';
+import {
+  escapeHtml,
+  formatDoses,
+  formatDateId,
+  formatTemp,
+  BATCH_STATUS_MAP,
+  getBoxHealthBadge
+} from '../copy.js';
+import { openModal, closeModal } from '../components/modal.js';
+import { showToast } from '../components/toast.js';
+
+let activeInventoryTab = 'queue';
+
+export async function renderInventoryView(container) {
+  container.innerHTML = '<div class="empty-state">Memuat stok vaksin dan antrean pengemasan...</div>';
+
+  try {
+    const [batchesRes, reqsRes, boxesRes] = await Promise.all([
+      apiRequest('/batches'),
+      apiRequest('/requisitions'),
+      apiRequest('/cold-boxes')
+    ]);
+
+    const batches = batchesRes.data || [];
+    const reqs = reqsRes.data || [];
+    const boxes = boxesRes.data || [];
+    const readyQueue = reqs.filter((r) => r.status === 'disetujui_dinkes');
+    const q = state.searchQuery.trim().toLowerCase();
+
+    const filteredBatches = batches.filter((b) => {
+      if (!q) return true;
+      return `${b.batch_code} ${b.vaccine_name} ${b.storage_location} ${b.warehouse_name}`.toLowerCase().includes(q);
+    });
+
+    const totalAvailable = batches
+      .filter((b) => b.status === 'tersedia')
+      .reduce((s, b) => s + b.available_quantity, 0);
+    const activeBoxes = boxes.filter((b) => b.custody_type === 'warehouse' || b.custody_type === 'in_transit');
+
+    container.innerHTML = `
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Stok Gudang &amp; Kemas Kotak Pendingin</h2>
+          <p class="section-subtitle">Vaksin yang paling cepat kedaluwarsa otomatis didahulukan saat pengemasan</p>
+        </div>
+        <div class="section-actions">
+          <button type="button" id="openInboundModalBtn" class="btn btn-primary">Catat Vaksin Masuk</button>
+          <button type="button" id="openNewBoxModalBtn" class="btn btn-secondary">Tambah Kotak Pendingin</button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Total Vaksin Siap Kirim</div>
+          <div class="stat-value">${totalAvailable.toLocaleString('id-ID')}</div>
+          <div class="stat-hint">Dosis tersedia di gudang</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Pesanan Perlu Dikemas</div>
+          <div class="stat-value">${readyQueue.length}</div>
+          <div class="stat-hint">Sudah disetujui Dinas Kesehatan</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Kotak Pendingin Aktif</div>
+          <div class="stat-value">${activeBoxes.length}</div>
+          <div class="stat-hint">Kotak gudang &amp; dalam pengiriman</div>
+        </div>
+      </div>
+
+      <div class="tab-strip">
+        <button type="button" class="tab-btn ${activeInventoryTab === 'queue' ? 'active' : ''}" data-inv-tab="queue">
+          Pesanan Siap Dikemas (${readyQueue.length})
+        </button>
+        <button type="button" class="tab-btn ${activeInventoryTab === 'stock' ? 'active' : ''}" data-inv-tab="stock">
+          Daftar Stok Vaksin (${filteredBatches.length})
+        </button>
+        <button type="button" class="tab-btn ${activeInventoryTab === 'boxes' ? 'active' : ''}" data-inv-tab="boxes">
+          Kotak Pendingin Gudang (${boxes.length})
+        </button>
+      </div>
+
+      <div id="inventoryTabContent"></div>
+    `;
+
+    container.querySelectorAll('[data-inv-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeInventoryTab = btn.dataset.invTab;
+        renderInventoryView(container);
+      });
+    });
+
+    document.getElementById('openInboundModalBtn')?.addEventListener('click', () => {
+      openInboundBatchModal(() => renderInventoryView(container));
+    });
+    document.getElementById('openNewBoxModalBtn')?.addEventListener('click', () => {
+      openCreateBoxModal(() => renderInventoryView(container));
+    });
+
+    const tabHost = document.getElementById('inventoryTabContent');
+    if (activeInventoryTab === 'queue') {
+      renderQueueTab(tabHost, readyQueue, () => renderInventoryView(container));
+    } else if (activeInventoryTab === 'stock') {
+      renderStockTab(tabHost, filteredBatches);
+    } else {
+      renderBoxesTab(tabHost, boxes, batches, () => renderInventoryView(container));
+    }
+  } catch (err) {
+    container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderQueueTab(host, readyQueue, refreshFn) {
+  if (readyQueue.length === 0) {
+    host.innerHTML = '<div class="card"><div class="empty-state">Belum ada pesanan yang perlu dikemas saat ini.</div></div>';
+    return;
+  }
+
+  host.innerHTML = `
+    <div class="card">
+      <h3 class="card-title">Antrean Pesanan Disetujui Dinas Kesehatan</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Nomor Pesanan</th>
+              <th>Puskesmas Tujuan</th>
+              <th>Jenis &amp; Jumlah Vaksin</th>
+              <th>Prioritas</th>
+              <th>Tindakan</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${readyQueue
+              .map(
+                (o) => `
+                <tr>
+                  <td><strong>${escapeHtml(o.order_number)}</strong></td>
+                  <td>
+                    <strong>${escapeHtml(o.facility_name)}</strong>
+                    <div class="stat-hint">${escapeHtml(o.region_name)}</div>
+                  </td>
+                  <td>
+                    ${(o.items || [])
+                      .map((i) => `${escapeHtml(i.vaccine_name)}: <strong>${formatDoses(i.approved_doses || i.requested_doses)}</strong>`)
+                      .join('<br/>')}
+                  </td>
+                  <td>
+                    <span class="badge ${o.urgency === 'mendesak' ? 'badge-danger' : 'badge-neutral'}">
+                      ${o.urgency === 'mendesak' ? 'Mendesak' : 'Biasa'}
+                    </span>
+                  </td>
+                  <td>
+                    <button type="button" class="btn btn-primary btn-pack-dispatch" data-order-id="${o.id}">
+                      Kemas &amp; Kirim Pesanan
+                    </button>
+                  </td>
+                </tr>
+              `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  host.querySelectorAll('.btn-pack-dispatch').forEach((btn) => {
+    btn.addEventListener('click', () => openPackDispatchWizard(Number(btn.dataset.orderId), refreshFn));
+  });
+}
+
+function renderStockTab(host, batches) {
+  host.innerHTML = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <h3 class="card-title" style="margin-bottom:0;">Daftar Batch Vaksin (Kedaluwarsa Terdekat Didahulukan)</h3>
+        <span class="badge badge-info">Urutan Otomatis: Kedaluwarsa Paling Dekat di Atas</span>
+      </div>
+      ${batches.length === 0
+        ? '<div class="empty-state">Belum ada stok vaksin yang cocok.</div>'
+        : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Kode Batch</th>
+                  <th>Nama Vaksin</th>
+                  <th>Kedaluwarsa</th>
+                  <th>Sisa Stok</th>
+                  <th>Lokasi Penyimpanan</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${batches
+                  .map((b) => {
+                    const st = BATCH_STATUS_MAP[b.status] || { label: b.status, badge: 'badge-neutral' };
+                    return `
+                      <tr>
+                        <td><strong>${escapeHtml(b.batch_code)}</strong></td>
+                        <td>
+                          <strong>${escapeHtml(b.vaccine_name)}</strong>
+                          <div class="stat-hint">Batas aman: ${formatTemp(b.min_temp_c)} s.d. ${formatTemp(b.max_temp_c)}</div>
+                        </td>
+                        <td>${formatDateId(b.expiry_date)}</td>
+                        <td><strong>${formatDoses(b.available_quantity)}</strong></td>
+                        <td>
+                          ${escapeHtml(b.storage_location)}
+                          <div class="stat-hint">${escapeHtml(b.warehouse_name)}</div>
+                        </td>
+                        <td><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+      }
+    </div>
+  `;
+}
+
+function renderBoxesTab(host, boxes, batches, refreshFn) {
+  const warehouseBoxes = boxes.filter((b) => b.custody_type === 'warehouse');
+
+  host.innerHTML = `
+    <div class="card">
+      <h3 class="card-title">Kotak Pendingin Milik Gudang</h3>
+      <p class="section-subtitle" style="margin-bottom:14px;">
+        Anda dapat memasukkan lebih dari satu jenis vaksin ke dalam satu kotak pendingin selama suhu aman penyimpanannya sama.
+      </p>
+      ${boxes.length === 0
+        ? '<div class="empty-state">Belum ada kotak pendingin terdaftar.</div>'
+        : `
+          <div class="box-cards-grid">
+            ${boxes
+              .map((box) => {
+                const badge = getBoxHealthBadge(box);
+                const itemsList = (box.items || [])
+                  .map((i) => `<li>${escapeHtml(i.vaccine_name)} — ${formatDoses(i.quantity_doses)} (${escapeHtml(i.batch_code)})</li>`)
+                  .join('');
+                return `
+                  <div class="cold-box-card ${badge.badge === 'badge-danger' ? 'danger' : ''}">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                      <div>
+                        <strong>${escapeHtml(box.box_code)}</strong>
+                        <div class="stat-hint">${escapeHtml(box.label)}</div>
+                      </div>
+                      <div class="box-temp-big">${formatTemp(box.current_temp_c)}</div>
+                    </div>
+                    <div class="stat-hint">${escapeHtml(box.route_label)}</div>
+                    <div class="stat-hint">Batas aman: ${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}</div>
+                    <ul style="padding-left:18px;font-size:14px;">
+                      ${itemsList || '<li>Kotak belum berisi vaksin</li>'}
+                    </ul>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;">
+                      <span class="badge ${badge.badge}">${badge.label}</span>
+                      ${box.custody_type === 'warehouse' && box.health_status !== 'terkarantina'
+                        ? `<button type="button" class="btn btn-secondary btn-pack-box-direct" data-box-id="${box.id}">Isi Vaksin ke Kotak</button>`
+                        : ''
+                      }
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+      }
+    </div>
+  `;
+
+  host.querySelectorAll('.btn-pack-box-direct').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const box = warehouseBoxes.find((b) => b.id === Number(btn.dataset.boxId));
+      if (box) openDirectPackBoxModal(box, batches, refreshFn);
+    });
+  });
+}
+
+async function openPackDispatchWizard(orderId, refreshFn) {
+  try {
+    const res = await apiRequest(`/requisitions/${orderId}/fefo-preview`, { method: 'POST' });
+    const plan = res.data;
+    const availableBoxes = plan.available_boxes || [];
+
+    if (availableBoxes.length === 0) {
+      showToast(
+        'Kotak Pendingin Tidak Tersedia',
+        'Semua kotak pendingin di gudang sedang dipakai. Tambahkan kotak pendingin baru terlebih dahulu.',
+        'peringatan'
+      );
+      return;
+    }
+
+    const flatAllocations = plan.plan_items.flatMap((pi) => pi.allocations);
+    const tempBands = [];
+    for (let idx = 0; idx < flatAllocations.length; idx += 1) {
+      const alloc = flatAllocations[idx];
+      const aMin = Number(alloc.min_temp_c ?? 2);
+      const aMax = Number(alloc.max_temp_c ?? 8);
+      let placed = false;
+      for (const band of tempBands) {
+        const nextMin = Math.max(band.min, aMin);
+        const nextMax = Math.min(band.max, aMax);
+        if (nextMin <= nextMax) {
+          band.min = nextMin;
+          band.max = nextMax;
+          band.allocIndices.push(idx);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        tempBands.push({ min: aMin, max: aMax, allocIndices: [idx] });
+      }
+    }
+    const hasIncompatibleItems = tempBands.length > 1;
+
+    function isBoxCompatibleWithRange(box, minT, maxT) {
+      if (Number(box.active_item_count || 0) === 0) return true;
+      const nextMin = Math.max(Number(box.min_safe_temp_c ?? 2), minT);
+      const nextMax = Math.min(Number(box.max_safe_temp_c ?? 8), maxT);
+      return nextMin <= nextMax;
+    }
+
+    const bandsSorted = tempBands
+      .map((band) => ({
+        band,
+        compatible: availableBoxes.filter((b) => isBoxCompatibleWithRange(b, band.min, band.max))
+      }))
+      .sort((a, b) => a.compatible.length - b.compatible.length);
+
+    const usedBoxIds = new Set();
+    const defaultBoxByAllocIdx = new Map();
+    let needsNewBox = false;
+
+    for (const entry of bandsSorted) {
+      const candidate =
+        entry.compatible.find((b) => !usedBoxIds.has(b.id) && Number(b.active_item_count || 0) === 0) ||
+        entry.compatible.find((b) => !usedBoxIds.has(b.id));
+
+      if (!candidate) {
+        needsNewBox = true;
+      }
+      const preferred = candidate || entry.compatible[0] || availableBoxes[0];
+      if (preferred) {
+        usedBoxIds.add(preferred.id);
+        for (const idx of entry.band.allocIndices) {
+          defaultBoxByAllocIdx.set(idx, preferred.id);
+        }
+      }
+    }
+
+    const todayPlus1 = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+
+    openModal({
+      title: `Kemas & Kirim Pesanan ${plan.order_number}`,
+      bodyHtml: `
+        <div class="inline-alert info">
+          <strong>Langkah 1: Pilihan Batch Otomatis (Kedaluwarsa Terdekat Didahulukan)</strong><br/>
+          Vaksin dengan tanggal kedaluwarsa paling dekat sudah dipilihkan otomatis, dan batch terkarantina dilewati.
+        </div>
+
+        ${hasIncompatibleItems || needsNewBox
+          ? `
+            <div class="inline-alert danger" id="packMixedTempWarning">
+              ${hasIncompatibleItems
+                ? '<strong>Perhatian Suhu Berbeda:</strong> Pesanan ini memuat vaksin dengan batas suhu penyimpanan yang berbeda. Masukkan ke kotak pendingin yang terpisah sesuai suhu aman masing-masing vaksin.'
+                : '<strong>Kotak Pendingin yang Cocok Belum Tersedia:</strong> Kotak yang ada di gudang saat ini sudah terisi vaksin dengan batas suhu berbeda.'
+              }
+              ${needsNewBox
+                ? `
+                  <div style="margin-top:8px;">
+                    <button type="button" id="packQuickAddBoxBtn" class="btn btn-secondary">
+                      + Tambah Kotak Pendingin Transit Baru
+                    </button>
+                  </div>
+                `
+                : ''
+              }
+            </div>
+          `
+          : ''
+        }
+
+        <div id="packCompatBanner" class="inline-alert info hidden"></div>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Vaksin</th>
+                <th>Batch Terpilih</th>
+                <th>Kedaluwarsa</th>
+                <th>Jumlah</th>
+                <th>Masukkan ke Kotak</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${flatAllocations
+                .map((a, idx) => {
+                  const selectedBoxId = defaultBoxByAllocIdx.get(idx) ?? availableBoxes[0].id;
+                  return `
+                  <tr>
+                    <td>
+                      <strong>${escapeHtml(a.vaccine_name)}</strong>
+                      <div class="stat-hint">Aman: ${formatTemp(a.min_temp_c)} s.d. ${formatTemp(a.max_temp_c)}</div>
+                    </td>
+                    <td>${escapeHtml(a.batch_code)}</td>
+                    <td>${formatDateId(a.expiry_date)}</td>
+                    <td><strong>${formatDoses(a.quantity_doses)}</strong></td>
+                    <td>
+                      <select class="form-control pack-box-select" data-alloc-idx="${idx}">
+                        ${availableBoxes
+                          .map((b) => {
+                            const boxStatusText = b.active_item_count > 0
+                              ? `(berisi ${b.active_item_count} item, ${formatTemp(b.min_safe_temp_c)} s.d. ${formatTemp(b.max_safe_temp_c)})`
+                              : '(kosong)';
+                            return `<option value="${b.id}" ${b.id === selectedBoxId ? 'selected' : ''}>${escapeHtml(b.box_code)} — ${escapeHtml(b.label)} ${boxStatusText}</option>`;
+                          })
+                          .join('')}
+                      </select>
+                    </td>
+                  </tr>
+                `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <p class="stat-hint">
+          <strong>Langkah 2:</strong> Anda dapat memasukkan lebih dari satu jenis vaksin ke dalam satu kotak pendingin selama suhu aman penyimpanannya sama.
+        </p>
+
+        <div class="inline-alert info" style="margin-bottom:4px;">
+          <strong>Langkah 3: Data Pengantar &amp; Pengiriman</strong>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="packCourierName" class="form-label">Nama Pengantar</label>
+            <input type="text" id="packCourierName" class="form-control" value="Agus Setiawan" required />
+          </div>
+          <div class="form-group">
+            <label for="packVehiclePlate" class="form-label">Pelat Nomor Kendaraan</label>
+            <input type="text" id="packVehiclePlate" class="form-control" value="L 8821 AB" required />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="packDriverPhone" class="form-label">Nomor Telepon Pengantar</label>
+            <input type="text" id="packDriverPhone" class="form-control" value="081234560099" required />
+          </div>
+          <div class="form-group">
+            <label for="packEtaDate" class="form-label">Perkiraan Tanggal Tiba</label>
+            <input type="date" id="packEtaDate" class="form-control" value="${todayPlus1}" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="packDeliveryNote" class="form-label">Nomor Surat Jalan (Opsional — otomatis jika dikosongkan)</label>
+          <input type="text" id="packDeliveryNote" class="form-control" placeholder="Contoh: SJ-2026-0099" />
+        </div>
+      `,
+      footerHtml: `
+        <button type="button" id="packCancelBtn" class="btn btn-secondary">Batal</button>
+        <button type="button" id="packSubmitBtn" class="btn btn-primary">Kirim Pesanan</button>
+      `,
+      onMount: () => {
+        const boxById = new Map(availableBoxes.map((b) => [b.id, b]));
+        const compatBanner = document.getElementById('packCompatBanner');
+
+        function updateCompatBanner() {
+          if (!compatBanner) return;
+          const grouped = new Map();
+          document.querySelectorAll('.pack-box-select').forEach((sel) => {
+            const idx = Number(sel.dataset.allocIdx);
+            const boxId = Number(sel.value);
+            if (!grouped.has(boxId)) grouped.set(boxId, []);
+            grouped.get(boxId).push(flatAllocations[idx]);
+          });
+
+          const conflicts = [];
+          for (const [boxId, allocs] of grouped.entries()) {
+            const box = boxById.get(boxId);
+            const ranges = allocs.map((a) => ({ min: Number(a.min_temp_c ?? 2), max: Number(a.max_temp_c ?? 8) }));
+            if (box && Number(box.active_item_count || 0) > 0) {
+              ranges.push({ min: Number(box.min_safe_temp_c ?? 2), max: Number(box.max_safe_temp_c ?? 8) });
+            }
+            const effMin = Math.max(...ranges.map((r) => r.min));
+            const effMax = Math.min(...ranges.map((r) => r.max));
+            if (effMin > effMax) {
+              conflicts.push(box ? box.box_code : `#${boxId}`);
+            }
+          }
+
+          if (conflicts.length > 0) {
+            compatBanner.className = 'inline-alert danger';
+            compatBanner.textContent = `Kotak ${conflicts.join(', ')} mencampur vaksin dengan suhu penyimpanan yang tidak cocok. Pindahkan ke kotak lain yang terpisah.`;
+          } else if (hasIncompatibleItems) {
+            compatBanner.className = 'inline-alert sukses';
+            compatBanner.textContent = `Pembagian kotak sesuai: ${grouped.size} kotak pendingin terpisah siap digunakan.`;
+          } else {
+            compatBanner.className = 'inline-alert info hidden';
+            compatBanner.textContent = '';
+          }
+        }
+
+        updateCompatBanner();
+        document.querySelectorAll('.pack-box-select').forEach((sel) => {
+          sel.addEventListener('change', updateCompatBanner);
+        });
+
+        document.getElementById('packQuickAddBoxBtn')?.addEventListener('click', async () => {
+          const addBtn = document.getElementById('packQuickAddBoxBtn');
+          addBtn.disabled = true;
+          try {
+            await apiRequest('/cold-boxes', {
+              method: 'POST',
+              body: JSON.stringify({
+                box_code: `BOX-KRM-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 90 + 10)}`,
+                label: 'Kotak Transit Tambahan',
+                box_category: 'transit_puskesmas',
+                warehouse_id: plan.warehouse_id
+              })
+            });
+            showToast('Kotak Ditambahkan', 'Kotak pendingin transit baru siap dipilih.', 'sukses');
+            openPackDispatchWizard(orderId, refreshFn);
+          } catch (err) {
+            showToast('Gagal Menambah Kotak', err.message, 'bahaya');
+            addBtn.disabled = false;
+          }
+        });
+
+        document.getElementById('packCancelBtn')?.addEventListener('click', closeModal);
+        document.getElementById('packSubmitBtn')?.addEventListener('click', async () => {
+          const boxMap = new Map();
+          document.querySelectorAll('.pack-box-select').forEach((sel) => {
+            const idx = Number(sel.dataset.allocIdx);
+            const boxId = Number(sel.value);
+            const alloc = flatAllocations[idx];
+            if (!boxMap.has(boxId)) boxMap.set(boxId, []);
+            boxMap.get(boxId).push({
+              requisition_item_id: alloc.requisition_item_id,
+              batch_id: alloc.batch_id,
+              quantity_doses: alloc.quantity_doses
+            });
+          });
+
+          const box_allocations = Array.from(boxMap.entries()).map(([box_id, items]) => ({ box_id, items }));
+          const payload = {
+            box_allocations,
+            courier_name: document.getElementById('packCourierName').value.trim(),
+            vehicle_plate: document.getElementById('packVehiclePlate').value.trim(),
+            driver_phone: document.getElementById('packDriverPhone').value.trim(),
+            eta_date: document.getElementById('packEtaDate').value,
+            delivery_note_number: document.getElementById('packDeliveryNote').value.trim() || undefined
+          };
+
+          const btn = document.getElementById('packSubmitBtn');
+          btn.disabled = true;
+          btn.textContent = 'Memproses Pengiriman...';
+          try {
+            const sendRes = await apiRequest(`/requisitions/${orderId}/pack-and-dispatch`, {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+            closeModal();
+            showToast('Pengiriman Berhasil Dikirim', sendRes.message, 'sukses');
+            refreshFn();
+          } catch (err) {
+            showToast('Gagal Mengemas & Mengirim', err.message, 'bahaya');
+            btn.disabled = false;
+            btn.textContent = 'Kirim Pesanan';
+          }
+        });
+      }
+    });
+  } catch (err) {
+    showToast('Stok Tidak Siap', err.message, 'bahaya');
+  }
+}
+
+function openInboundBatchModal(refreshFn) {
+  const vaccines = state.catalog.vaccines || [];
+  const warehouses = state.catalog.warehouses || [];
+  const userWhId = state.user?.warehouse_id;
+  const isDinkes = state.user?.role === 'dinkes';
+
+  openModal({
+    title: 'Catat Vaksin Masuk ke Gudang',
+    bodyHtml: `
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="inbBatchCode" class="form-label">Nomor Batch</label>
+          <input type="text" id="inbBatchCode" class="form-control" placeholder="Contoh: LOT-BCG-2026-01" required />
+        </div>
+        <div class="form-group">
+          <label for="inbVaccine" class="form-label">Jenis Vaksin</label>
+          <select id="inbVaccine" class="form-control">
+            ${vaccines
+              .map((v) => `<option value="${v.id}">${escapeHtml(v.name)} (${formatTemp(v.min_temp_c)} s.d. ${formatTemp(v.max_temp_c)})</option>`)
+              .join('')}
+          </select>
+        </div>
+      </div>
+      ${isDinkes
+        ? `
+          <div class="form-group">
+            <label for="inbWarehouse" class="form-label">Gudang Tujuan</label>
+            <select id="inbWarehouse" class="form-control">
+              ${warehouses.map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('')}
+            </select>
+          </div>
+        `
+        : ''
+      }
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="inbQuantity" class="form-label">Jumlah Dosis</label>
+          <input type="number" id="inbQuantity" class="form-control" min="1" value="1000" required />
+        </div>
+        <div class="form-group">
+          <label for="inbExpiry" class="form-label">Tanggal Kedaluwarsa</label>
+          <input type="date" id="inbExpiry" class="form-control" value="2027-06-30" required />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="inbTemp" class="form-label">Suhu Kedatangan (°C)</label>
+          <input type="number" id="inbTemp" class="form-control" step="0.1" value="4.2" required />
+        </div>
+        <div class="form-group">
+          <label for="inbLocation" class="form-label">Lokasi Lemari Pendingin</label>
+          <input type="text" id="inbLocation" class="form-control" value="Lemari Pendingin Utama 1" required />
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" id="inbCancelBtn" class="btn btn-secondary">Batal</button>
+      <button type="button" id="inbSubmitBtn" class="btn btn-primary">Simpan Vaksin Masuk</button>
+    `,
+    onMount: () => {
+      const inbVaccineEl = document.getElementById('inbVaccine');
+      const inbTempEl = document.getElementById('inbTemp');
+      inbVaccineEl?.addEventListener('change', () => {
+        const selectedVax = vaccines.find((v) => v.id === Number(inbVaccineEl.value));
+        if (selectedVax && inbTempEl) {
+          const midTemp = ((Number(selectedVax.min_temp_c) + Number(selectedVax.max_temp_c)) / 2).toFixed(1);
+          inbTempEl.value = midTemp;
+        }
+      });
+
+      document.getElementById('inbCancelBtn')?.addEventListener('click', closeModal);
+      document.getElementById('inbSubmitBtn')?.addEventListener('click', async () => {
+        const payload = {
+          batch_code: document.getElementById('inbBatchCode').value.trim(),
+          vaccine_id: Number(document.getElementById('inbVaccine').value),
+          warehouse_id: isDinkes ? Number(document.getElementById('inbWarehouse').value) : userWhId,
+          quantity: parseInt(document.getElementById('inbQuantity').value, 10),
+          expiry_date: document.getElementById('inbExpiry').value,
+          arrival_temp_c: parseFloat(document.getElementById('inbTemp').value),
+          storage_location: document.getElementById('inbLocation').value.trim()
+        };
+        const btn = document.getElementById('inbSubmitBtn');
+        btn.disabled = true;
+        try {
+          const res = await apiRequest('/batches/inbound', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          closeModal();
+          showToast('Vaksin Berhasil Dicatat', res.message, 'sukses');
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Mencatat Vaksin', err.message, 'bahaya');
+          btn.disabled = false;
+        }
+      });
+    }
+  });
+}
+
+function openCreateBoxModal(refreshFn) {
+  const warehouses = state.catalog.warehouses || [];
+  const isDinkes = state.user?.role === 'dinkes';
+
+  openModal({
+    title: 'Tambah Kotak Pendingin Baru',
+    bodyHtml: `
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="newBoxCode" class="form-label">Kode Kotak</label>
+          <input type="text" id="newBoxCode" class="form-control" placeholder="Contoh: BOX-SBY-04" required />
+        </div>
+        <div class="form-group">
+          <label for="newBoxLabel" class="form-label">Nama Kotak Pendingin</label>
+          <input type="text" id="newBoxLabel" class="form-control" placeholder="Contoh: Kotak Pendingin Surabaya 04" required />
+        </div>
+      </div>
+      ${isDinkes
+        ? `
+          <div class="form-group">
+            <label for="newBoxWarehouse" class="form-label">Gudang Pemilik</label>
+            <select id="newBoxWarehouse" class="form-control">
+              ${warehouses.map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('')}
+            </select>
+          </div>
+        `
+        : ''
+      }
+    `,
+    footerHtml: `
+      <button type="button" id="newBoxCancelBtn" class="btn btn-secondary">Batal</button>
+      <button type="button" id="newBoxSaveBtn" class="btn btn-primary">Simpan Kotak Baru</button>
+    `,
+    onMount: () => {
+      document.getElementById('newBoxCancelBtn')?.addEventListener('click', closeModal);
+      document.getElementById('newBoxSaveBtn')?.addEventListener('click', async () => {
+        const payload = {
+          box_code: document.getElementById('newBoxCode').value.trim(),
+          label: document.getElementById('newBoxLabel').value.trim(),
+          box_category: 'transit_puskesmas',
+          warehouse_id: isDinkes ? Number(document.getElementById('newBoxWarehouse').value) : state.user?.warehouse_id
+        };
+        try {
+          const res = await apiRequest('/cold-boxes', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          closeModal();
+          showToast('Kotak Ditambahkan', res.message, 'sukses');
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Menambah Kotak', err.message, 'bahaya');
+        }
+      });
+    }
+  });
+}
+
+function openDirectPackBoxModal(box, allBatches, refreshFn) {
+  const eligible = allBatches.filter(
+    (b) => b.warehouse_id === box.warehouse_id && b.status === 'tersedia' && b.available_quantity > 0
+  );
+
+  openModal({
+    title: `Isi Vaksin ke ${box.box_code}`,
+    bodyHtml: `
+      <div class="inline-alert info">
+        Anda dapat memilih lebih dari satu vaksin untuk dimasukkan ke kotak yang sama selama batas suhu amannya cocok.
+        Saat ini kotak memiliki batas aman ${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}.
+      </div>
+      ${eligible.length === 0
+        ? '<div class="empty-state">Tidak ada stok batch tersedia di gudang ini.</div>'
+        : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Pilih</th>
+                  <th>Vaksin &amp; Batch</th>
+                  <th>Tersedia</th>
+                  <th>Jumlah Dosis</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${eligible
+                  .map(
+                    (b) => `
+                    <tr>
+                      <td><input type="checkbox" class="direct-pack-check" data-batch-id="${b.id}" /></td>
+                      <td>
+                        <strong>${escapeHtml(b.vaccine_name)}</strong>
+                        <div class="stat-hint">${escapeHtml(b.batch_code)} • Aman: ${formatTemp(b.min_temp_c)} s.d. ${formatTemp(b.max_temp_c)}</div>
+                      </td>
+                      <td>${formatDoses(b.available_quantity)}</td>
+                      <td>
+                        <input type="number" class="form-control direct-pack-qty" data-batch-id="${b.id}" min="1" max="${b.available_quantity}" value="${Math.min(200, b.available_quantity)}" />
+                      </td>
+                    </tr>
+                  `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+      }
+    `,
+    footerHtml: `
+      <button type="button" id="dpCancelBtn" class="btn btn-secondary">Batal</button>
+      <button type="button" id="dpSaveBtn" class="btn btn-primary">Masukkan ke Kotak</button>
+    `,
+    onMount: () => {
+      document.getElementById('dpCancelBtn')?.addEventListener('click', closeModal);
+      document.getElementById('dpSaveBtn')?.addEventListener('click', async () => {
+        const items = [];
+        document.querySelectorAll('.direct-pack-check:checked').forEach((chk) => {
+          const batchId = Number(chk.dataset.batchId);
+          const qtyEl = document.querySelector(`.direct-pack-qty[data-batch-id="${batchId}"]`);
+          const qty = parseInt(qtyEl?.value || '0', 10);
+          if (qty > 0) items.push({ batch_id: batchId, quantity_doses: qty });
+        });
+        if (items.length === 0) {
+          showToast('Pilih Vaksin', 'Centang minimal satu batch vaksin.', 'peringatan');
+          return;
+        }
+        try {
+          const res = await apiRequest(`/cold-boxes/${box.id}/pack`, {
+            method: 'POST',
+            body: JSON.stringify({ items })
+          });
+          closeModal();
+          showToast('Berhasil Dikemas', res.message, 'sukses');
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Memasukkan ke Kotak', err.message, 'bahaya');
+        }
+      });
+    }
+  });
+}

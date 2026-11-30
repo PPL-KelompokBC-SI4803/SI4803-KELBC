@@ -1,0 +1,790 @@
+import { apiRequest } from '../api.js';
+import { state } from '../state.js';
+import {
+  escapeHtml,
+  formatDoses,
+  formatDateTimeId,
+  formatTemp,
+  PO_STATUS_MAP
+} from '../copy.js';
+import { openModal, closeModal } from '../components/modal.js';
+import { showToast } from '../components/toast.js';
+import { printBastDocument } from '../components/bastPrint.js';
+
+export async function renderProcurementView(container) {
+  container.innerHTML = '<div class="empty-state">Memuat daftar pesanan ke pabrik...</div>';
+
+  try {
+    const [poRes, boxesRes] = await Promise.all([
+      apiRequest('/purchase-orders'),
+      state.user?.role === 'produsen' ? apiRequest('/cold-boxes') : Promise.resolve({ data: [] })
+    ]);
+    const orders = poRes.data || [];
+    const mfgBoxes = boxesRes.data || [];
+    const role = state.user?.role;
+    const q = state.searchQuery.trim().toLowerCase();
+
+    const filtered = orders.filter((po) => {
+      if (!q) return true;
+      return `${po.po_number} ${po.manufacturer_name} ${po.target_warehouse_name}`.toLowerCase().includes(q);
+    });
+
+    const newCount = orders.filter((o) => o.status === 'menunggu_konfirmasi').length;
+    const prepCount = orders.filter((o) => ['diproses_pabrik', 'siap_kirim'].includes(o.status)).length;
+    const transitCount = orders.filter((o) => o.status === 'dalam_perjalanan').length;
+
+    container.innerHTML = `
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Pesanan Vaksin ke Pabrik</h2>
+          <p class="section-subtitle">
+            ${role === 'produsen'
+              ? `Daftar pesanan dari Dinas Kesehatan untuk ${escapeHtml(state.user?.manufacturer_name || 'Perusahaan Anda')}`
+              : role === 'gudang'
+                ? 'Pantau dan terima kiriman vaksin dari pabrik yang menuju ke gudang Anda'
+                : 'Buat pesanan pengadaan vaksin ke produsen dan pantau pengirimannya ke gudang'
+            }
+          </p>
+        </div>
+        ${role === 'dinkes'
+          ? `
+            <div class="section-actions">
+              <button type="button" id="openCreatePoBtn" class="btn btn-primary">Buat Pesanan ke Pabrik</button>
+            </div>
+          `
+          : ''
+        }
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Pesanan Baru</div>
+          <div class="stat-value">${newCount}</div>
+          <div class="stat-hint">Menunggu konfirmasi pabrik</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Sedang Disiapkan</div>
+          <div class="stat-value">${prepCount}</div>
+          <div class="stat-hint">Dalam penyiapan di pabrik</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Dalam Pengiriman</div>
+          <div class="stat-value">${transitCount}</div>
+          <div class="stat-hint">Menuju gudang farmasi wilayah</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Daftar Pesanan Pabrik (${filtered.length})</h3>
+        ${filtered.length === 0
+          ? '<div class="empty-state">Belum ada data pesanan pabrik saat ini.</div>'
+          : `
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nomor Pesanan</th>
+                    <th>Produsen &amp; Tujuan</th>
+                    <th>Rincian Vaksin</th>
+                    <th>Status</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${filtered
+                    .map((po) => {
+                      const st = PO_STATUS_MAP[po.status] || { label: po.status, badge: 'badge-neutral' };
+                      const itemsHtml = (po.items || [])
+                        .map((i) => `${escapeHtml(i.vaccine_name)}: <strong>${formatDoses(i.requested_doses)}</strong>`)
+                        .join('<br/>');
+                      return `
+                        <tr>
+                          <td>
+                            <strong>${escapeHtml(po.po_number)}</strong>
+                            <div class="stat-hint">${formatDateTimeId(po.created_at)}</div>
+                          </td>
+                          <td>
+                            <strong>${escapeHtml(po.manufacturer_name)}</strong>
+                            <div class="stat-hint">Tujuan: ${escapeHtml(po.target_warehouse_name)}</div>
+                          </td>
+                          <td>${itemsHtml}</td>
+                          <td><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></td>
+                          <td>
+                            <div class="row-actions">
+                              <button type="button" class="btn btn-secondary btn-open-po-detail" data-po-id="${po.id}">
+                                Buka Rincian
+                              </button>
+                              ${role === 'gudang' && po.status === 'dalam_perjalanan'
+                                ? `<button type="button" class="btn btn-primary btn-receive-po" data-po-id="${po.id}">Terima Kiriman Pabrik</button>`
+                                : ''
+                              }
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          `
+        }
+      </div>
+    `;
+
+    document.getElementById('openCreatePoBtn')?.addEventListener('click', () => {
+      openCreatePoModal(() => renderProcurementView(container));
+    });
+
+    container.querySelectorAll('.btn-open-po-detail').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const po = orders.find((o) => o.id === Number(btn.dataset.poId));
+        if (po) openPoDetailModal(po, mfgBoxes, () => renderProcurementView(container));
+      });
+    });
+
+    container.querySelectorAll('.btn-receive-po').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const po = orders.find((o) => o.id === Number(btn.dataset.poId));
+        if (po) openReceivePoModal(po, () => renderProcurementView(container));
+      });
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function openCreatePoModal(refreshFn) {
+  const manufacturers = state.catalog.manufacturers || [];
+  const warehouses = state.catalog.warehouses || [];
+  const vaccines = state.catalog.vaccines || [];
+
+  const initialMfgId = manufacturers[0]?.id;
+
+  openModal({
+    title: 'Buat Pesanan ke Pabrik Vaksin',
+    bodyHtml: `
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="poMfgSelect" class="form-label">Pilih Produsen Vaksin</label>
+          <select id="poMfgSelect" class="form-control">
+            ${manufacturers.map((m) => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="poWhSelect" class="form-label">Gudang Tujuan Pengiriman</label>
+          <select id="poWhSelect" class="form-control">
+            ${warehouses.map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Pilih Jenis Vaksin &amp; Jumlah Dosis</label>
+        <div id="poVaccineLines"></div>
+      </div>
+
+      <div class="form-group">
+        <label for="poNotesInput" class="form-label">Catatan Pengadaan</label>
+        <textarea id="poNotesInput" class="form-control" placeholder="Contoh: Pengadaan stok triwulan wilayah Jawa Timur"></textarea>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" id="poCreateCancelBtn" class="btn btn-secondary">Batal</button>
+      <button type="button" id="poCreateSubmitBtn" class="btn btn-primary">Kirim Pesanan ke Pabrik</button>
+    `,
+    onMount: () => {
+      const mfgSelect = document.getElementById('poMfgSelect');
+      const linesHost = document.getElementById('poVaccineLines');
+
+      function renderLinesForMfg(mfgId) {
+        const filteredVax = vaccines.filter((v) => v.manufacturer_id === Number(mfgId));
+        linesHost.innerHTML = filteredVax
+          .map(
+            (v) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #e2e8f0;">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;">
+                <input type="checkbox" class="po-vax-check" data-vax-id="${v.id}" />
+                <span><strong>${escapeHtml(v.name)}</strong> (${formatTemp(v.min_temp_c)} s.d. ${formatTemp(v.max_temp_c)})</span>
+              </label>
+              <input type="number" class="form-control po-vax-qty" data-vax-id="${v.id}" min="1" value="1000" style="max-width:140px;" />
+            </div>
+          `
+          )
+          .join('');
+      }
+
+      renderLinesForMfg(initialMfgId);
+      mfgSelect?.addEventListener('change', () => renderLinesForMfg(mfgSelect.value));
+
+      document.getElementById('poCreateCancelBtn')?.addEventListener('click', closeModal);
+      document.getElementById('poCreateSubmitBtn')?.addEventListener('click', async () => {
+        const items = [];
+        document.querySelectorAll('.po-vax-check:checked').forEach((chk) => {
+          const vaxId = Number(chk.dataset.vaxId);
+          const qty = parseInt(document.querySelector(`.po-vax-qty[data-vax-id="${vaxId}"]`)?.value || '0', 10);
+          if (qty > 0) items.push({ vaccine_id: vaxId, requested_doses: qty });
+        });
+        if (items.length === 0) {
+          showToast('Pilih Vaksin', 'Centang minimal satu jenis vaksin yang dipesan.', 'peringatan');
+          return;
+        }
+        const payload = {
+          manufacturer_id: Number(mfgSelect.value),
+          target_warehouse_id: Number(document.getElementById('poWhSelect').value),
+          notes: document.getElementById('poNotesInput').value.trim(),
+          items
+        };
+        const btn = document.getElementById('poCreateSubmitBtn');
+        btn.disabled = true;
+        try {
+          const res = await apiRequest('/purchase-orders', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          closeModal();
+          showToast('Pesanan Pabrik Terkirim', res.message, 'sukses');
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Membuat Pesanan', err.message, 'bahaya');
+          btn.disabled = false;
+        }
+      });
+    }
+  });
+}
+
+function openPoDetailModal(po, mfgBoxes, refreshFn) {
+  const isProdusen = state.user?.role === 'produsen';
+  const canValidate = isProdusen && po.status === 'menunggu_konfirmasi';
+  const canDispatch = isProdusen && ['diproses_pabrik', 'siap_kirim'].includes(po.status);
+  const st = PO_STATUS_MAP[po.status] || { label: po.status, badge: 'badge-neutral' };
+  const readyBoxes = (mfgBoxes || []).filter((b) => b.custody_type === 'manufacturer' && b.health_status !== 'terkarantina');
+  const defaultReadyDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  const defaultEtaDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+
+  let actionSectionHtml = '';
+  if (canValidate) {
+    actionSectionHtml = `
+      <div class="card" style="margin-bottom:0;background:#f8fafc;">
+        <h3 class="card-title">Konfirmasi Pesanan oleh Pabrik</h3>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label for="poReadyDateInput" class="form-label">Perkiraan Tanggal Siap Kirim</label>
+          <input type="date" id="poReadyDateInput" class="form-control" value="${defaultReadyDate}" />
+        </div>
+        <div class="form-group">
+          <label for="poRejectReasonInput" class="form-label">Alasan Penolakan (Isi hanya jika menolak pesanan)</label>
+          <textarea id="poRejectReasonInput" class="form-control" placeholder="Contoh: Kapasitas produksi sedang penuh hingga minggu depan"></textarea>
+        </div>
+      </div>
+    `;
+  } else if (canDispatch) {
+    const itemsList = po.items || [];
+    const maxMinTemp = itemsList.length > 0 ? Math.max(...itemsList.map((i) => Number(i.min_temp_c ?? 2))) : 2;
+    const minMaxTemp = itemsList.length > 0 ? Math.min(...itemsList.map((i) => Number(i.max_temp_c ?? 8))) : 8;
+    const hasIncompatibleItems = maxMinTemp > minMaxTemp;
+
+    actionSectionHtml = `
+      <div class="card" style="margin-bottom:0;background:#f8fafc;">
+        <h3 class="card-title">Siapkan Batch &amp; Kirim Barang + Surat Jalan</h3>
+        ${hasIncompatibleItems
+          ? `<div class="inline-alert danger">Pesanan ini memuat vaksin dengan kebutuhan suhu berbeda. Gunakan kotak pendingin terpisah untuk vaksin beku (-25°C s.d. -15°C).</div>`
+          : ''
+        }
+        <div class="table-scroll" style="margin-bottom:12px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Vaksin</th>
+                <th>Nomor Batch Pabrik</th>
+                <th>Tanggal Kedaluwarsa</th>
+                <th>Jumlah Dosis</th>
+                ${hasIncompatibleItems ? '<th>Kotak Terpisah</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsList
+                .map(
+                  (item, idx) => `
+                  <tr>
+                    <td>
+                      <strong>${escapeHtml(item.vaccine_name)}</strong>
+                      <div class="stat-hint">${formatTemp(item.min_temp_c)} s.d. ${formatTemp(item.max_temp_c)}</div>
+                    </td>
+                    <td>
+                      <input type="text" class="form-control po-disp-batch" data-vax-id="${item.vaccine_id}" value="MFG-${po.po_number.slice(-4)}-${idx + 1}" required />
+                    </td>
+                    <td>
+                      <input type="date" class="form-control po-disp-exp" data-vax-id="${item.vaccine_id}" value="2027-09-30" required />
+                    </td>
+                    <td>
+                      <input type="number" class="form-control po-disp-qty" data-vax-id="${item.vaccine_id}" value="${item.requested_doses}" min="1" required />
+                    </td>
+                    ${hasIncompatibleItems
+                      ? `
+                        <td>
+                          <select class="form-control po-disp-item-box" data-vax-id="${item.vaccine_id}">
+                            <option value="__default__">Ikuti Kotak Utama</option>
+                            ${readyBoxes.map((b) => `<option value="${b.id}">${escapeHtml(b.box_code)}</option>`).join('')}
+                            <option value="__new_alt__" ${Number(item.max_temp_c) < 0 ? 'selected' : ''}>+ Kotak Beku Terpisah</option>
+                          </select>
+                        </td>
+                      `
+                      : ''
+                    }
+                  </tr>
+                `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="poDispBoxSelect" class="form-label">Kotak Pendingin Pengiriman</label>
+            <select id="poDispBoxSelect" class="form-control">
+              ${readyBoxes.map((b) => `<option value="${b.id}">${escapeHtml(b.box_code)} — ${escapeHtml(b.label)}</option>`).join('')}
+              <option value="__new__">+ Buat Kotak Transit Baru</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="poDispSjInput" class="form-label">Nomor Surat Jalan</label>
+            <input type="text" id="poDispSjInput" class="form-control" placeholder="Kosongkan untuk nomor otomatis" />
+          </div>
+        </div>
+
+        <div id="poNewBoxFields" class="form-row-2 ${readyBoxes.length > 0 ? 'hidden' : ''}">
+          <div class="form-group">
+            <label for="poNewBoxCode" class="form-label">Kode Kotak Baru</label>
+            <input type="text" id="poNewBoxCode" class="form-control" value="BOX-MFG-${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 90 + 10)}" />
+          </div>
+          <div class="form-group">
+            <label for="poNewBoxLabel" class="form-label">Nama Kotak Baru</label>
+            <input type="text" id="poNewBoxLabel" class="form-control" value="Kotak Transit Pabrik Baru" />
+          </div>
+        </div>
+
+        <div class="form-row-2" style="margin-top:8px;">
+          <div class="form-group">
+            <label for="poDispCourier" class="form-label">Nama Pengantar</label>
+            <input type="text" id="poDispCourier" class="form-control" value="Armada Khusus Rantai Dingin" required />
+          </div>
+          <div class="form-group">
+            <label for="poDispPlate" class="form-label">Pelat Nomor Kendaraan</label>
+            <input type="text" id="poDispPlate" class="form-control" value="D 9045 XY" required />
+          </div>
+        </div>
+        <div class="form-row-2" style="margin-top:8px;">
+          <div class="form-group">
+            <label for="poDispPhone" class="form-label">Nomor Telepon Pengantar</label>
+            <input type="text" id="poDispPhone" class="form-control" value="081200008899" required />
+          </div>
+          <div class="form-group">
+            <label for="poDispEta" class="form-label">Perkiraan Tanggal Tiba</label>
+            <input type="date" id="poDispEta" class="form-control" value="${defaultEtaDate}" required />
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  openModal({
+    title: `Rincian Pesanan Pabrik ${po.po_number}`,
+    bodyHtml: `
+      <div class="inline-alert info">
+        Produsen: <strong>${escapeHtml(po.manufacturer_name)}</strong><br/>
+        Tujuan: <strong>${escapeHtml(po.target_warehouse_name)}</strong> (${escapeHtml(po.target_region_name)})<br/>
+        Status: <span class="badge ${st.badge}">${escapeHtml(st.label)}</span>
+        ${po.estimated_ready_date ? `<br/>Perkiraan Siap Kirim: ${escapeHtml(po.estimated_ready_date)}` : ''}
+        ${po.shipment ? `<br/>Surat Jalan: <strong>${escapeHtml(po.shipment.delivery_note_number)}</strong>` : ''}
+      </div>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Nama Vaksin</th>
+              <th>Jumlah Dipesan</th>
+              <th>Sudah Dikemas</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(po.items || [])
+              .map(
+                (i) => `
+                <tr>
+                  <td><strong>${escapeHtml(i.vaccine_name)}</strong></td>
+                  <td>${formatDoses(i.requested_doses)}</td>
+                  <td>${formatDoses(i.packed_doses || 0)}</td>
+                </tr>
+              `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+      ${po.rejection_reason ? `<div class="inline-alert danger">Alasan penolakan: ${escapeHtml(po.rejection_reason)}</div>` : ''}
+      ${actionSectionHtml}
+    `,
+    footerHtml: canValidate
+      ? `
+        <button type="button" id="poRejectBtn" class="btn btn-danger">Tolak Pesanan</button>
+        <button type="button" id="poAcceptBtn" class="btn btn-primary">Terima Pesanan</button>
+      `
+      : canDispatch
+        ? `
+          <button type="button" id="poDispCancelBtn" class="btn btn-secondary">Batal</button>
+          <button type="button" id="poDispSubmitBtn" class="btn btn-primary">Kirim Barang &amp; Surat Jalan</button>
+        `
+        : `<button type="button" id="poDetailCloseBtn" class="btn btn-secondary">Tutup</button>`,
+    onMount: () => {
+      document.getElementById('poDetailCloseBtn')?.addEventListener('click', closeModal);
+      document.getElementById('poDispCancelBtn')?.addEventListener('click', closeModal);
+
+      document.getElementById('poAcceptBtn')?.addEventListener('click', async () => {
+        const readyDate = document.getElementById('poReadyDateInput')?.value;
+        try {
+          const res = await apiRequest(`/purchase-orders/${po.id}/validate`, {
+            method: 'PATCH',
+            body: JSON.stringify({ decision: 'accept', estimated_ready_date: readyDate })
+          });
+          closeModal();
+          showToast('Pesanan Diterima', res.message, 'sukses');
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Menerima Pesanan', err.message, 'bahaya');
+        }
+      });
+
+      document.getElementById('poRejectBtn')?.addEventListener('click', async () => {
+        const reason = document.getElementById('poRejectReasonInput')?.value.trim() || '';
+        if (!reason) {
+          showToast('Alasan Wajib Diisi', 'Isi alasan penolakan terlebih dahulu.', 'peringatan');
+          return;
+        }
+        try {
+          const res = await apiRequest(`/purchase-orders/${po.id}/validate`, {
+            method: 'PATCH',
+            body: JSON.stringify({ decision: 'reject', rejection_reason: reason })
+          });
+          closeModal();
+          showToast('Pesanan Ditolak', res.message, 'peringatan');
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Menolak Pesanan', err.message, 'bahaya');
+        }
+      });
+
+      const boxSel = document.getElementById('poDispBoxSelect');
+      boxSel?.addEventListener('change', () => {
+        const newBoxDiv = document.getElementById('poNewBoxFields');
+        if (boxSel.value === '__new__') newBoxDiv?.classList.remove('hidden');
+        else newBoxDiv?.classList.add('hidden');
+      });
+
+      document.getElementById('poDispSubmitBtn')?.addEventListener('click', async () => {
+        const altCodeSuffix = `${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 90 + 10)}`;
+        const items = (po.items || []).map((i) => {
+          const itemBoxSel = document.querySelector(`.po-disp-item-box[data-vax-id="${i.vaccine_id}"]`);
+          const itemBoxChoice = itemBoxSel ? itemBoxSel.value : '__default__';
+          const entry = {
+            vaccine_id: i.vaccine_id,
+            batch_code: document.querySelector(`.po-disp-batch[data-vax-id="${i.vaccine_id}"]`)?.value.trim(),
+            expiry_date: document.querySelector(`.po-disp-exp[data-vax-id="${i.vaccine_id}"]`)?.value,
+            quantity_doses: parseInt(document.querySelector(`.po-disp-qty[data-vax-id="${i.vaccine_id}"]`)?.value || '0', 10)
+          };
+          if (itemBoxChoice === '__new_alt__') {
+            entry.box_code = `BOX-MFG-F${altCodeSuffix}`;
+            entry.box_label = 'Kotak Transit Beku Pabrik';
+          } else if (itemBoxChoice && itemBoxChoice !== '__default__') {
+            entry.box_id = Number(itemBoxChoice);
+          }
+          return entry;
+        });
+
+        const boxChoice = boxSel?.value;
+        const payload = {
+          box_id: boxChoice && boxChoice !== '__new__' ? Number(boxChoice) : undefined,
+          box_code: boxChoice === '__new__' ? document.getElementById('poNewBoxCode')?.value.trim() : undefined,
+          box_label: boxChoice === '__new__' ? document.getElementById('poNewBoxLabel')?.value.trim() : undefined,
+          delivery_note_number: document.getElementById('poDispSjInput')?.value.trim() || undefined,
+          courier_name: document.getElementById('poDispCourier')?.value.trim(),
+          vehicle_plate: document.getElementById('poDispPlate')?.value.trim(),
+          driver_phone: document.getElementById('poDispPhone')?.value.trim(),
+          eta_date: document.getElementById('poDispEta')?.value,
+          items
+        };
+
+        const btn = document.getElementById('poDispSubmitBtn');
+        btn.disabled = true;
+        try {
+          const res = await apiRequest(`/purchase-orders/${po.id}/dispatch`, {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          closeModal();
+          showToast('Kiriman Pabrik Dikirim', res.message, 'sukses');
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Mengirim Barang', err.message, 'bahaya');
+          btn.disabled = false;
+        }
+      });
+    }
+  });
+}
+
+function resolveInitialBoxTemp(box, defaultFallback = 4.2) {
+  const raw = box?.current_temp_c;
+  if (raw !== null && raw !== undefined && raw !== '' && typeof raw !== 'boolean' && Number.isFinite(Number(raw))) {
+    return Number(raw);
+  }
+  if (box && Number.isFinite(Number(box.min_safe_temp_c)) && Number.isFinite(Number(box.max_safe_temp_c))) {
+    return Number(((Number(box.min_safe_temp_c) + Number(box.max_safe_temp_c)) / 2).toFixed(1));
+  }
+  return defaultFallback;
+}
+
+function parseStrictTempInput(rawVal) {
+  const s = String(rawVal ?? '').trim();
+  if (!s) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= -80 && n <= 60 ? n : NaN;
+}
+
+function openReceivePoModal(po, refreshFn) {
+  const boxes = po.shipment?.boxes || [];
+  const items = po.items || [];
+  const itemMin = items.length > 0 ? Math.max(...items.map((i) => Number(i.min_temp_c ?? 2))) : 2.0;
+  const itemMax = items.length > 0 ? Math.min(...items.map((i) => Number(i.max_temp_c ?? 8))) : 8.0;
+  const hasCompatibleItemsRange = itemMin <= itemMax;
+
+  const boxInputsHtml =
+    boxes.length > 1
+      ? `
+        <div class="card" style="margin-bottom:0;background:#f8fafc;padding:12px;">
+          <div class="form-label" style="margin-bottom:8px;">Pemeriksaan Suhu per Kotak Pendingin (${boxes.length} Kotak)</div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            ${boxes
+              .map((b, idx) => {
+                const minS = Number(b.min_safe_temp_c ?? 2.0);
+                const maxS = Number(b.max_safe_temp_c ?? 8.0);
+                const defVal = resolveInitialBoxTemp(b);
+                const boxItemsDesc = (b.items || [])
+                  .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
+                  .join(', ');
+                const inputId = idx === 0 ? 'recPoTemp' : `recPoTemp-${b.id}`;
+                return `
+                  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;">
+                    <div style="flex:1;min-width:200px;">
+                      <div><strong>${escapeHtml(b.box_code)}</strong> — ${escapeHtml(b.label || 'Kotak Transit')}</div>
+                      ${boxItemsDesc ? `<div class="stat-hint">Isi: ${boxItemsDesc}</div>` : ''}
+                      <div class="stat-hint">Batas aman kotak: <strong>${formatTemp(minS)} s.d. ${formatTemp(maxS)}</strong></div>
+                    </div>
+                    <div style="width:160px;">
+                      <label for="${inputId}" class="form-label">Suhu Tiba (°C)</label>
+                      <input
+                        type="number"
+                        id="${inputId}"
+                        class="form-control rec-po-box-temp"
+                        data-box-id="${b.id}"
+                        data-box-code="${escapeHtml(b.box_code)}"
+                        data-min-temp="${minS}"
+                        data-max-temp="${maxS}"
+                        step="0.1"
+                        value="${defVal}"
+                        required
+                      />
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="recPoCond" class="form-label">Kondisi Barang Saat Tiba</label>
+          <select id="recPoCond" class="form-control">
+            <option value="baik_lengkap">Baik dan Lengkap</option>
+            <option value="jumlah_kurang">Jumlah Kurang</option>
+            <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+          </select>
+        </div>
+      `
+      : boxes.length === 1
+        ? `
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="recPoTemp" class="form-label">Suhu Kotak ${escapeHtml(boxes[0].box_code)} Saat Tiba (°C)</label>
+              <input
+                type="number"
+                id="recPoTemp"
+                class="form-control rec-po-box-temp"
+                data-box-id="${boxes[0].id}"
+                data-box-code="${escapeHtml(boxes[0].box_code)}"
+                data-min-temp="${Number(boxes[0].min_safe_temp_c ?? 2.0)}"
+                data-max-temp="${Number(boxes[0].max_safe_temp_c ?? 8.0)}"
+                step="0.1"
+                value="${resolveInitialBoxTemp(boxes[0])}"
+                required
+              />
+              ${(boxes[0].items || []).length > 0
+                ? `<div class="stat-hint">Isi: ${(boxes[0].items || []).map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`).join(', ')}</div>`
+                : ''
+              }
+              <div class="stat-hint">Batas aman: <strong>${formatTemp(boxes[0].min_safe_temp_c)} s.d. ${formatTemp(boxes[0].max_safe_temp_c)}</strong></div>
+            </div>
+            <div class="form-group">
+              <label for="recPoCond" class="form-label">Kondisi Barang Saat Tiba</label>
+              <select id="recPoCond" class="form-control">
+                <option value="baik_lengkap">Baik dan Lengkap</option>
+                <option value="jumlah_kurang">Jumlah Kurang</option>
+                <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+              </select>
+            </div>
+          </div>
+        `
+        : `
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="recPoTemp" class="form-label">Suhu Kotak Saat Tiba (°C)</label>
+              <input type="number" id="recPoTemp" class="form-control" step="0.1" value="${hasCompatibleItemsRange ? Number(((itemMin + itemMax) / 2).toFixed(1)) : 4.2}" required />
+            </div>
+            <div class="form-group">
+              <label for="recPoCond" class="form-label">Kondisi Barang Saat Tiba</label>
+              <select id="recPoCond" class="form-control">
+                <option value="baik_lengkap">Baik dan Lengkap</option>
+                <option value="jumlah_kurang">Jumlah Kurang</option>
+                <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+              </select>
+            </div>
+          </div>
+        `;
+
+  const infoRangeHtml =
+    boxes.length === 1
+      ? `Batas Suhu Aman: <strong>${formatTemp(boxes[0].min_safe_temp_c)} s.d. ${formatTemp(boxes[0].max_safe_temp_c)}</strong>`
+      : boxes.length > 1
+        ? `Jumlah Kotak: <strong>${boxes.length} kotak pendingin</strong> (periksa batas suhu masing-masing kotak di bawah)`
+        : hasCompatibleItemsRange
+          ? `Batas Suhu Aman: <strong>${formatTemp(itemMin)} s.d. ${formatTemp(itemMax)}</strong>`
+          : 'Batas Suhu Aman: <strong>Sesuai jenis vaksin masing-masing</strong>';
+
+  openModal({
+    title: `Terima Kiriman Pabrik (${po.po_number})`,
+    bodyHtml: `
+      <div class="inline-alert info">
+        Dari: <strong>${escapeHtml(po.manufacturer_name)}</strong><br/>
+        Tujuan: <strong>${escapeHtml(po.target_warehouse_name)}</strong><br/>
+        ${po.shipment ? `Surat Jalan: <strong>${escapeHtml(po.shipment.delivery_note_number)}</strong> • ` : ''}
+        ${infoRangeHtml}
+      </div>
+      ${boxInputsHtml}
+      <div id="recPoTempWarn" class="inline-alert danger hidden"></div>
+      <div class="form-group">
+        <label for="recPoLocation" class="form-label">Lokasi Lemari Pendingin Penyimpanan</label>
+        <input type="text" id="recPoLocation" class="form-control" value="Lemari Pendingin Utama 1" required />
+      </div>
+      <div class="form-group">
+        <label for="recPoNotes" class="form-label">Catatan Pemeriksaan</label>
+        <textarea id="recPoNotes" class="form-control" placeholder="Contoh: Segel kotak utuh, jumlah vial sesuai Surat Jalan."></textarea>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" id="recPoCancelBtn" class="btn btn-secondary">Batal</button>
+      <button type="button" id="recPoSubmitBtn" class="btn btn-primary">Konfirmasi Terima &amp; Simpan Stok</button>
+    `,
+    onMount: () => {
+      const warnEl = document.getElementById('recPoTempWarn');
+      function updateTempWarn() {
+        if (!warnEl) return;
+        const badBoxes = [];
+        document.querySelectorAll('.rec-po-box-temp').forEach((inp) => {
+          const val = parseStrictTempInput(inp.value);
+          const minT = Number(inp.dataset.minTemp);
+          const maxT = Number(inp.dataset.maxTemp);
+          if (Number.isFinite(val) && (val < minT || val > maxT)) {
+            badBoxes.push(`${inp.dataset.boxCode || 'Kotak'} (${formatTemp(val)} di luar ${formatTemp(minT)} s.d. ${formatTemp(maxT)})`);
+          }
+        });
+        if (badBoxes.length > 0) {
+          warnEl.classList.remove('hidden');
+          warnEl.textContent = `Suhu di luar batas aman pada: ${badBoxes.join('; ')}. Pilih kondisi "Suhu Bermasalah (Karantina)" sebelum menyimpan.`;
+        } else {
+          warnEl.classList.add('hidden');
+          warnEl.textContent = '';
+        }
+      }
+      updateTempWarn();
+      document.querySelectorAll('.rec-po-box-temp').forEach((inp) => {
+        inp.addEventListener('input', updateTempWarn);
+      });
+
+      document.getElementById('recPoCancelBtn')?.addEventListener('click', closeModal);
+      document.getElementById('recPoSubmitBtn')?.addEventListener('click', async () => {
+        const boxInputs = Array.from(document.querySelectorAll('.rec-po-box-temp'));
+        let boxTemps = null;
+        let singleTemp = null;
+
+        if (boxInputs.length > 0) {
+          boxTemps = [];
+          for (const inp of boxInputs) {
+            const val = parseStrictTempInput(inp.value);
+            if (!Number.isFinite(val)) {
+              showToast(
+                'Suhu Wajib Diisi',
+                `Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C) untuk kotak ${inp.dataset.boxCode || ''}.`.trim(),
+                'peringatan'
+              );
+              return;
+            }
+            boxTemps.push({ box_id: Number(inp.dataset.boxId), arrival_temp_c: val });
+          }
+        } else {
+          singleTemp = parseStrictTempInput(document.getElementById('recPoTemp')?.value);
+          if (!Number.isFinite(singleTemp)) {
+            showToast('Suhu Wajib Diisi', 'Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C).', 'peringatan');
+            return;
+          }
+        }
+
+        const storageLocation = document.getElementById('recPoLocation').value.trim();
+        if (!storageLocation) {
+          showToast('Lokasi Wajib Diisi', 'Masukkan lokasi lemari pendingin penyimpanan.', 'peringatan');
+          return;
+        }
+
+        const payload = {
+          ...(boxTemps ? { box_temps: boxTemps } : { arrival_temp_c: singleTemp }),
+          condition_status: document.getElementById('recPoCond').value,
+          storage_location: storageLocation,
+          notes: document.getElementById('recPoNotes').value.trim()
+        };
+        const btn = document.getElementById('recPoSubmitBtn');
+        btn.disabled = true;
+        try {
+          const res = await apiRequest(`/purchase-orders/${po.id}/receive`, {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          let hydratedShipment = null;
+          if (po.shipment?.id) {
+            try {
+              const sRes = await apiRequest(`/shipments/${po.shipment.id}`);
+              hydratedShipment = sRes.data;
+            } catch (_) {}
+          }
+          closeModal();
+          showToast('Penerimaan Pabrik Dicatat', res.message, res.data?.quarantined ? 'peringatan' : 'sukses');
+          if (hydratedShipment && res.data?.bast) {
+            printBastDocument(hydratedShipment, res.data.bast, boxTemps);
+          }
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Mencatat Penerimaan', err.message, 'bahaya');
+          btn.disabled = false;
+        }
+      });
+    }
+  });
+}

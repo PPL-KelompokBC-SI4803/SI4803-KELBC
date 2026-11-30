@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pengatur Simulasi Suhu Kotak Pendingin — VaxChain ID</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/css/simulator.css" />
+</head>
+<body>
+  <header class="sim-header">
+    <div class="sim-brand">
+      <div class="sim-logo" aria-hidden="true">🌡️</div>
+      <div>
+        <h1>Pengatur Simulasi Suhu Kotak Pendingin</h1>
+        <p class="sim-subtitle">Kirim perubahan suhu kotak vaksin ke Sistem Utama VaxChain ID secara langsung</p>
+      </div>
+    </div>
+    <div class="sim-header-actions">
+      <span id="connectionStatus" class="status-pill status-neutral">Menghubungkan ke Sistem Utama...</span>
+      <button type="button" id="refreshBoxesBtn" class="btn btn-secondary">Muat Ulang Kotak</button>
+    </div>
+  </header>
+
+  <main class="sim-main">
+    <section class="sim-panel sim-left" aria-label="Daftar Kotak Pendingin">
+      <div class="panel-header">
+        <h2>Daftar Kotak Pendingin</h2>
+        <span id="boxCountLabel" class="count-chip">0 kotak</span>
+      </div>
+
+      <div class="filter-toolbar">
+        <input
+          type="search"
+          id="boxSearchInput"
+          class="input-control"
+          placeholder="Cari kode kotak, lokasi, atau nama vaksin..."
+          aria-label="Cari kotak pendingin"
+        />
+        <select id="regionFilter" class="input-control" aria-label="Saring berdasarkan wilayah">
+          <option value="">Semua Wilayah</option>
+        </select>
+      </div>
+
+      <div class="filter-pills" role="group" aria-label="Saring kondisi kotak">
+        <button type="button" class="pill-btn active" data-filter="semua">Semua</button>
+        <button type="button" class="pill-btn" data-filter="normal">Suhu Aman</button>
+        <button type="button" class="pill-btn" data-filter="bahaya">Bahaya</button>
+        <button type="button" class="pill-btn" data-filter="in_transit">Dalam Pengiriman</button>
+      </div>
+
+      <div id="boxListContainer" class="box-list">
+        <div class="empty-state">Memuat daftar kotak pendingin...</div>
+      </div>
+    </section>
+
+    <section class="sim-panel sim-right" aria-label="Pengatur Suhu Kotak Terpilih">
+      <div class="panel-header">
+        <h2>Pengatur Suhu Kotak Terpilih</h2>
+        <span id="selectedBoxBadge" class="badge badge-neutral">Belum dipilih</span>
+      </div>
+
+      <div id="controlPanelEmpty" class="empty-state">
+        Pilih salah satu kotak pendingin di sebelah kiri untuk mengatur suhunya.
+      </div>
+
+      <div id="controlPanelContent" class="control-content hidden">
+        <div class="selected-box-summary">
+          <div class="selected-box-title-row">
+            <div>
+              <div id="selBoxTitle" class="sel-box-title">—</div>
+              <div id="selBoxRoute" class="sel-box-route">—</div>
+            </div>
+            <div class="temp-readout-box">
+              <span class="temp-readout-label">Suhu yang Akan Dikirim</span>
+              <span id="targetTempDisplay" class="temp-readout-value">+4.5°C</span>
+            </div>
+          </div>
+          <div class="safe-range-row">
+            <span>Batas Suhu Aman Kotak: <strong id="selSafeRange">+2.0°C s.d. +8.0°C</strong></span>
+            <span id="previewSafetyBadge" class="badge badge-safe">Suhu Aman</span>
+          </div>
+          <div class="contained-vaccines-box">
+            <div class="contained-title">Isi Vaksin di Dalam Kotak:</div>
+            <ul id="selVaccinesList" class="contained-list"></ul>
+          </div>
+        </div>
+
+        <div class="temp-slider-section">
+          <label for="tempSlider" class="control-label">Geser atau Ketik Suhu (°C)</label>
+          <input
+            type="range"
+            id="tempSlider"
+            min="-30"
+            max="25"
+            step="0.1"
+            value="4.5"
+            class="temp-slider"
+          />
+          <div class="slider-scale">
+            <span>-30.0°C</span>
+            <span>0.0°C</span>
+            <span>+8.0°C</span>
+            <span>+25.0°C</span>
+          </div>
+
+          <div class="temp-numeric-row">
+            <button type="button" id="stepMinusBtn" class="btn btn-secondary stepper-btn">-0.5°C</button>
+            <input
+              type="number"
+              id="tempInput"
+              min="-80"
+              max="60"
+              step="0.1"
+              value="4.5"
+              class="input-control temp-number-input"
+              aria-label="Nilai suhu derajat Celsius"
+            />
+            <button type="button" id="stepPlusBtn" class="btn btn-secondary stepper-btn">+0.5°C</button>
+          </div>
+        </div>
+
+        <div class="scenario-section">
+          <div class="control-label">Pilihan Skenario Cepat</div>
+          <div class="scenario-grid">
+            <button type="button" class="btn btn-scenario scenario-safe" data-temp="4.5" data-note="Kondisi normal (+4.5°C)">
+              Kondisi Normal (+4.5°C)
+            </button>
+            <button type="button" class="btn btn-scenario scenario-danger" data-temp="10.5" data-note="Pintu terbuka atau mesin pendingin mati">
+              Pintu Terbuka / Mesin Pendingin Mati (+10.5°C)
+            </button>
+            <button type="button" class="btn btn-scenario scenario-danger" data-temp="-1.0" data-note="Pendingin terlalu beku (-1.0°C)">
+              Pendingin Terlalu Beku (-1.0°C)
+            </button>
+            <button type="button" class="btn btn-scenario scenario-danger" data-temp="15.0" data-note="Suhu ekstrem panas (+15.0°C)">
+              Suhu Ekstrem Panas (+15.0°C)
+            </button>
+          </div>
+        </div>
+
+        <div class="note-and-drift-row">
+          <div class="form-group">
+            <label for="simNoteInput" class="control-label">Catatan Kejadian (Opsional)</label>
+            <input
+              type="text"
+              id="simNoteInput"
+              class="input-control"
+              placeholder="Contoh: Pintu kotak kurang rapat saat pemeriksaan"
+            />
+          </div>
+          <label class="drift-toggle">
+            <input type="checkbox" id="autoDriftCheckbox" />
+            <span>Aktifkan perubahan suhu otomatis tiap 5 detik untuk kotak ini</span>
+          </label>
+        </div>
+
+        <div class="submit-row">
+          <button type="button" id="sendTempBtn" class="btn btn-primary btn-send-temp">
+            Kirim Suhu ke Sistem Utama
+          </button>
+        </div>
+      </div>
+
+      <div class="log-panel">
+        <div class="panel-header">
+          <h3>Catatan Pengiriman ke Sistem Utama</h3>
+          <button type="button" id="clearLogBtn" class="btn btn-ghost">Bersihkan Catatan</button>
+        </div>
+        <div id="transmissionLogList" class="transmission-log">
+          <div class="empty-log">Belum ada pengiriman suhu pada sesi ini.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/simulator.js"></script>
+</body>
+</html>

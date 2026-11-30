@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VaxChain ID — Pengelolaan Vaksin &amp; Kotak Pendingin</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/layout.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+</head>
+<body>
+  <!-- LAYAR MASUK & PENDAFTARAN -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="auth-logo-row">
+          <div class="brand-badge" aria-hidden="true">VC</div>
+          <div>
+            <h1 id="authTitleText" class="auth-title">Masuk ke Sistem Vaksin VaxChain</h1>
+            <p class="auth-subtitle">Pengelolaan Pesanan, Stok Gudang, dan Suhu Kotak Pendingin</p>
+          </div>
+        </div>
+        <div class="auth-tabs" role="tablist">
+          <button type="button" id="tabLoginBtn" class="auth-tab active" role="tab" aria-selected="true">Masuk</button>
+          <button type="button" id="tabRegisterBtn" class="auth-tab" role="tab" aria-selected="false">Daftar Akun Baru</button>
+        </div>
+      </div>
+
+      <div class="auth-body">
+        <div id="authAlertBox" class="inline-alert hidden" role="alert"></div>
+
+        <!-- FORM MASUK -->
+        <form id="loginForm" class="auth-form" novalidate>
+          <div class="form-group">
+            <label for="loginIdentifier" class="form-label">Email atau Nama Pengguna</label>
+            <input
+              type="text"
+              id="loginIdentifier"
+              class="form-control"
+              placeholder="Contoh: admin.dinkes@jatimprov.go.id"
+              autocomplete="username"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="loginPassword" class="form-label">Kata Sandi</label>
+            <div class="password-input-wrap">
+              <input
+                type="password"
+                id="loginPassword"
+                class="form-control"
+                placeholder="Masukkan kata sandi Anda"
+                autocomplete="current-password"
+                required
+              />
+              <button type="button" id="toggleLoginPassBtn" class="btn btn-secondary btn-toggle-pass">
+                Lihat Sandi
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-login-submit">
+            Masuk
+          </button>
+
+          <details id="demoAccountsDrawer" class="demo-drawer">
+            <summary class="demo-drawer-summary">Akun Contoh Pengujian (Klik untuk Membuka)</summary>
+            <div class="demo-drawer-body">
+              <p class="demo-note">Pilih akun contoh untuk mengisi kolom masuk secara otomatis:</p>
+              <div class="demo-btn-grid">
+                <button type="button" class="btn btn-secondary demo-fill-btn" data-email="admin.dinkes@jatimprov.go.id">
+                  Admin Dinas Kesehatan (Provinsi)
+                </button>
+                <button type="button" class="btn btn-secondary demo-fill-btn" data-email="gudang.surabaya@farmasi.id">
+                  Petugas Gudang Surabaya
+                </button>
+                <button type="button" class="btn btn-secondary demo-fill-btn" data-email="gudang.malang@farmasi.id">
+                  Petugas Gudang Malang
+                </button>
+                <button type="button" class="btn btn-secondary demo-fill-btn" data-email="puskesmas.wonokromo@surabaya.go.id">
+                  Puskesmas Wonokromo (Surabaya)
+                </button>
+                <button type="button" class="btn btn-secondary demo-fill-btn" data-email="puskesmas.kepanjen@malang.go.id">
+                  Puskesmas Kepanjen (Malang)
+                </button>
+                <button type="button" class="btn btn-secondary demo-fill-btn" data-email="supplychain@biofarma.co.id">
+                  Produsen Vaksin (Bio Farma)
+                </button>
+              </div>
+            </div>
+          </details>
+        </form>
+
+        <!-- FORM PENDAFTARAN -->
+        <form id="registerForm" class="auth-form hidden" novalidate>
+          <div class="form-group">
+            <label for="regName" class="form-label">Nama Lengkap</label>
+            <input type="text" id="regName" class="form-control" placeholder="Contoh: dr. Siti Aminah" required />
+          </div>
+          <div class="form-group">
+            <label for="regEmail" class="form-label">Alamat Email</label>
+            <input type="email" id="regEmail" class="form-control" placeholder="Contoh: siti@puskesmas.go.id" required />
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="regRole" class="form-label">Peran Tugas</label>
+              <select id="regRole" class="form-control" required>
+                <option value="puskesmas">Petugas Puskesmas</option>
+                <option value="gudang">Petugas Gudang Farmasi</option>
+                <option value="produsen">Produsen Vaksin</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="regRegion" class="form-label">Wilayah Kerja</label>
+              <select id="regRegion" class="form-control" required>
+                <option value="">Memuat wilayah...</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="regFacilityNote" class="form-label">Nama Puskesmas / Gudang / Perusahaan</label>
+            <input type="text" id="regFacilityNote" class="form-control" placeholder="Contoh: Puskesmas Sukolilo Surabaya" required />
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="regPassword" class="form-label">Kata Sandi</label>
+              <input type="password" id="regPassword" class="form-control" placeholder="Minimal 6 karakter" required />
+            </div>
+            <div class="form-group">
+              <label for="regConfirmPassword" class="form-label">Ulangi Kata Sandi</label>
+              <input type="password" id="regConfirmPassword" class="form-control" placeholder="Ketik ulang kata sandi" required />
+            </div>
+          </div>
+          <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-login-submit">
+            Kirim Pendaftaran Akun
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- APLIKASI UTAMA (TERSEMBUNYI SEBELUM MASUK) -->
+  <div id="appShell" class="app-shell hidden">
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Menu Navigasi Utama">
+      <div class="sidebar-brand">
+        <div class="brand-badge" aria-hidden="true">VC</div>
+        <div>
+          <div class="brand-name">VaxChain ID</div>
+          <div class="brand-caption">Pengelolaan Vaksin</div>
+        </div>
+      </div>
+
+      <nav id="sidebarNav" class="sidebar-nav"></nav>
+
+      <div class="sidebar-footer">
+        <div id="sidebarRoleSummary" class="sidebar-role-box"></div>
+      </div>
+    </aside>
+
+    <div class="main-canvas">
+      <!-- BANNER PERINGATAN SUHU DARURAT -->
+      <div id="emergencyAlarmBanner" class="emergency-banner hidden" role="alert" aria-live="assertive"></div>
+
+      <!-- BILAH ATAS (TOPBAR) -->
+      <header id="topbar" class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="mobileMenuBtn" class="btn btn-secondary btn-menu-toggle" aria-label="Buka menu navigasi">
+            ☰ Menu
+          </button>
+          <h1 id="pageTitle" class="page-title">VaxChain ID</h1>
+        </div>
+
+        <div class="topbar-right">
+          <input
+            type="search"
+            id="globalSearchInput"
+            class="form-control topbar-search"
+            placeholder="Cari nomor pesanan, batch, atau kotak..."
+            aria-label="Cari data di halaman ini"
+          />
+
+          <div class="audio-pill-group">
+            <button type="button" id="audioStatusBtn" class="btn btn-audio-pill">
+              Aktifkan Suara Alarm
+            </button>
+            <button type="button" id="testAudioBtn" class="btn btn-secondary btn-sm-action">
+              Tes Suara
+            </button>
+          </div>
+
+          <div class="notif-wrapper">
+            <button type="button" id="notifBellBtn" class="btn btn-secondary btn-notif" aria-label="Pemberitahuan">
+              <span>🔔 Pemberitahuan</span>
+              <span id="notifUnreadBadge" class="notif-badge hidden">0</span>
+            </button>
+            <div id="notifDropdown" class="notif-dropdown hidden" role="region" aria-label="Daftar Pemberitahuan">
+              <div class="notif-dropdown-header">
+                <strong>Pemberitahuan Terbaru</strong>
+                <button type="button" id="markAllNotifBtn" class="btn-link">Tandai Semua Dibaca</button>
+              </div>
+              <div id="notifListContainer" class="notif-list"></div>
+            </div>
+          </div>
+
+          <div id="userIdentityBadge" class="user-badge"></div>
+
+          <button type="button" id="logoutBtn" class="btn btn-secondary btn-logout">
+            Keluar Akun
+          </button>
+        </div>
+      </header>
+
+      <!-- KONTEN HALAMAN -->
+      <main id="viewContainer" class="content-area"></main>
+    </div>
+  </div>
+
+  <!-- MODAL & TOAST & PRINT BAST -->
+  <div id="modalHost" class="modal-overlay hidden" role="dialog" aria-modal="true"></div>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  <div id="printBastContainer" class="print-bast-only"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
