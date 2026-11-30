@@ -1,22 +1,22 @@
 const path = require('path');
 const fs = require('fs');
 
-const DB_DIR = path.resolve(__dirname, '../db');
-if (!fs.existsSync(DB_DIR)) {
-  fs.mkdirSync(DB_DIR, { recursive: true });
-}
+const DEFAULT_DB_PATH = path.resolve(__dirname, '../db/vaxchain.sqlite');
+const DB_PATH = process.env.VAXCHAIN_DB_PATH
+  ? path.resolve(process.env.VAXCHAIN_DB_PATH)
+  : DEFAULT_DB_PATH;
 
-const DB_PATH = path.join(DB_DIR, 'vaxchain.sqlite');
+const dbDir = path.dirname(DB_PATH);
+if (!fs.existsSync(dbDir)) {
+  fs.mkdirSync(dbDir, { recursive: true });
+}
 
 let db;
 
-// 1. Prioritize Node.js built-in node:sqlite (Node 22.5+, Node 24+)
-// Reason: Zero external C++ native build dependency, works out-of-the-box on all machines!
 try {
   const { DatabaseSync } = require('node:sqlite');
   db = new DatabaseSync(DB_PATH);
 
-  // Polyfill better-sqlite3 compatibility methods
   db.pragma = function (pragmaStr) {
     return db.exec(`PRAGMA ${pragmaStr};`);
   };
@@ -29,144 +29,406 @@ try {
         db.exec('COMMIT');
         return result;
       } catch (err) {
-        db.exec('ROLLBACK');
+        try {
+          db.exec('ROLLBACK');
+        } catch (_) {
+          // Ignore rollback error if transaction already closed
+        }
         throw err;
       }
     };
   };
-  console.log('[Database] Connected using built-in node:sqlite engine (zero C++ compilation required)');
-} catch (e1) {
-  // 2. Fallback to better-sqlite3 if node:sqlite is not supported (Node < 22)
-  try {
-    const Database = require('better-sqlite3');
-    db = new Database(DB_PATH);
-    const origTx = db.transaction.bind(db);
-    db.transaction = function (fn) {
-      const tx = origTx(fn);
-      return function (...args) {
-        return tx.immediate(...args);
-      };
-    };
-    console.log('[Database] Connected using better-sqlite3 engine');
-  } catch (e2) {
-    console.error('[Database Error] Failed to initialize SQLite engine:', e1.message, e2.message);
-    throw new Error('No compatible SQLite engine found. Please use Node.js v22+ or install build tools.');
-  }
+} catch (err) {
+  console.error('[Database Error] node:sqlite failed to initialize:', err.message);
+  throw err;
 }
 
-// Configure SQLite pragmas for high performance & ACID integrity
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 db.pragma('busy_timeout = 5000');
 
-function initDb() {
+const ALL_TABLES_DROP_ORDER = [
+  'notifications',
+  'temperature_alarms',
+  'temperature_logs',
+  'bast_records',
+  'shipment_boxes',
+  'requisition_allocations',
+  'box_items',
+  'cold_boxes',
+  'shipments',
+  'requisition_items',
+  'requisitions',
+  'batches',
+  'purchase_order_items',
+  'purchase_orders',
+  'users',
+  'vaccines',
+  'manufacturers',
+  'facilities',
+  'warehouses',
+  'regions',
+  'roles',
+  // Legacy prototype tables
+  'outbound_items',
+  'outbound_transactions',
+  'temperature_incidents',
+  'role_permissions',
+  'permissions'
+];
+
+function isLegacyOrIncompleteSchema() {
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+    .all()
+    .map((r) => r.name);
+
+  if (tables.length === 0) return false;
+
+  const requiredTables = [
+    'roles', 'regions', 'warehouses', 'facilities', 'manufacturers', 'vaccines',
+    'users', 'purchase_orders', 'purchase_order_items', 'batches',
+    'requisitions', 'requisition_items', 'shipments', 'cold_boxes', 'box_items',
+    'requisition_allocations', 'shipment_boxes', 'bast_records',
+    'temperature_logs', 'temperature_alarms', 'notifications'
+  ];
+
+  for (const t of requiredTables) {
+    if (!tables.includes(t)) return true;
+  }
+
+  // Ensure legacy kurir role is retired
+  try {
+    const kurirRow = db.prepare("SELECT id FROM roles WHERE role_name = 'kurir'").get();
+    if (kurirRow) return true;
+  } catch (_) {
+    return true;
+  }
+
+  // Ensure batches has warehouse_id column
+  try {
+    const batchCols = db.prepare('PRAGMA table_info(batches)').all().map((c) => c.name);
+    if (!batchCols.includes('warehouse_id') || !batchCols.includes('vaccine_id')) {
+      return true;
+    }
+  } catch (_) {
+    return true;
+  }
+
+  return false;
+}
+
+function dropAllTables() {
+  db.pragma('foreign_keys = OFF');
+  for (const table of ALL_TABLES_DROP_ORDER) {
+    db.exec(`DROP TABLE IF EXISTS ${table};`);
+  }
+  db.pragma('foreign_keys = ON');
+}
+
+function createSchema() {
+  db.pragma('foreign_keys = ON');
   db.exec(`
     CREATE TABLE IF NOT EXISTS roles (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      role_name VARCHAR(50) NOT NULL UNIQUE
-    );
-
-    CREATE TABLE IF NOT EXISTS permissions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      action VARCHAR(50) NOT NULL,
-      resource VARCHAR(50) NOT NULL,
-      UNIQUE(action, resource)
-    );
-
-    CREATE TABLE IF NOT EXISTS role_permissions (
-      role_id INTEGER NOT NULL,
-      permission_id INTEGER NOT NULL,
-      FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE,
-      FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE CASCADE,
-      PRIMARY KEY (role_id, permission_id)
+      role_name VARCHAR(32) NOT NULL UNIQUE
     );
 
     CREATE TABLE IF NOT EXISTS regions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code VARCHAR(16) NOT NULL UNIQUE,
       region_name VARCHAR(100) NOT NULL UNIQUE
+    );
+
+    CREATE TABLE IF NOT EXISTS warehouses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code VARCHAR(32) NOT NULL UNIQUE,
+      name VARCHAR(150) NOT NULL,
+      region_id INTEGER NOT NULL REFERENCES regions(id),
+      address TEXT NOT NULL,
+      capacity_doses INTEGER NOT NULL DEFAULT 100000,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS facilities (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code VARCHAR(32) NOT NULL UNIQUE,
+      name VARCHAR(150) NOT NULL,
+      region_id INTEGER NOT NULL REFERENCES regions(id),
+      default_warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+      address TEXT NOT NULL,
+      phone VARCHAR(32) NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS manufacturers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code VARCHAR(32) NOT NULL UNIQUE,
+      name VARCHAR(150) NOT NULL UNIQUE,
+      city VARCHAR(100) NOT NULL,
+      contact_email VARCHAR(120) NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS vaccines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sku_code VARCHAR(32) NOT NULL UNIQUE,
+      name VARCHAR(120) NOT NULL UNIQUE,
+      manufacturer_id INTEGER NOT NULL REFERENCES manufacturers(id),
+      doses_per_vial INTEGER NOT NULL DEFAULT 10,
+      min_temp_c REAL NOT NULL DEFAULT 2.0,
+      max_temp_c REAL NOT NULL DEFAULT 8.0,
+      description_id TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1
     );
 
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username VARCHAR(100) NOT NULL UNIQUE,
-      email VARCHAR(100) UNIQUE NOT NULL,
+      email VARCHAR(120) NOT NULL UNIQUE,
       password_hash VARCHAR(255) NOT NULL,
-      role_id INTEGER NOT NULL,
-      region_id INTEGER,
-      name VARCHAR(150),
-      role_title VARCHAR(150),
-      facility VARCHAR(150),
-      avatar VARCHAR(10),
-      default_view VARCHAR(50),
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (role_id) REFERENCES roles(id),
-      FOREIGN KEY (region_id) REFERENCES regions(id)
+      role_id INTEGER NOT NULL REFERENCES roles(id),
+      region_id INTEGER REFERENCES regions(id),
+      warehouse_id INTEGER REFERENCES warehouses(id),
+      facility_id INTEGER REFERENCES facilities(id),
+      manufacturer_id INTEGER REFERENCES manufacturers(id),
+      name VARCHAR(150) NOT NULL,
+      role_title VARCHAR(150) NOT NULL,
+      requested_facility_note VARCHAR(200),
+      avatar VARCHAR(8) NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      approved_by INTEGER REFERENCES users(id),
+      approved_at DATETIME,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS purchase_orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      po_number VARCHAR(40) NOT NULL UNIQUE,
+      manufacturer_id INTEGER NOT NULL REFERENCES manufacturers(id),
+      target_warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+      target_region_id INTEGER NOT NULL REFERENCES regions(id),
+      created_by_user_id INTEGER NOT NULL REFERENCES users(id),
+      status VARCHAR(32) NOT NULL DEFAULT 'menunggu_konfirmasi',
+      estimated_ready_date TEXT,
+      rejection_reason TEXT,
+      notes TEXT,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS purchase_order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      po_id INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+      vaccine_id INTEGER NOT NULL REFERENCES vaccines(id),
+      requested_doses INTEGER NOT NULL CHECK(requested_doses > 0),
+      packed_doses INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS batches (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      batch_code VARCHAR(50) NOT NULL UNIQUE,
-      vaccine_name VARCHAR(100) NOT NULL,
-      manufacturer VARCHAR(100) NOT NULL,
-      quantity INTEGER NOT NULL,
+      batch_code VARCHAR(64) NOT NULL,
+      vaccine_id INTEGER NOT NULL REFERENCES vaccines(id),
+      manufacturer_id INTEGER NOT NULL REFERENCES manufacturers(id),
+      warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+      region_id INTEGER NOT NULL REFERENCES regions(id),
+      source_po_id INTEGER REFERENCES purchase_orders(id),
+      initial_quantity INTEGER NOT NULL CHECK(initial_quantity >= 0),
+      available_quantity INTEGER NOT NULL CHECK(available_quantity >= 0),
+      reserved_quantity INTEGER NOT NULL DEFAULT 0 CHECK(reserved_quantity >= 0),
       expiry_date TEXT NOT NULL,
-      arrival_temp REAL NOT NULL,
-      chamber VARCHAR(50) NOT NULL,
-      status VARCHAR(50) NOT NULL DEFAULT 'Tersedia',
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      arrival_temp_c REAL NOT NULL,
+      storage_location VARCHAR(100) NOT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'tersedia',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(batch_code, warehouse_id)
     );
 
-    CREATE TABLE IF NOT EXISTS outbound_transactions (
+    CREATE TABLE IF NOT EXISTS requisitions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      outbound_code VARCHAR(50) NOT NULL UNIQUE,
-      vaccine_name VARCHAR(100) NOT NULL,
-      destination_facility VARCHAR(150) NOT NULL,
-      total_quantity INTEGER NOT NULL,
+      order_number VARCHAR(40) NOT NULL UNIQUE,
+      facility_id INTEGER NOT NULL REFERENCES facilities(id),
+      region_id INTEGER NOT NULL REFERENCES regions(id),
+      warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+      requested_by_user_id INTEGER NOT NULL REFERENCES users(id),
+      urgency VARCHAR(24) NOT NULL DEFAULT 'biasa',
+      status VARCHAR(32) NOT NULL DEFAULT 'menunggu_persetujuan',
       notes TEXT,
-      allocated_by_user_id INTEGER,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (allocated_by_user_id) REFERENCES users(id)
+      reviewed_by_user_id INTEGER REFERENCES users(id),
+      reviewed_at DATETIME,
+      rejection_reason TEXT,
+      replacement_for_order_id INTEGER REFERENCES requisitions(id),
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
-    CREATE TABLE IF NOT EXISTS outbound_items (
+    CREATE TABLE IF NOT EXISTS requisition_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      outbound_id INTEGER NOT NULL,
-      batch_id INTEGER NOT NULL,
-      batch_code VARCHAR(50) NOT NULL,
-      allocated_quantity INTEGER NOT NULL,
-      batch_expiry_date TEXT NOT NULL,
-      FOREIGN KEY (outbound_id) REFERENCES outbound_transactions(id) ON DELETE CASCADE,
-      FOREIGN KEY (batch_id) REFERENCES batches(id)
+      requisition_id INTEGER NOT NULL REFERENCES requisitions(id) ON DELETE CASCADE,
+      vaccine_id INTEGER NOT NULL REFERENCES vaccines(id),
+      requested_doses INTEGER NOT NULL CHECK(requested_doses > 0),
+      approved_doses INTEGER,
+      allocated_doses INTEGER NOT NULL DEFAULT 0
     );
 
-    CREATE TABLE IF NOT EXISTS temperature_incidents (
+    CREATE TABLE IF NOT EXISTS shipments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      batch_code VARCHAR(50) NOT NULL,
-      vaccine_name VARCHAR(100),
-      sensor_id VARCHAR(50),
-      cause VARCHAR(150) NOT NULL,
-      extreme_temp REAL NOT NULL,
-      exposure_duration VARCHAR(50) NOT NULL,
+      shipment_code VARCHAR(40) NOT NULL UNIQUE,
+      delivery_note_number VARCHAR(60) NOT NULL UNIQUE,
+      shipment_type VARCHAR(32) NOT NULL,
+      po_id INTEGER REFERENCES purchase_orders(id),
+      requisition_id INTEGER REFERENCES requisitions(id),
+      region_id INTEGER NOT NULL REFERENCES regions(id),
+      manufacturer_id INTEGER REFERENCES manufacturers(id),
+      warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+      facility_id INTEGER REFERENCES facilities(id),
+      courier_name VARCHAR(120) NOT NULL,
+      vehicle_plate VARCHAR(32) NOT NULL,
+      driver_phone VARCHAR(32) NOT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'siap_kirim',
+      dispatched_at DATETIME,
+      eta_date TEXT NOT NULL,
+      arrived_at DATETIME,
+      created_by_user_id INTEGER NOT NULL REFERENCES users(id),
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS cold_boxes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      box_code VARCHAR(40) NOT NULL UNIQUE,
+      label VARCHAR(120) NOT NULL,
+      box_category VARCHAR(32) NOT NULL,
+      custody_type VARCHAR(24) NOT NULL,
+      region_id INTEGER NOT NULL REFERENCES regions(id),
+      warehouse_id INTEGER REFERENCES warehouses(id),
+      facility_id INTEGER REFERENCES facilities(id),
+      manufacturer_id INTEGER REFERENCES manufacturers(id),
+      active_shipment_id INTEGER REFERENCES shipments(id),
+      current_temp_c REAL NOT NULL DEFAULT 4.5,
+      min_safe_temp_c REAL NOT NULL DEFAULT 2.0,
+      max_safe_temp_c REAL NOT NULL DEFAULT 8.0,
+      health_status VARCHAR(24) NOT NULL DEFAULT 'normal',
+      last_temp_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS box_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      box_id INTEGER NOT NULL REFERENCES cold_boxes(id) ON DELETE CASCADE,
+      batch_id INTEGER NOT NULL REFERENCES batches(id),
+      vaccine_id INTEGER NOT NULL REFERENCES vaccines(id),
+      quantity_doses INTEGER NOT NULL CHECK(quantity_doses > 0),
+      status VARCHAR(24) NOT NULL DEFAULT 'di_dalam_kotak',
+      packed_by_user_id INTEGER NOT NULL REFERENCES users(id),
+      packed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      unpacked_at DATETIME
+    );
+
+    CREATE TABLE IF NOT EXISTS requisition_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      requisition_item_id INTEGER NOT NULL REFERENCES requisition_items(id) ON DELETE CASCADE,
+      batch_id INTEGER NOT NULL REFERENCES batches(id),
+      box_id INTEGER NOT NULL REFERENCES cold_boxes(id),
+      allocated_doses INTEGER NOT NULL CHECK(allocated_doses > 0),
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS shipment_boxes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      shipment_id INTEGER NOT NULL REFERENCES shipments(id) ON DELETE CASCADE,
+      box_id INTEGER NOT NULL REFERENCES cold_boxes(id),
+      UNIQUE (shipment_id, box_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS bast_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bast_number VARCHAR(48) NOT NULL UNIQUE,
+      shipment_id INTEGER NOT NULL UNIQUE REFERENCES shipments(id),
+      requisition_id INTEGER REFERENCES requisitions(id),
+      po_id INTEGER REFERENCES purchase_orders(id),
+      region_id INTEGER NOT NULL REFERENCES regions(id),
+      warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+      facility_id INTEGER REFERENCES facilities(id),
+      received_by_user_id INTEGER NOT NULL REFERENCES users(id),
+      receiver_name VARCHAR(150) NOT NULL,
+      condition_status VARCHAR(32) NOT NULL,
+      arrival_temp_c REAL NOT NULL,
       notes TEXT,
-      photo_url TEXT,
-      action_taken VARCHAR(100) NOT NULL DEFAULT 'Karantina Sementara',
-      reported_by VARCHAR(150),
-      reporter_role VARCHAR(50),
-      facility VARCHAR(150),
-      status VARCHAR(50) NOT NULL DEFAULT 'Terkarantina',
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      signed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS temperature_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      box_id INTEGER NOT NULL REFERENCES cold_boxes(id),
+      shipment_id INTEGER REFERENCES shipments(id),
+      temperature_c REAL NOT NULL,
+      min_safe_temp_c REAL NOT NULL,
+      max_safe_temp_c REAL NOT NULL,
+      is_breach INTEGER NOT NULL DEFAULT 0,
+      breach_type VARCHAR(24) NOT NULL DEFAULT 'normal',
+      source VARCHAR(24) NOT NULL,
+      recorded_by VARCHAR(120) NOT NULL,
+      note TEXT,
+      recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS temperature_alarms (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      box_id INTEGER NOT NULL REFERENCES cold_boxes(id),
+      shipment_id INTEGER REFERENCES shipments(id),
+      region_id INTEGER NOT NULL REFERENCES regions(id),
+      warehouse_id INTEGER REFERENCES warehouses(id),
+      facility_id INTEGER REFERENCES facilities(id),
+      manufacturer_id INTEGER REFERENCES manufacturers(id),
+      breach_type VARCHAR(24) NOT NULL,
+      trigger_temp_c REAL NOT NULL,
+      extreme_temp_c REAL NOT NULL,
+      threshold_min_c REAL NOT NULL,
+      threshold_max_c REAL NOT NULL,
+      contained_vaccines_json TEXT NOT NULL,
+      status VARCHAR(24) NOT NULL DEFAULT 'aktif',
+      triggered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      acknowledged_by_user_id INTEGER REFERENCES users(id),
+      acknowledged_at DATETIME,
+      resolution_action VARCHAR(120),
+      resolution_notes TEXT,
+      resolved_by_user_id INTEGER REFERENCES users(id),
+      resolved_at DATETIME
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      recipient_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      region_id INTEGER REFERENCES regions(id),
+      category VARCHAR(32) NOT NULL,
+      severity VARCHAR(16) NOT NULL,
+      title VARCHAR(160) NOT NULL,
+      message TEXT NOT NULL,
+      reference_type VARCHAR(32),
+      reference_id INTEGER,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      read_at DATETIME,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_batches_wh_vax_exp ON batches(warehouse_id, vaccine_id, status, expiry_date);
+    CREATE INDEX IF NOT EXISTS idx_cold_boxes_scope ON cold_boxes(region_id, warehouse_id, facility_id, manufacturer_id);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(recipient_user_id, is_read, created_at);
+    CREATE INDEX IF NOT EXISTS idx_temp_logs_box ON temperature_logs(box_id, recorded_at);
+    CREATE INDEX IF NOT EXISTS idx_alarms_status ON temperature_alarms(status, box_id);
   `);
+}
 
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN role_title VARCHAR(150)');
-  } catch (e) {
-    // Column already exists or error ignored
+function initDb({ forceReset = false } = {}) {
+  if (forceReset || isLegacyOrIncompleteSchema()) {
+    console.log('[Database] Resetting/migrating to 21-table production schema...');
+    dropAllTables();
   }
+  createSchema();
 }
 
 module.exports = {
   db,
   DB_PATH,
-  initDb
+  initDb,
+  dropAllTables
 };

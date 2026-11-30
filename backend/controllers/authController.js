@@ -1,190 +1,274 @@
-const { db } = require('../config/database');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { JWT_SECRET } = require('../middlewares/authMiddleware');
-
-const ROLE_VIEWS_CONFIG = {
-  dinkes: {
-    defaultView: 'overview',
-    allowedViews: ['overview', 'telemetry', 'fefo', 'stok', 'faskes', 'procurement', 'gps']
-  },
-  gudang: {
-    defaultView: 'fefo',
-    allowedViews: ['fefo', 'stok', 'telemetry', 'overview', 'gps']
-  },
-  puskesmas: {
-    defaultView: 'faskes',
-    allowedViews: ['faskes', 'stok', 'overview']
-  },
-  kurir: {
-    defaultView: 'telemetry',
-    allowedViews: ['telemetry', 'gps', 'overview']
-  },
-  produsen: {
-    defaultView: 'procurement',
-    allowedViews: ['procurement', 'overview']
-  }
-};
+const { db } = require('../config/database');
+const { JWT_SECRET, fetchActiveUserById } = require('../middlewares/authMiddleware');
+const { sendSuccess, sendError } = require('../services/errors');
+const {
+  createNotificationsForUsers,
+  emitCreatedNotifications,
+  getApprovedUserIdsByFilter
+} = require('../services/notificationService');
 
 function login(req, res) {
-  try {
-    const body = req.body || {};
-    const searchIdentifier = String(body.email || body.username || body.identifier || '').trim();
-    const password = typeof body.password === 'string' ? body.password : '';
+  const body = req.body || {};
+  const identifier = String(body.identifier || body.email || body.username || '').trim();
+  const password = body.password;
 
-    if (!searchIdentifier || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email/username dan kata sandi wajib diisi.'
-      });
-    }
+  if (!identifier || typeof password !== 'string' || !password) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Email atau nama pengguna dan kata sandi wajib diisi.'
+    );
+  }
 
-    // Lookup user in SQLite
-    const userQuery = db.prepare(`
-      SELECT 
-        u.id, u.username, u.email, u.password_hash, u.role_id, u.region_id,
-        u.name, u.role_title, u.facility, u.avatar, u.default_view,
-        r.role_name, reg.region_name
+  const row = db
+    .prepare(`
+      SELECT u.id, u.password_hash, u.status
       FROM users u
-      LEFT JOIN roles r ON u.role_id = r.id
-      LEFT JOIN regions reg ON u.region_id = reg.id
       WHERE LOWER(u.email) = LOWER(?) OR LOWER(u.username) = LOWER(?)
-    `);
+    `)
+    .get(identifier, identifier);
 
-    const user = userQuery.get(searchIdentifier, searchIdentifier);
+  if (!row || !bcrypt.compareSync(password, row.password_hash)) {
+    return sendError(
+      res,
+      401,
+      'ERR_UNAUTHORIZED',
+      'Email/nama pengguna atau kata sandi tidak sesuai.'
+    );
+  }
 
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: 'Pengguna tidak ditemukan. Masukkan email atau username demo yang valid.'
-      });
-    }
+  if (row.status === 'pending') {
+    return sendError(
+      res,
+      403,
+      'ERR_FORBIDDEN_SCOPE',
+      'Akun Anda masih menunggu persetujuan dari Admin Dinas Kesehatan.',
+      { status: 'pending' }
+    );
+  }
 
-    // Verify bcrypt password hash
-    const isPasswordValid = bcrypt.compareSync(password, user.password_hash);
-    if (!isPasswordValid) {
-      return res.status(401).json({
-        success: false,
-        message: 'Kata sandi salah. Verifikasi hash bcrypt gagal.'
-      });
-    }
+  if (row.status === 'rejected' || row.status === 'inactive') {
+    return sendError(
+      res,
+      403,
+      'ERR_FORBIDDEN_SCOPE',
+      'Akun Anda tidak aktif atau pendaftaran ditolak oleh Admin Dinas Kesehatan.',
+      { status: row.status }
+    );
+  }
 
-    // Get permissions from role_permissions
-    const permsQuery = db.prepare(`
-      SELECT p.action, p.resource
-      FROM role_permissions rp
-      JOIN permissions p ON rp.permission_id = p.id
-      WHERE rp.role_id = ?
-    `);
-    const permissions = permsQuery.all(user.role_id);
-    const permissionStrings = permissions.map(p => `${p.action}:${p.resource}`);
+  const user = fetchActiveUserById(row.id);
+  if (!user) {
+    return sendError(res, 401, 'ERR_UNAUTHORIZED', 'Data akun tidak ditemukan.');
+  }
 
-    const roleConfig = ROLE_VIEWS_CONFIG[user.role_name] || {
-      defaultView: user.default_view || 'overview',
-      allowedViews: ['overview']
-    };
-
-    const defaultView = user.default_view || roleConfig.defaultView;
-    const allowedViews = roleConfig.allowedViews;
-    const resolvedRoleTitle = user.role_title || `${user.name || user.username} (${user.role_name})`;
-
-    const now = Math.floor(Date.now() / 1000);
-    const tokenPayload = {
+  const token = jwt.sign(
+    {
       sub: String(user.id),
       id: user.id,
-      name: user.name || user.username,
-      email: user.email,
-      username: user.username,
-      role: user.role_name,
-      roleTitle: resolvedRoleTitle,
-      facility: user.facility,
-      avatar: user.avatar,
-      region: user.region_name,
-      permissions: permissionStrings,
-      defaultView: defaultView,
-      allowedViews: allowedViews,
-      iss: 'vaxchain-auth-service',
-      aud: 'vaxchain-client-app'
-    };
+      role: user.role,
+      region_id: user.region_id,
+      warehouse_id: user.warehouse_id,
+      facility_id: user.facility_id,
+      manufacturer_id: user.manufacturer_id
+    },
+    JWT_SECRET,
+    { expiresIn: '24h' }
+  );
 
-    const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: '24h' });
+  return res.status(200).json({
+    success: true,
+    message: 'Berhasil masuk ke sistem.',
+    token,
+    user,
+    data: { token, user }
+  });
+}
 
-    return res.status(200).json({
-      success: true,
-      message: 'Login berhasil.',
-      token,
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        name: user.name,
-        role: user.role_name,
-        roleTitle: resolvedRoleTitle,
-        facility: user.facility,
-        avatar: user.avatar,
-        region: user.region_name,
-        defaultView,
-        allowedViews,
-        permissions: permissionStrings
-      }
-    });
-  } catch (err) {
-    console.error('[AuthController.login] Error:', err);
-    return res.status(500).json({
-      success: false,
-      message: 'Terjadi kesalahan pada server saat memproses login.'
-    });
+function register(req, res) {
+  const body = req.body || {};
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+  const role = typeof body.role === 'string' ? body.role.trim().toLowerCase() : '';
+  const regionId = Number(body.region_id);
+  const requestedNote = typeof body.requested_facility_note === 'string'
+    ? body.requested_facility_note.trim()
+    : typeof body.facility === 'string'
+      ? body.facility.trim()
+      : '';
+
+  if (!name || !email || !password || !confirmPassword || !role) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Mohon lengkapi nama lengkap, email, peran, wilayah, dan kata sandi.'
+    );
   }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Format alamat email tidak valid.'
+    );
+  }
+
+  if (password.length < 6) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Kata sandi minimal harus terdiri dari 6 karakter.'
+    );
+  }
+
+  if (password !== confirmPassword) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Konfirmasi kata sandi tidak cocok.'
+    );
+  }
+
+  const allowedSelfRegisterRoles = ['gudang', 'puskesmas', 'produsen'];
+  if (!allowedSelfRegisterRoles.includes(role)) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Pilihan peran tidak valid. Pilih antara Petugas Gudang, Petugas Puskesmas, atau Produsen Vaksin.'
+    );
+  }
+
+  if (!Number.isInteger(regionId) || regionId <= 0) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Wilayah kerja wajib dipilih.'
+    );
+  }
+
+  const regionRow = db.prepare('SELECT id, region_name FROM regions WHERE id = ?').get(regionId);
+  if (!regionRow) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Wilayah yang dipilih tidak ditemukan.');
+  }
+
+  const existingEmail = db
+    .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+    .get(email);
+  if (existingEmail) {
+    return sendError(
+      res,
+      409,
+      'ERR_CONFLICT',
+      'Alamat email ini sudah terdaftar. Silakan masuk atau gunakan email lain.'
+    );
+  }
+
+  const roleRow = db.prepare('SELECT id, role_name FROM roles WHERE role_name = ?').get(role);
+  if (!roleRow) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Peran tidak ditemukan.');
+  }
+
+  const baseUsername = email.split('@')[0].replace(/[^a-zA-Z0-9._]/g, '_') || 'pengguna';
+  let username = baseUsername;
+  if (db.prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)').get(username)) {
+    username = `${baseUsername}_${Date.now().toString().slice(-4)}`;
+  }
+
+  const avatar =
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join('') || 'PG';
+
+  const roleTitleMap = {
+    gudang: 'Petugas Gudang Farmasi',
+    puskesmas: 'Petugas Puskesmas',
+    produsen: 'Produsen Vaksin'
+  };
+  const roleTitle = requestedNote
+    ? `${roleTitleMap[role]} — ${requestedNote}`
+    : `${roleTitleMap[role]} (${regionRow.region_name})`;
+
+  const passwordHash = bcrypt.hashSync(password, 10);
+
+  let createdUser;
+  let createdNotifs = [];
+
+  db.transaction(() => {
+    const info = db
+      .prepare(`
+        INSERT INTO users (
+          username, email, password_hash, role_id, region_id,
+          warehouse_id, facility_id, manufacturer_id,
+          name, role_title, requested_facility_note, avatar, status
+        ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, 'pending')
+      `)
+      .run(username, email, passwordHash, roleRow.id, regionId, name, roleTitle, requestedNote || null, avatar);
+
+    createdUser = db
+      .prepare(`
+        SELECT u.id, u.username, u.email, u.name, u.role_title, u.requested_facility_note,
+               u.region_id, reg.region_name, r.role_name AS role, u.status, u.created_at
+        FROM users u
+        JOIN roles r ON u.role_id = r.id
+        LEFT JOIN regions reg ON u.region_id = reg.id
+        WHERE u.id = ?
+      `)
+      .get(info.lastInsertRowid);
+
+    const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
+    createdNotifs = createNotificationsForUsers(dinkesIds, {
+      region_id: regionId,
+      category: 'akun_baru',
+      severity: 'info',
+      title: `Pendaftaran Akun Baru: ${name}`,
+      message: `${name} (${email}) mendaftar sebagai ${roleTitleMap[role]} di ${regionRow.region_name} dan menunggu persetujuan.`,
+      reference_type: 'user',
+      reference_id: createdUser.id
+    });
+  })();
+
+  emitCreatedNotifications(createdNotifs);
+
+  return res.status(201).json({
+    success: true,
+    message:
+      'Pendaftaran akun berhasil dikirim. Akun Anda berstatus Menunggu Persetujuan Admin Dinas Kesehatan sebelum dapat digunakan untuk masuk.',
+    data: createdUser,
+    user: createdUser
+  });
 }
 
 function me(req, res) {
-  try {
-    const userId = req.user.id || req.user.sub;
-    const userQuery = db.prepare(`
-      SELECT 
-        u.id, u.username, u.email, u.name, u.role_title, u.facility, u.avatar, u.default_view,
-        r.role_name, reg.region_name
-      FROM users u
-      LEFT JOIN roles r ON u.role_id = r.id
-      LEFT JOIN regions reg ON u.region_id = reg.id
-      WHERE u.id = ?
-    `);
+  return res.status(200).json({
+    success: true,
+    message: 'Profil akun aktif berhasil dimuat.',
+    data: req.user,
+    user: req.user
+  });
+}
 
-    const user = userQuery.get(userId);
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'Data pengguna tidak ditemukan di database.'
-      });
-    }
-
-    const resolvedRoleTitle = user.role_title || `${user.name} (${user.role_name})`;
-
-    return res.status(200).json({
-      success: true,
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        name: user.name,
-        role: user.role_name,
-        roleTitle: resolvedRoleTitle,
-        facility: user.facility,
-        avatar: user.avatar,
-        region: user.region_name,
-        defaultView: user.default_view
-      }
-    });
-  } catch (err) {
-    console.error('[AuthController.me] Error:', err);
-    return res.status(500).json({
-      success: false,
-      message: 'Gagal memuat profil pengguna.'
-    });
-  }
+function publicRegions(req, res) {
+  const regions = db.prepare('SELECT id, code, region_name FROM regions ORDER BY id ASC').all();
+  return sendSuccess(res, 200, 'Daftar wilayah berhasil dimuat.', regions);
 }
 
 module.exports = {
   login,
-  me
+  register,
+  me,
+  publicRegions
 };

@@ -1,0 +1,1461 @@
+const assert = require('node:assert/strict');
+const { spawn, execFileSync } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+
+const testDbPath = path.join(os.tmpdir(), `vaxchain_ui_audit_${Date.now()}.sqlite`);
+process.env.VAXCHAIN_DB_PATH = testDbPath;
+process.env.NODE_ENV = 'test';
+
+const { seedDatabase } = require('../backend/seeders/seed_initial_data');
+const { startBackendServer } = require('../backend/server');
+const { startFrontendServer } = require('../frontend/server');
+const { startSimulatorServer } = require('../simulator/server');
+const { db } = require('../backend/config/database');
+const { SIMULATOR_API_KEY } = require('../backend/middlewares/simulatorAuth');
+
+const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+
+const BANNED_JARGON_REGEXES = [
+  /\bRBAC\b/i,
+  /\bMatrix\b/i,
+  /\bJWT\b/i,
+  /\bRFC\s*7519\b/i,
+  /\bJOSE\b/i,
+  /\bBcrypt\b/i,
+  /\bPayload Claims\b/i,
+  /\bSub\b/,
+  /\bExp\b/,
+  /\bAPI\b/,
+  /\bEndpoint\b/i,
+  /\bJSON\b/i,
+  /\bCSV\b/i,
+  /\bDebug\b/i,
+  /Simulasi frontend/i,
+  /\bFEFO\b/i,
+  /\bInbound\b/i,
+  /\bOutbound\b/i,
+  /\bPO Agregasi\b/i,
+  /\bPurchase Order\b/i,
+  /\bAgregasi\b/i,
+  /\bDispatch\b/i,
+  /\be-Requisition\b/i,
+  /\bFeed\b/i,
+  /\bMonitoring\b/i,
+  /\bSeverity\b/i,
+  /\bAcknowledge\b/i,
+  /\bOn Route\b/i,
+  /\bDelayed\b/i,
+  /\bArrived\b/i,
+  /\bETA\b/i,
+  /\bWGS-84\b/i,
+  /\bGS1\b/i,
+  /\bGTIN-14\b/i,
+  /\bAuto-Track\b/i,
+  /\bPending\b/i,
+  /\bSAFE\b/,
+  /\bUNSAFE\b/,
+  /\bLock\b/i,
+  /\bUnlock\b/i,
+  /\bCold Chain\b/i,
+  /\bCold Storage\b/i,
+  /\bMulti-Batch\b/i,
+  /\bTelemetri\b/i,
+  /\bIoT\b/i,
+  /\bNode\b/i,
+  /\bPing\b/i,
+  /\bPairing\b/i,
+  /\bThermo-Box\b/i,
+  /\bEkskursi\b/i,
+  /\bLoRa\b/i,
+  /\b4G LTE\b/i,
+  /\bBaseline Suhu\b/i,
+  /\bPBI\b/i,
+  /\bVAX-6\b/i,
+  /\bTRK-03\b/i,
+  /\bTERKUNCI\b/i
+];
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitForSelector(page, selector, timeoutMs = 4000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const found = await page.evalJs(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+    if (found) return;
+    await sleep(100);
+  }
+  const diag = await page.evalJs(`({
+    toasts: document.getElementById('toastContainer')?.innerText || '',
+    modal: document.getElementById('modalHost')?.innerText || '',
+    hash: window.location.hash
+  })`);
+  throw new Error(`Timed out waiting for '${selector}'. ConsoleErrors=${JSON.stringify(page.consoleErrors)} PageErrors=${JSON.stringify(page.pageErrors)} Diag=${JSON.stringify(diag)}`);
+}
+
+function scanBannedText(text, contextLabel) {
+  const hits = [];
+  for (const rx of BANNED_JARGON_REGEXES) {
+    const m = text.match(rx);
+    if (m) {
+      hits.push(`${rx.toString()} -> "${m[0]}"`);
+    }
+  }
+  assert.equal(hits.length, 0, `Banned jargon found in ${contextLabel}: ${hits.join('; ')}`);
+}
+
+async function createCdpClient(wsUrl) {
+  const ws = new WebSocket(wsUrl);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener('open', resolve);
+    ws.addEventListener('error', reject);
+  });
+
+  let nextId = 1;
+  const pending = new Map();
+  const listeners = new Map();
+
+  ws.addEventListener('message', (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+      else resolve(msg.result);
+    } else if (msg.method && listeners.has(msg.method)) {
+      for (const fn of listeners.get(msg.method)) fn(msg.params);
+    }
+  });
+
+  function send(method, params = {}, sessionId = undefined) {
+    return new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      const payload = { id, method, params };
+      if (sessionId) payload.sessionId = sessionId;
+      ws.send(JSON.stringify(payload));
+    });
+  }
+
+  function on(method, fn) {
+    if (!listeners.has(method)) listeners.set(method, []);
+    listeners.get(method).push(fn);
+  }
+
+  return {
+    send,
+    on,
+    close: () => ws.close(),
+    async openContextPage(url) {
+      const { browserContextId } = await send('Target.createBrowserContext');
+      const { targetId } = await send('Target.createTarget', { url, browserContextId });
+      const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+
+      const consoleErrors = [];
+      const pageErrors = [];
+      const badNetworkStatuses = [];
+
+      on('Runtime.consoleAPICalled', (p) => {
+        if (p.type === 'error') consoleErrors.push(JSON.stringify(p.args));
+      });
+      on('Runtime.exceptionThrown', (p) => {
+        pageErrors.push(p.exceptionDetails?.text || 'Uncaught exception');
+      });
+      on('Network.responseReceived', (p) => {
+        if (p.response && (p.response.status === 404 || p.response.status >= 500)) {
+          badNetworkStatuses.push(`${p.response.status} ${p.response.url}`);
+        }
+      });
+
+      await send('Page.enable', {}, sessionId);
+      await send('Runtime.enable', {}, sessionId);
+      await send('Network.enable', {}, sessionId);
+      for (let w = 0; w < 40; w++) {
+        try {
+          const r = await send(
+            'Runtime.evaluate',
+            { expression: "document.readyState === 'complete' && document.body !== null", returnByValue: true },
+            sessionId
+          );
+          if (r.result?.value) break;
+        } catch (_) {}
+        await sleep(150);
+      }
+      await sleep(300);
+
+      return {
+        sessionId,
+        consoleErrors,
+        pageErrors,
+        badNetworkStatuses,
+        async setViewport(width, height) {
+          await send(
+            'Emulation.setDeviceMetricsOverride',
+            { width, height, deviceScaleFactor: 1, mobile: width < 800 },
+            sessionId
+          );
+          await sleep(250);
+        },
+        async evalJs(expr) {
+          const r = await send(
+            'Runtime.evaluate',
+            { expression: expr, awaitPromise: true, returnByValue: true },
+            sessionId
+          );
+          if (r.exceptionDetails) {
+            throw new Error(`Browser JS exception: ${JSON.stringify(r.exceptionDetails)}`);
+          }
+          return r.result ? r.result.value : undefined;
+        },
+        async reload() {
+          await send('Page.reload', {}, sessionId);
+          await sleep(300);
+          for (let w = 0; w < 40; w++) {
+            try {
+              const r = await send(
+                'Runtime.evaluate',
+                {
+                  expression: `document.readyState === 'complete' && (!sessionStorage.getItem('vaxchain_session_token') || (!document.getElementById('appShell')?.classList.contains('hidden') && !/^Memuat\\b/.test(document.getElementById('viewContainer')?.innerText.trim() || '')))`,
+                  returnByValue: true
+                },
+                sessionId
+              );
+              if (r.result?.value) break;
+            } catch (_) {}
+            await sleep(150);
+          }
+          await sleep(250);
+        }
+      };
+    }
+  };
+}
+
+async function waitForCdpWs(profileDir) {
+  const devToolsFile = path.join(profileDir, 'DevToolsActivePort');
+  for (let i = 0; i < 40; i++) {
+    try {
+      if (fs.existsSync(devToolsFile)) {
+        const lines = fs.readFileSync(devToolsFile, 'utf8').trim().split(/\r?\n/);
+        const cdpPort = Number(lines[0]);
+        if (Number.isInteger(cdpPort) && cdpPort > 0) {
+          const res = await fetch(`http://127.0.0.1:${cdpPort}/json/version`);
+          if (res.ok) {
+            const info = await res.json();
+            return info.webSocketDebuggerUrl;
+          }
+        }
+      }
+    } catch (_) {}
+    await sleep(250);
+  }
+  throw new Error('Timeout waiting for Chrome CDP DevToolsActivePort');
+}
+
+async function stopChromeCleanly(chromeProc) {
+  if (!chromeProc || chromeProc.exitCode !== null || chromeProc.signalCode !== null) return;
+  try {
+    chromeProc.kill();
+  } catch (_) {}
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (process.platform === 'win32' && chromeProc.pid) {
+        try {
+          execFileSync('taskkill', ['/PID', String(chromeProc.pid), '/T', '/F'], { stdio: 'ignore' });
+        } catch (_) {}
+      }
+      resolve();
+    }, 1500);
+    chromeProc.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+async function loginPage(page, email) {
+  await waitForSelector(page, '#loginIdentifier', 8000);
+  await page.evalJs(`(function() {
+    document.getElementById('loginIdentifier').value = ${JSON.stringify(email)};
+    document.getElementById('loginPassword').value = 'Password123!';
+    document.getElementById('loginSubmitBtn').click();
+  })()`);
+  for (let i = 0; i < 25; i++) {
+    const ok = await page.evalJs(`!document.getElementById('appShell').classList.contains('hidden') && document.querySelectorAll('#sidebarNav .nav-item').length > 0`);
+    if (ok) break;
+    await sleep(200);
+  }
+  await sleep(400);
+}
+
+async function auditAllViewsAndViewports(page, role, expectedMenus) {
+  // Check strict DOM omission of forbidden elements
+  const leakCheck = await page.evalJs(`(function() {
+    const navLabels = Array.from(document.querySelectorAll('#sidebarNav .nav-item')).map(b => b.innerText.trim());
+    const lockedCount = document.querySelectorAll('.locked').length;
+    const html = document.body.innerText;
+    return {
+      navLabels,
+      lockedCount,
+      hasTerkunci: html.includes('TERKUNCI'),
+      hasRbacMatrix: html.includes('RBAC Matrix'),
+      hasTokenJwt: html.includes('Token JWT')
+    };
+  })()`);
+
+  assert.deepEqual(leakCheck.navLabels, expectedMenus, `Unexpected nav menus for role ${role}`);
+  assert.equal(leakCheck.lockedCount, 0, `.locked elements found for ${role}`);
+  assert.equal(leakCheck.hasTerkunci, false, `TERKUNCI found for ${role}`);
+  assert.equal(leakCheck.hasRbacMatrix, false, `RBAC Matrix found for ${role}`);
+  assert.equal(leakCheck.hasTokenJwt, false, `Token JWT found for ${role}`);
+
+  if (role !== 'dinkes') {
+    const adminBtnCheck = await page.evalJs(`(function() {
+      const t = document.body.innerText;
+      return {
+        hasSetujuiPesanan: t.includes('Setujui Pesanan'),
+        hasBuatPo: t.includes('Buat Pesanan ke Pabrik'),
+        hasKelolaAkun: t.includes('Kelola Akun Pengguna')
+      };
+    })()`);
+    assert.equal(adminBtnCheck.hasSetujuiPesanan, false, `Admin button leaked to ${role}`);
+    assert.equal(adminBtnCheck.hasBuatPo, false, `Admin PO button leaked to ${role}`);
+    assert.equal(adminBtnCheck.hasKelolaAkun, false, `Admin User menu leaked to ${role}`);
+
+    // Direct URL hash redirect guard
+    await page.evalJs(`window.location.hash = '#users'`);
+    await sleep(300);
+    const activeAfterUnauthorized = await page.evalJs(`window.location.hash`);
+    assert.notEqual(activeAfterUnauthorized, '#users', `Unauthorized route #users was not redirected for ${role}`);
+  }
+
+  const navButtons = await page.evalJs(`Array.from(document.querySelectorAll('#sidebarNav .nav-item')).map(b => b.dataset.view)`);
+  for (const viewId of navButtons) {
+    await page.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="' + ${JSON.stringify(viewId)} + '"]').click()`);
+    await sleep(500);
+
+    // Click all visible sub-tabs on this view so every tab is checked for overflow & jargon
+    const tabCount = await page.evalJs(`document.querySelectorAll('.tab-btn').length`);
+    const iterations = Math.max(1, tabCount);
+    for (let tIdx = 0; tIdx < iterations; tIdx++) {
+      if (tabCount > 0) {
+        await page.evalJs(`document.querySelectorAll('.tab-btn')[${tIdx}].click()`);
+        await sleep(350);
+      }
+
+      for (const [w, h] of [[1280, 800], [768, 900]]) {
+        await page.setViewport(w, h);
+        const metrics = await page.evalJs(`(function() {
+          const tooShort = [];
+          document.querySelectorAll('#sidebarNav .nav-item, .btn-primary').forEach((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0 && r.height < 44) {
+              tooShort.push(el.innerText.trim() + ':' + r.height.toFixed(1) + 'px');
+            }
+          });
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            text: document.body.innerText,
+            tooShort
+          };
+        })()`);
+        assert.ok(
+          metrics.scrollWidth <= metrics.innerWidth,
+          `Horizontal overflow for role=${role} view=${viewId} tab=${tIdx} at ${w}x${h}: scrollWidth=${metrics.scrollWidth} > innerWidth=${metrics.innerWidth}`
+        );
+        assert.equal(
+          metrics.tooShort.length,
+          0,
+          `Buttons shorter than 44px for ${role}:${viewId} at ${w}x${h}: ${metrics.tooShort.join(', ')}`
+        );
+        scanBannedText(metrics.text, `${role}:${viewId}:tab${tIdx}`);
+      }
+    }
+  }
+  await page.setViewport(1280, 800);
+}
+
+async function run() {
+  console.log('='.repeat(70));
+  console.log('VAXCHAIN ID - UI VISIBILITY, CLICKABILITY, RESPONSIVE & JARGON AUDIT');
+  console.log('='.repeat(70));
+
+  const profileDir = path.join(os.tmpdir(), `vaxchain_chrome_ui_${Date.now()}`);
+  fs.mkdirSync(profileDir, { recursive: true });
+
+  let backendServer = null;
+  let frontendServer = null;
+  let simulatorServer = null;
+  let chrome = null;
+  let cdp = null;
+
+  try {
+    seedDatabase({ reset: true });
+    backendServer = await startBackendServer(0);
+    const backendPort = backendServer.address().port;
+    const apiBaseUrl = `http://localhost:${backendPort}/api`;
+    frontendServer = await startFrontendServer(0, { apiBaseUrl });
+    const frontendPort = frontendServer.address().port;
+    simulatorServer = await startSimulatorServer(0, { apiBaseUrl });
+    const simulatorPort = simulatorServer.address().port;
+
+    const frontendUrl = `http://localhost:${frontendPort}`;
+    const simulatorUrl = `http://localhost:${simulatorPort}`;
+
+    chrome = spawn(
+      CHROME_PATH,
+      [
+        '--remote-debugging-port=0',
+        '--headless=new',
+        '--disable-gpu',
+        '--no-first-run',
+        '--no-default-browser-check',
+        `--user-data-dir=${profileDir}`,
+        'about:blank'
+      ],
+      { stdio: 'ignore' }
+    );
+
+    const wsUrl = await waitForCdpWs(profileDir);
+    cdp = await createCdpClient(wsUrl);
+
+    // 1. Audit Auth Screen (Login + Register tab + Produsen JTM-PROV option) + Simulator UI (responsive + zero jargon + zero 404/500)
+    const authPage = await cdp.openContextPage(frontendUrl);
+    for (const tabSelector of ['#tabLoginBtn', '#tabRegisterBtn']) {
+      await authPage.evalJs(`document.querySelector(${JSON.stringify(tabSelector)}).click()`);
+      await sleep(250);
+      for (const [w, h] of [[1280, 800], [768, 900]]) {
+        await authPage.setViewport(w, h);
+        const m = await authPage.evalJs(`({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, t: document.body.innerText })`);
+        assert.ok(m.sw <= m.iw, `Auth screen (${tabSelector}) overflow at ${w}x${h}`);
+        scanBannedText(m.t, `authScreen:${tabSelector}:${w}`);
+      }
+    }
+    const regProvinceCheck = await authPage.evalJs(`(function() {
+      const roleEl = document.getElementById('regRole');
+      roleEl.value = 'puskesmas';
+      roleEl.dispatchEvent(new Event('change'));
+      const pkmOpts = Array.from(document.querySelectorAll('#regRegion option')).map(o => o.innerText);
+      roleEl.value = 'produsen';
+      roleEl.dispatchEvent(new Event('change'));
+      const prodOpts = Array.from(document.querySelectorAll('#regRegion option')).map(o => o.innerText);
+      return { pkmHasProv: pkmOpts.some(t => t.includes('Provinsi Jawa Timur')), prodHasProv: prodOpts.some(t => t.includes('Provinsi Jawa Timur')) };
+    })()`);
+    assert.equal(regProvinceCheck.pkmHasProv, false, 'Puskesmas registration must NOT show Provinsi Jawa Timur');
+    assert.equal(regProvinceCheck.prodHasProv, true, 'Produsen registration must allow Provinsi Jawa Timur (JTM-PROV)');
+
+    await authPage.evalJs(`document.querySelector('#tabLoginBtn').click()`);
+    assert.equal(authPage.badNetworkStatuses.length, 0, `HTTP errors on auth: ${authPage.badNetworkStatuses}`);
+
+    // Direct path route guard test: non-admin navigating to /users redirects away
+    const pathGuardPage = await cdp.openContextPage(`${frontendUrl}/users`);
+    await pathGuardPage.setViewport(1280, 800);
+    await loginPage(pathGuardPage, 'gudang.surabaya@farmasi.id');
+    const pathGuardHash = await pathGuardPage.evalJs(`window.location.hash`);
+    assert.equal(pathGuardHash, '#inventory', 'Direct /users path must redirect gudang user to #inventory');
+
+    const simPage = await cdp.openContextPage(simulatorUrl);
+    await sleep(600);
+    for (const [w, h] of [[1280, 800], [768, 900]]) {
+      await simPage.setViewport(w, h);
+      const m = await simPage.evalJs(`({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, t: document.body.innerText })`);
+      assert.ok(m.sw <= m.iw, `Simulator overflow at ${w}x${h}`);
+      scanBannedText(m.t, `simulator:${w}`);
+    }
+    assert.equal(simPage.badNetworkStatuses.length, 0, `HTTP errors on simulator: ${simPage.badNetworkStatuses}`);
+    console.log('  PASS: Auth screen & Simulator pass 768x900 + 1280x800 zero-overflow & zero-jargon checks');
+
+    // 2. Audit all 4 roles (menus, DOM omission, responsive, jargon, zero errors)
+    const rolesSpec = [
+      {
+        role: 'dinkes',
+        email: 'admin.dinkes@jatimprov.go.id',
+        menus: [
+          'Persetujuan Pesanan',
+          'Ringkasan Wilayah',
+          'Stok & Kemas Kotak',
+          'Pesanan ke Pabrik',
+          'Pantau Suhu Kotak',
+          'Status Pengiriman',
+          'Kelola Akun Pengguna'
+        ]
+      },
+      {
+        role: 'gudang',
+        email: 'gudang.surabaya@farmasi.id',
+        menus: [
+          'Stok & Kemas Kotak',
+          'Pesanan ke Pabrik',
+          'Pantau Suhu Kotak',
+          'Status Pengiriman'
+        ]
+      },
+      {
+        role: 'puskesmas',
+        email: 'puskesmas.wonokromo@surabaya.go.id',
+        menus: [
+          'Pesan Vaksin',
+          'Pantau Suhu Kotak',
+          'Status Pengiriman'
+        ]
+      },
+      {
+        role: 'produsen',
+        email: 'supplychain@biofarma.co.id',
+        menus: [
+          'Pesanan ke Pabrik',
+          'Pantau Suhu Kotak',
+          'Status Pengiriman'
+        ]
+      }
+    ];
+
+    for (const spec of rolesSpec) {
+      const p = await cdp.openContextPage(frontendUrl);
+      await p.setViewport(1280, 800);
+      await loginPage(p, spec.email);
+      await auditAllViewsAndViewports(p, spec.role, spec.menus);
+      assert.equal(p.consoleErrors.length, 0, `Console errors for ${spec.role}: ${p.consoleErrors}`);
+      assert.equal(p.pageErrors.length, 0, `Uncaught page errors for ${spec.role}: ${p.pageErrors}`);
+      assert.equal(p.badNetworkStatuses.length, 0, `HTTP 404/500 for ${spec.role}: ${p.badNetworkStatuses}`);
+      console.log(`  PASS: Role '${spec.role}' passed DOM omission, responsive 768/1280, zero-jargon, zero-errors`);
+    }
+
+    // 3. Interactive End-to-End Clickability & Persistence across Page Reload
+    // 3A. Puskesmas adds 2 vaccines to cart and submits order
+    const pkmPage = await cdp.openContextPage(frontendUrl);
+    await pkmPage.setViewport(1280, 800);
+    await loginPage(pkmPage, 'puskesmas.wonokromo@surabaya.go.id');
+    await pkmPage.evalJs(`(function() {
+      const addBtns = document.querySelectorAll('.btn-add-cart');
+      addBtns[0].click();
+      addBtns[1].click();
+    })()`);
+    await sleep(300);
+    await pkmPage.evalJs(`document.getElementById('submitCartBtn').click()`);
+    await sleep(700);
+    await pkmPage.reload();
+    await waitForSelector(pkmPage, '[data-order-tab="track"]');
+    await pkmPage.evalJs(`document.querySelector('[data-order-tab="track"]').click()`);
+    await waitForSelector(pkmPage, '#orderTabBody .card');
+    const pkmPersisted = await pkmPage.evalJs(`document.body.innerText.includes('ORD-2026-')`);
+    assert.equal(pkmPersisted, true, 'Puskesmas submitted order must persist after reload');
+
+    // 3B. Dinkes approves the new order AND creates a factory PO
+    const dinkesPage = await cdp.openContextPage(frontendUrl);
+    await dinkesPage.setViewport(1280, 800);
+    await loginPage(dinkesPage, 'admin.dinkes@jatimprov.go.id');
+    await waitForSelector(dinkesPage, '.btn-review-order');
+    await dinkesPage.evalJs(`document.querySelector('.btn-review-order').click()`);
+    await waitForSelector(dinkesPage, '#modalApproveOrderBtn');
+    await dinkesPage.evalJs(`document.getElementById('modalApproveOrderBtn').click()`);
+    await sleep(700);
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
+    await waitForSelector(dinkesPage, '#openCreatePoBtn');
+    await dinkesPage.evalJs(`document.getElementById('openCreatePoBtn').click()`);
+    await waitForSelector(dinkesPage, '#poCreateSubmitBtn');
+    await dinkesPage.evalJs(`(function() {
+      document.querySelector('.po-vax-check').checked = true;
+      document.getElementById('poCreateSubmitBtn').click();
+    })()`);
+    await sleep(700);
+    await dinkesPage.reload();
+    await waitForSelector(dinkesPage, '.btn-open-po-detail');
+    const dinkesPoCount = await dinkesPage.evalJs(`document.querySelectorAll('.btn-open-po-detail').length`);
+    assert.ok(dinkesPoCount >= 4, 'Created PO must persist after reload');
+
+    // 3C. Produsen Bio Farma accepts and dispatches PO-2026-0001
+    const prodPage = await cdp.openContextPage(frontendUrl);
+    await prodPage.setViewport(1280, 800);
+    await loginPage(prodPage, 'supplychain@biofarma.co.id');
+    await waitForSelector(prodPage, 'tbody tr .btn-open-po-detail');
+    await prodPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const targetRow = rows.find(r => r.innerText.includes('PO-2026-0001'));
+      targetRow.querySelector('.btn-open-po-detail').click();
+    })()`);
+    await waitForSelector(prodPage, '#poAcceptBtn');
+    await prodPage.evalJs(`document.getElementById('poAcceptBtn').click()`);
+    await sleep(700);
+    await waitForSelector(prodPage, 'tbody tr .btn-open-po-detail');
+    await prodPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const targetRow = rows.find(r => r.innerText.includes('PO-2026-0001'));
+      targetRow.querySelector('.btn-open-po-detail').click();
+    })()`);
+    await waitForSelector(prodPage, '#poDispSubmitBtn');
+    await prodPage.evalJs(`document.getElementById('poDispSubmitBtn').click()`);
+    await sleep(800);
+    await prodPage.reload();
+    await waitForSelector(prodPage, 'tbody tr');
+    const prodDispatched = await prodPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const targetRow = rows.find(r => r.innerText.includes('PO-2026-0001'));
+      return targetRow && targetRow.innerText.includes('Sedang Dikirim');
+    })()`);
+    assert.equal(prodDispatched, true, 'Produsen PO dispatch status must persist after reload');
+
+    // 3D. Gudang Surabaya receives PO-2026-0001 via "Terima Kiriman Pabrik" UI modal + packs & dispatches an approved order
+    const gudangPage = await cdp.openContextPage(frontendUrl);
+    await gudangPage.setViewport(1280, 800);
+    await loginPage(gudangPage, 'gudang.surabaya@farmasi.id');
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
+    await waitForSelector(gudangPage, '.btn-receive-po');
+    await gudangPage.evalJs(`(function() {
+      window.print = function() { window.__gudangPrintCalled = true; };
+      document.querySelector('.btn-receive-po').click();
+    })()`);
+    await waitForSelector(gudangPage, '#recPoSubmitBtn');
+    await gudangPage.evalJs(`document.getElementById('recPoSubmitBtn').click()`);
+    await sleep(800);
+    const poReceivedUi = await gudangPage.evalJs(`document.body.innerText.includes('Sudah Diterima Gudang')`);
+    assert.equal(poReceivedUi, true, 'Gudang Receive Factory PO modal must update status to Sudah Diterima Gudang');
+
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="inventory"]').click()`);
+    await waitForSelector(gudangPage, '.btn-pack-dispatch');
+    await gudangPage.evalJs(`document.querySelector('.btn-pack-dispatch').click()`);
+    await waitForSelector(gudangPage, '#packSubmitBtn');
+    await gudangPage.evalJs(`document.getElementById('packSubmitBtn').click()`);
+    await sleep(800);
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="shipments"]').click()`);
+    await waitForSelector(gudangPage, 'tbody tr');
+    const shipVisible = await gudangPage.evalJs(`document.body.innerText.includes('Sedang Dikirim')`);
+    assert.equal(shipVisible, true, 'Gudang packed & dispatched shipment must appear in Status Pengiriman');
+
+    // 3E. Puskesmas BAST Modal (Normal print + Temperature Monitor SVG Chart + Suhu Bermasalah -> 1-click Replacement)
+    await pkmPage.reload();
+    await waitForSelector(pkmPage, '[data-order-tab="track"]');
+    await pkmPage.evalJs(`document.querySelector('[data-order-tab="track"]').click()`);
+    await waitForSelector(pkmPage, '.btn-track-bast');
+    await pkmPage.evalJs(`(function() {
+      window.__printInvoked = false;
+      window.print = function() { window.__printInvoked = true; };
+      document.querySelector('.btn-track-bast').click();
+    })()`);
+    await waitForSelector(pkmPage, '#bastConfirmBtn');
+    await pkmPage.evalJs(`document.getElementById('bastConfirmBtn').click()`);
+    await sleep(800);
+    const bastCheck = await pkmPage.evalJs(`({
+      printed: window.__printInvoked,
+      lastBast: window.__lastPrintedBast,
+      printHtml: document.getElementById('printBastContainer').innerText
+    })`);
+    assert.equal(bastCheck.printed, true, 'window.print() must be invoked on BAST confirmation');
+    assert.ok(bastCheck.lastBast && bastCheck.lastBast.startsWith('BAST-'), 'BAST number must be recorded');
+    assert.ok(bastCheck.printHtml.includes('BUKTI SERAH TERIMA (BAST) VAKSIN'));
+    scanBannedText(bastCheck.printHtml, 'bastPrint');
+
+    // Test Puskesmas Kepanjen BAST with suhu_bermasalah -> quarantine + 1-click replacement order
+    const kpjPage = await cdp.openContextPage(frontendUrl);
+    await kpjPage.setViewport(1280, 800);
+    await loginPage(kpjPage, 'puskesmas.kepanjen@malang.go.id');
+    await kpjPage.evalJs(`document.querySelector('[data-order-tab="track"]').click()`);
+    await sleep(500);
+    await kpjPage.evalJs(`(function() {
+      window.print = function() {};
+      document.querySelector('.btn-track-bast').click();
+    })()`);
+    await sleep(400);
+    await kpjPage.evalJs(`(function() {
+      document.getElementById('bastArrivalTemp').value = '11.5';
+      document.getElementById('bastCondition').value = 'suhu_bermasalah';
+      document.getElementById('bastNotes').value = 'Suhu tiba panas saat pemeriksaan';
+      document.getElementById('bastConfirmBtn').click();
+    })()`);
+    await sleep(800);
+    const hasReplaceBtn = await kpjPage.evalJs(`document.querySelector('.btn-request-replacement') !== null`);
+    assert.equal(hasReplaceBtn, true, 'Suhu Bermasalah BAST must offer 1-click Ajukan Pengiriman Pengganti button');
+    await kpjPage.evalJs(`document.querySelector('.btn-request-replacement').click()`);
+    await sleep(700);
+    const kpjOrderCount = await kpjPage.evalJs(`document.querySelectorAll('.btn-request-replacement').length`);
+    assert.ok(kpjOrderCount >= 1);
+    const replExists = db.prepare('SELECT id FROM requisitions WHERE replacement_for_order_id = 3').get();
+    assert.ok(replExists, '1-click replacement order must persist in SQLite');
+
+    // 3F. Temperature Monitor Box History Modal & SVG Chart + Direct Pack Compat Banner + Batch Quarantine Resolution UI
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="temperature"]').click()`);
+    await sleep(500);
+    await gudangPage.evalJs(`document.querySelector('.btn-box-history').click()`);
+    await sleep(500);
+    const svgCheck = await gudangPage.evalJs(`(function() {
+      const modal = document.getElementById('modalHost');
+      const hasSvg = modal && modal.querySelector('svg polyline') !== null;
+      const modalText = modal ? modal.innerText : '';
+      return { hasSvg, modalText };
+    })()`);
+    assert.equal(svgCheck.hasSvg, true, 'Box History modal must render temperature trend SVG chart');
+    scanBannedText(svgCheck.modalText, 'boxHistoryModal');
+    await gudangPage.evalJs(`document.getElementById('boxHistCloseBtn')?.click()`);
+    await sleep(200);
+
+    // Check openCreateBoxModal + openDirectPackBoxModal live compatibility banner (#dpCompatBanner) & #dpSaveBtn pack persistence
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="inventory"]').click()`);
+    await waitForSelector(gudangPage, '#openNewBoxModalBtn');
+    await gudangPage.evalJs(`document.getElementById('openNewBoxModalBtn').click()`);
+    await waitForSelector(gudangPage, '#newBoxSaveBtn');
+    const dpTestBoxCode = `BOX-SBY-DP-${Date.now().toString().slice(-3)}`;
+    await gudangPage.evalJs(`(function() {
+      document.getElementById('newBoxCode').value = ${JSON.stringify(dpTestBoxCode)};
+      document.getElementById('newBoxLabel').value = 'Kotak Uji Kemas Langsung';
+      document.getElementById('newBoxSaveBtn').click();
+    })()`);
+    await sleep(600);
+
+    await waitForSelector(gudangPage, '[data-inv-tab="boxes"]');
+    await gudangPage.evalJs(`document.querySelector('[data-inv-tab="boxes"]').click()`);
+    await waitForSelector(gudangPage, '.btn-pack-box-direct');
+    await gudangPage.evalJs(`(function() {
+      const cards = Array.from(document.querySelectorAll('.cold-box-card'));
+      const emptyCard = cards.find(c => c.innerText.includes(${JSON.stringify(dpTestBoxCode)})) || cards.find(c => c.innerText.includes('BOX-SBY-04')) || cards[0];
+      emptyCard.querySelector('.btn-pack-box-direct').click();
+    })()`);
+    await waitForSelector(gudangPage, '#dpCompatBanner');
+    const dpCompatText = await gudangPage.evalJs(`(function() {
+      const checks = Array.from(document.querySelectorAll('.direct-pack-check'));
+      const bcgChk = checks.find(el => el.closest('tr').innerText.includes('Vaksin BCG'));
+      const pfzChk = checks.find(el => el.closest('tr').innerText.includes('Comirnaty'));
+      if (bcgChk && pfzChk) {
+        bcgChk.checked = true;
+        bcgChk.dispatchEvent(new Event('change'));
+        pfzChk.checked = true;
+        pfzChk.dispatchEvent(new Event('change'));
+      }
+      return {
+        cls: document.getElementById('dpCompatBanner')?.className || '',
+        text: document.getElementById('dpCompatBanner')?.innerText || '',
+        modalText: document.getElementById('modalHost')?.innerText || ''
+      };
+    })()`);
+    assert.ok(dpCompatText.cls.includes('danger'), `Direct pack compat banner must warn on mixed-temp selection: ${dpCompatText.cls}`);
+    scanBannedText(dpCompatText.modalText, 'openDirectPackBoxModal');
+    // Uncheck Comirnaty, confirm #dpCompatBanner turns green ('sukses'), and submit via #dpSaveBtn (verifying in-flight disable & persistence)
+    const dpSaveState = await gudangPage.evalJs(`(function() {
+      const checks = Array.from(document.querySelectorAll('.direct-pack-check'));
+      const pfzChk = checks.find(el => el.closest('tr').innerText.includes('Comirnaty'));
+      if (pfzChk) {
+        pfzChk.checked = false;
+        pfzChk.dispatchEvent(new Event('change'));
+      }
+      const okCls = document.getElementById('dpCompatBanner')?.className || '';
+      const btn = document.getElementById('dpSaveBtn');
+      btn.click();
+      return { okCls, disabledInFlight: btn.disabled };
+    })()`);
+    assert.ok(dpSaveState.okCls.includes('sukses'), `Direct pack compat banner must turn sukses for compatible BCG, got: ${dpSaveState.okCls}`);
+    assert.equal(dpSaveState.disabledInFlight, true, '#dpSaveBtn must disable while request is in flight');
+    await sleep(600);
+    const dpPackedCard = await gudangPage.evalJs(`(function() {
+      const cards = Array.from(document.querySelectorAll('.cold-box-card'));
+      const c = cards.find(x => x.innerText.includes(${JSON.stringify(dpTestBoxCode)}));
+      return c ? c.innerText : '';
+    })()`);
+    assert.ok(dpPackedCard.includes('Vaksin BCG'), `Direct packed box ${dpTestBoxCode} must show Vaksin BCG, got: ${dpPackedCard}`);
+
+    // Resolve quarantined batch LOT-QUAR-SBY-01 (dispose -> 'Dimusnahkan') AND verify restore flow on a second quarantined batch
+    const restoreBatchCode = `LOT-REST-UI-${Date.now().toString().slice(-4)}`;
+    db.prepare(`
+      INSERT INTO batches (
+        batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
+        source_po_id, initial_quantity, available_quantity, reserved_quantity,
+        expiry_date, arrival_temp_c, storage_location, status
+      ) VALUES (?, 1, 1, 1, 2, NULL, 300, 300, 0, '2027-08-01', 9.5, 'Area Karantina — Lemari Uji Pulih', 'terkarantina')
+    `).run(restoreBatchCode);
+
+    await gudangPage.evalJs(`document.querySelector('[data-inv-tab="stock"]').click()`);
+    await waitForSelector(gudangPage, '.btn-resolve-batch-quar');
+    // Search-filter check on inventory.js Daftar Stok Vaksin by localized batch status 'Terkarantina'
+    const invTotalRowsBefore = await gudangPage.evalJs(`document.querySelectorAll('#viewContainer tbody tr').length`);
+    await gudangPage.evalJs(`(function() {
+      const inp = document.getElementById('globalSearchInput');
+      inp.value = 'Terkarantina';
+      inp.dispatchEvent(new Event('input'));
+    })()`);
+    await sleep(450);
+    const invSearchCheck = await gudangPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText);
+      const inp = document.getElementById('globalSearchInput');
+      inp.value = '';
+      inp.dispatchEvent(new Event('input'));
+      return { count: rows.length, rows };
+    })()`);
+    assert.ok(invSearchCheck.count >= 2 && invSearchCheck.count < invTotalRowsBefore, `Expected Terkarantina filter to narrow rows (${invSearchCheck.count} vs ${invTotalRowsBefore})`);
+    assert.ok(invSearchCheck.rows.every((t) => t.includes('Terkarantina')), `Every filtered row must have Terkarantina status: ${JSON.stringify(invSearchCheck.rows)}`);
+    assert.ok(invSearchCheck.rows.some((t) => t.includes('LOT-QUAR-SBY-01')), 'LOT-QUAR-SBY-01 must match Terkarantina search');
+    await sleep(450);
+    await waitForSelector(gudangPage, '.btn-resolve-batch-quar');
+    await gudangPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const restRow = rows.find(r => r.innerText.includes(${JSON.stringify(restoreBatchCode)}));
+      restRow.querySelector('.btn-resolve-batch-quar').click();
+    })()`);
+    await waitForSelector(gudangPage, '#resBatchAction');
+    const restoreModalCheck = await gudangPage.evalJs(`(function() {
+      const sel = document.getElementById('resBatchAction');
+      sel.value = 'restore';
+      sel.dispatchEvent(new Event('change'));
+      const locWrapVisible = !document.getElementById('resBatchLocWrap').classList.contains('hidden');
+      const locInput = document.getElementById('resBatchLocation');
+      const defaultLoc = locInput.value;
+      locInput.value = 'Lemari Pulih UI';
+      document.getElementById('resBatchNotes').value = 'Lulus pemeriksaan mutu';
+      document.getElementById('resBatchSubmitBtn').click();
+      return { locWrapVisible, defaultLoc };
+    })()`);
+    assert.equal(restoreModalCheck.locWrapVisible, true, '#resBatchLocWrap must become visible when action is restore');
+    assert.equal(restoreModalCheck.defaultLoc, 'Lemari Uji Pulih', 'Default restore location must strip Area Karantina prefix');
+    await sleep(600);
+
+    await gudangPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const quarRow = rows.find(r => r.innerText.includes('LOT-QUAR-SBY-01'));
+      quarRow.querySelector('.btn-resolve-batch-quar').click();
+    })()`);
+    await waitForSelector(gudangPage, '#resBatchSubmitBtn');
+    for (const [w, h] of [[768, 900], [1280, 800]]) {
+      await gudangPage.setViewport(w, h);
+      const qm = await gudangPage.evalJs(`({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, t: document.getElementById('modalHost').innerText })`);
+      assert.ok(qm.sw <= qm.iw, `Batch quarantine modal overflow at ${w}x${h}`);
+      scanBannedText(qm.t, `batchQuarModal:${w}`);
+    }
+    await gudangPage.evalJs(`(function() {
+      document.getElementById('resBatchAction').value = 'dispose';
+      document.getElementById('resBatchNotes').value = 'Dimusnahkan saat audit UI';
+      document.getElementById('resBatchSubmitBtn').click();
+    })()`);
+    await sleep(700);
+    await gudangPage.reload();
+    await gudangPage.evalJs(`document.querySelector('[data-inv-tab="stock"]').click()`);
+    await sleep(400);
+    const batchResolutionTexts = await gudangPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const d = rows.find(x => x.innerText.includes('LOT-QUAR-SBY-01'));
+      const r = rows.find(x => x.innerText.includes(${JSON.stringify(restoreBatchCode)}));
+      return {
+        disposed: d ? d.innerText : '',
+        restored: r ? r.innerText : ''
+      };
+    })()`);
+    assert.ok(batchResolutionTexts.disposed.includes('Dimusnahkan'), `LOT-QUAR-SBY-01 must persist status Dimusnahkan after reload, got: ${batchResolutionTexts.disposed}`);
+    assert.ok(batchResolutionTexts.restored.includes('Siap Dipakai') && batchResolutionTexts.restored.includes('Lemari Pulih UI'), `Restored batch must persist Siap Dipakai at Lemari Pulih UI after reload, got: ${batchResolutionTexts.restored}`);
+
+    // 3G. Registration -> Dinkes Entity-Assigned Approval (with Malang region filtering!) -> New User Login
+    const regPage = await cdp.openContextPage(frontendUrl);
+    await regPage.setViewport(1280, 800);
+    const newStaffEmail = `malang.baru.${Date.now()}@puskesmas.go.id`;
+    await regPage.evalJs(`(function() {
+      document.getElementById('tabRegisterBtn').click();
+    })()`);
+    await sleep(300);
+    await regPage.evalJs(`(function() {
+      document.getElementById('regName').value = 'dr. Ratna Malang';
+      document.getElementById('regEmail').value = ${JSON.stringify(newStaffEmail)};
+      document.getElementById('regRole').value = 'puskesmas';
+      document.getElementById('regRegion').value = '3';
+      document.getElementById('regFacilityNote').value = 'Puskesmas Kepanjen';
+      document.getElementById('regPassword').value = 'Password123!';
+      document.getElementById('regConfirmPassword').value = 'Password123!';
+      document.getElementById('registerSubmitBtn').click();
+    })()`);
+    await sleep(700);
+
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="users"]').click()`);
+    await sleep(500);
+    await dinkesPage.evalJs(`document.querySelector('.btn-manage-user').click()`);
+    await sleep(300);
+    const approvalDropdownInfo = await dinkesPage.evalJs(`(function() {
+      const regVal = document.getElementById('apprRegionSelect').value;
+      const facOpts = Array.from(document.querySelectorAll('#apprFacilitySelect option')).map(o => o.innerText);
+      return { regVal, facOpts };
+    })()`);
+    assert.equal(approvalDropdownInfo.regVal, '3', 'Approval modal must preserve registrant region Kota Malang');
+    assert.ok(
+      approvalDropdownInfo.facOpts.length === 1 && approvalDropdownInfo.facOpts[0].includes('Kepanjen'),
+      `Facility dropdown must filter by selected region Kota Malang, got: ${JSON.stringify(approvalDropdownInfo.facOpts)}`
+    );
+    await dinkesPage.evalJs(`document.getElementById('apprApproveBtn').click()`);
+    await sleep(700);
+
+    await loginPage(regPage, newStaffEmail);
+    const regRoleHome = await regPage.evalJs(`window.location.hash`);
+    assert.equal(regRoleHome, '#order', 'Newly approved Puskesmas user must authenticate and land on #order');
+
+    // 3H. Multi-Box Mixed-Temperature Workflows in Chrome (Factory PO + Receive + Puskesmas Pack & Dispatch + BAST Track + BAST Shipments + Zero NaN Notification)
+    // 3H-1: Dinkes creates mixed-temp Kimia Farma PO (CoronaVac +2..+8°C & Comirnaty -25..-15°C)
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
+    await sleep(500);
+    await dinkesPage.evalJs(`document.getElementById('openCreatePoBtn').click()`);
+    await sleep(300);
+    await dinkesPage.evalJs(`(function() {
+      const mfgSel = document.getElementById('poMfgSelect');
+      mfgSel.value = '2';
+      mfgSel.dispatchEvent(new Event('change'));
+    })()`);
+    await sleep(200);
+    await dinkesPage.evalJs(`(function() {
+      document.querySelectorAll('.po-vax-check').forEach((chk) => { chk.checked = true; });
+      document.getElementById('poCreateSubmitBtn').click();
+    })()`);
+    await sleep(800);
+
+    // 3H-2: Produsen Kimia Farma accepts & dispatches mixed-temp PO across 2 boxes
+    // Put BOX-MFG-02 temporarily into bahaya to verify procurement.js excludes bahaya boxes from readyBoxes, then restore it
+    const mfgBox2Id = db.prepare("SELECT id FROM cold_boxes WHERE box_code = 'BOX-MFG-02'").get().id;
+    await fetch(`${apiBaseUrl}/simulator/boxes/${mfgBox2Id}/temperature`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Simulator-Key': SIMULATOR_API_KEY },
+      body: JSON.stringify({ temperature_c: 14.0, note: 'Tes exclusion bahaya produsen' })
+    });
+
+    const prodKfPage = await cdp.openContextPage(frontendUrl);
+    await prodKfPage.setViewport(1280, 800);
+    await loginPage(prodKfPage, 'supplychain@kimiafarma.co.id');
+    await prodKfPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('Comirnaty') && r.innerText.includes('Menunggu Konfirmasi'));
+      target.querySelector('.btn-open-po-detail').click();
+    })()`);
+    await sleep(300);
+    await prodKfPage.evalJs(`document.getElementById('poAcceptBtn').click()`);
+    await sleep(800);
+    await prodKfPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('Comirnaty') && r.innerText.includes('Sedang Disiapkan'));
+      target.querySelector('.btn-open-po-detail').click();
+    })()`);
+    await sleep(400);
+    const kfDispInfo = await prodKfPage.evalJs(`(function() {
+      const modalText = document.getElementById('modalHost').innerText;
+      const mainBoxOpts = Array.from(document.querySelectorAll('#poDispBoxSelect option')).map((o) => o.innerText);
+      const itemSelects = Array.from(document.querySelectorAll('.po-disp-item-box'));
+      const boxChoices = itemSelects.map((s) => s.value);
+      const okBannerCls = document.getElementById('poDispCompatBanner')?.className || '';
+      const pfzSel = itemSelects[1] || itemSelects[0];
+      const prevVal = pfzSel.value;
+      pfzSel.value = '__default__';
+      pfzSel.dispatchEvent(new Event('change'));
+      const conflictBannerCls = document.getElementById('poDispCompatBanner')?.className || '';
+      const conflictBannerText = document.getElementById('poDispCompatBanner')?.innerText || '';
+      pfzSel.value = prevVal;
+      pfzSel.dispatchEvent(new Event('change'));
+      return { modalText, mainBoxOpts, boxChoices, okBannerCls, conflictBannerCls, conflictBannerText };
+    })()`);
+    assert.equal(kfDispInfo.mainBoxOpts.some((t) => t.includes('BOX-MFG-02')), false, 'Bahaya box BOX-MFG-02 must be excluded from readyBoxes dropdown');
+    assert.ok(kfDispInfo.boxChoices.includes('__new_alt__'), 'Mixed-temp PO dispatch must auto-select separate frozen box');
+    assert.ok(kfDispInfo.okBannerCls.includes('sukses'), `Expected sukses compatibility banner on split PO boxes, got: ${kfDispInfo.okBannerCls}`);
+    assert.ok(kfDispInfo.conflictBannerCls.includes('danger'), `Expected danger compatibility banner when mixing PO items into 1 box, got: ${kfDispInfo.conflictBannerCls}`);
+    scanBannedText(kfDispInfo.modalText, 'prodKfDispatchMixedModal');
+    // Restore BOX-MFG-02 back to normal 4.2°C for later tests
+    await fetch(`${apiBaseUrl}/simulator/boxes/${mfgBox2Id}/temperature`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Simulator-Key': SIMULATOR_API_KEY },
+      body: JSON.stringify({ temperature_c: 4.2, note: 'Pulih normal pabrik' })
+    });
+    await prodKfPage.evalJs(`document.getElementById('poDispSubmitBtn').click()`);
+    await sleep(800);
+
+    // 3H-3: Gudang Surabaya opens openReceivePoModal for mixed-temp PO -> verifies 2 per-box inputs, NO inverted safe range, zero jargon/overflow
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
+    await sleep(600);
+    await gudangPage.evalJs(`(function() {
+      window.__mixedPoPrint = false;
+      window.print = function() { window.__mixedPoPrint = true; };
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('PT Kimia Farma Tbk') && r.innerText.includes('Sedang Dikirim'));
+      target.querySelector('.btn-receive-po').click();
+    })()`);
+    await sleep(400);
+    for (const [w, h] of [[768, 900], [1280, 800]]) {
+      await gudangPage.setViewport(w, h);
+      const recvModalCheck = await gudangPage.evalJs(`(function() {
+        const inputs = Array.from(document.querySelectorAll('.rec-po-box-temp')).map((el) => Number(el.value));
+        const modalText = document.getElementById('modalHost').innerText;
+        return {
+          count: inputs.length,
+          inputs,
+          modalText,
+          sw: document.documentElement.scrollWidth,
+          iw: window.innerWidth
+        };
+      })()`);
+      assert.equal(recvModalCheck.count, 2, 'openReceivePoModal must render 2 per-box temperature inputs');
+      assert.equal(recvModalCheck.modalText.includes('+2.0°C s.d. -15.0°C'), false, 'openReceivePoModal must NEVER render inverted safe range');
+      assert.ok(recvModalCheck.modalText.includes('+2.0°C s.d. +8.0°C') && recvModalCheck.modalText.includes('-25.0°C s.d. -15.0°C'));
+      assert.ok(recvModalCheck.sw <= recvModalCheck.iw, `openReceivePoModal overflow at ${w}x${h}`);
+      scanBannedText(recvModalCheck.modalText, `openReceivePoModalMixed:${w}`);
+    }
+    await gudangPage.evalJs(`document.getElementById('recPoSubmitBtn').click()`);
+    await sleep(800);
+    const mixedPoRecvPrint = await gudangPage.evalJs(`({
+      printed: window.__mixedPoPrint,
+      printText: document.getElementById('printBastContainer').innerText
+    })`);
+    assert.equal(mixedPoRecvPrint.printed, true, 'Mixed-temp PO receive must invoke window.print()');
+    assert.ok(mixedPoRecvPrint.printText.includes('-20.0°C'), 'BAST print for mixed-temp PO must include frozen box temp');
+    scanBannedText(mixedPoRecvPrint.printText, 'mixedPoBastPrint');
+
+    // 3H-4: Puskesmas creates 2 mixed-temp orders (BCG + Comirnaty) -> Gudang packs across 2 boxes -> Track BAST & Shipments BAST
+    async function placeMixedOrderInUi() {
+      await pkmPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="order"]').click()`);
+      await waitForSelector(pkmPage, '[data-order-tab="catalog"]');
+      await pkmPage.evalJs(`document.querySelector('[data-order-tab="catalog"]').click()`);
+      await waitForSelector(pkmPage, '.btn-add-cart[data-vax-id="1"]');
+      await pkmPage.evalJs(`document.querySelector('.btn-add-cart[data-vax-id="1"]').click()`);
+      await waitForSelector(pkmPage, '.btn-remove-cart[data-vax-id="1"]');
+      await waitForSelector(pkmPage, '.btn-add-cart[data-vax-id="6"]');
+      await pkmPage.evalJs(`document.querySelector('.btn-add-cart[data-vax-id="6"]').click()`);
+      await waitForSelector(pkmPage, '.btn-remove-cart[data-vax-id="6"]');
+      await waitForSelector(pkmPage, '#submitCartBtn:not([disabled])');
+      await pkmPage.evalJs(`document.getElementById('submitCartBtn').click()`);
+      await sleep(600);
+      for (let i = 0; i < 20; i++) {
+        const ordNum = await pkmPage.evalJs(`(function() {
+          const cards = Array.from(document.querySelectorAll('#orderTabBody .card'));
+          const target = cards.find((c) => c.innerText.includes('Comirnaty') && c.innerText.includes('Menunggu Persetujuan'));
+          return target ? target.querySelector('.card-title').innerText.trim() : null;
+        })()`);
+        if (ordNum && ordNum.startsWith('ORD-')) return ordNum;
+        await sleep(150);
+      }
+      throw new Error('Mixed order did not appear in Lacak Pesanan Saya');
+    }
+
+    async function approveAndPackMixedOrder(ordNum) {
+      await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="approvals"]').click()`);
+      await waitForSelector(dinkesPage, 'tbody tr .btn-review-order');
+      await dinkesPage.evalJs(`(function() {
+        const rows = Array.from(document.querySelectorAll('tbody tr'));
+        const target = rows.find((r) => r.innerText.includes(${JSON.stringify(ordNum)}));
+        target.querySelector('.btn-review-order').click();
+      })()`);
+      await waitForSelector(dinkesPage, '#modalApproveOrderBtn');
+      await dinkesPage.evalJs(`document.getElementById('modalApproveOrderBtn').click()`);
+      await sleep(700);
+
+      await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="inventory"]').click()`);
+      await waitForSelector(gudangPage, '[data-inv-tab="queue"]');
+      await gudangPage.evalJs(`document.querySelector('[data-inv-tab="queue"]').click()`);
+      await waitForSelector(gudangPage, 'tbody tr .btn-pack-dispatch');
+      await gudangPage.evalJs(`(function() {
+        const rows = Array.from(document.querySelectorAll('tbody tr'));
+        const target = rows.find((r) => r.innerText.includes(${JSON.stringify(ordNum)}));
+        target.querySelector('.btn-pack-dispatch').click();
+      })()`);
+      await waitForSelector(gudangPage, '#packSubmitBtn');
+
+      // If warehouse lacks enough separate boxes, use inline + Tambah Kotak Pendingin Transit Baru button
+      const hasQuickAdd = await gudangPage.evalJs(`document.getElementById('packQuickAddBoxBtn') !== null`);
+      if (hasQuickAdd) {
+        await gudangPage.evalJs(`document.getElementById('packQuickAddBoxBtn').click()`);
+        for (let w = 0; w < 20; w++) {
+          const reopened = await gudangPage.evalJs(`document.getElementById('packQuickAddBoxBtn') === null && document.querySelectorAll('.pack-box-select').length === 2`);
+          if (reopened) break;
+          await sleep(150);
+        }
+      }
+
+      const wizardCheck = await gudangPage.evalJs(`(function() {
+        const selects = Array.from(document.querySelectorAll('.pack-box-select')).map((s) => s.value);
+        const warnText = document.getElementById('packMixedTempWarning')?.innerText || '';
+        const compatCls = document.getElementById('packCompatBanner')?.className || '';
+        const modalText = document.getElementById('modalHost').innerText;
+        return { selects, warnText, compatCls, modalText };
+      })()`);
+      assert.equal(wizardCheck.selects.length, 2, 'Mixed pack wizard must show 2 vaccine allocation rows');
+      assert.notEqual(wizardCheck.selects[0], wizardCheck.selects[1], 'Mixed pack wizard must auto-split BCG & Comirnaty into distinct boxes');
+      assert.ok(wizardCheck.compatCls.includes('sukses'), `Expected compatible box selection banner, got: ${wizardCheck.compatCls}`);
+      scanBannedText(wizardCheck.modalText, 'openPackDispatchWizardMixed');
+      for (const [w, h] of [[768, 900], [1280, 800]]) {
+        await gudangPage.setViewport(w, h);
+        const wizVp = await gudangPage.evalJs(`({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })`);
+        assert.ok(wizVp.sw <= wizVp.iw, `openPackDispatchWizard overflow at ${w}x${h}`);
+      }
+
+      await gudangPage.evalJs(`document.getElementById('packSubmitBtn').click()`);
+      await sleep(800);
+    }
+
+    // Order A: Normal multi-box BAST via openBastModalFromTrack (orderVaccines.js) + BAST Reprint check
+    const mixOrd1 = await placeMixedOrderInUi();
+    await approveAndPackMixedOrder(mixOrd1);
+
+    await pkmPage.reload();
+    await waitForSelector(pkmPage, '[data-order-tab="track"]');
+    await pkmPage.evalJs(`document.querySelector('[data-order-tab="track"]').click()`);
+    await waitForSelector(pkmPage, '.btn-track-bast');
+    await pkmPage.evalJs(`(function() {
+      window.__trackMixedPrint = false;
+      window.print = function() { window.__trackMixedPrint = true; };
+      const cards = Array.from(document.querySelectorAll('#orderTabBody .card'));
+      const target = cards.find((c) => c.innerText.includes(${JSON.stringify(mixOrd1)}));
+      target.querySelector('.btn-track-bast').click();
+    })()`);
+    await waitForSelector(pkmPage, '#bastConfirmBtn');
+    for (const [w, h] of [[768, 900], [1280, 800]]) {
+      await pkmPage.setViewport(w, h);
+      const trackBastCheck = await pkmPage.evalJs(`(function() {
+        const inputs = Array.from(document.querySelectorAll('.track-bast-box-temp')).map((el) => Number(el.value));
+        const modalText = document.getElementById('modalHost').innerText;
+        return { count: inputs.length, inputs, modalText, sw: document.documentElement.scrollWidth, iw: window.innerWidth };
+      })()`);
+      assert.equal(trackBastCheck.count, 2, 'openBastModalFromTrack must render 2 per-box temperature inputs');
+      assert.equal(trackBastCheck.modalText.includes('+2.0°C s.d. -15.0°C'), false, 'openBastModalFromTrack must NEVER show inverted safe range');
+      assert.ok(trackBastCheck.modalText.includes('+2.0°C s.d. +8.0°C') && trackBastCheck.modalText.includes('-25.0°C s.d. -15.0°C'));
+      assert.ok(trackBastCheck.sw <= trackBastCheck.iw, `openBastModalFromTrack overflow at ${w}x${h}`);
+      scanBannedText(trackBastCheck.modalText, `openBastModalFromTrackMixed:${w}`);
+    }
+    // Verify clearing one box temperature triggers client validation toast instead of submitting
+    await pkmPage.evalJs(`(function() {
+      const inputs = Array.from(document.querySelectorAll('.track-bast-box-temp'));
+      const prev = inputs[1].value;
+      inputs[1].dataset.savedPrev = prev;
+      inputs[1].value = '';
+      document.getElementById('bastConfirmBtn').click();
+    })()`);
+    await sleep(300);
+    const emptyGuardTrack = await pkmPage.evalJs(`(function() {
+      const modalOpen = !document.getElementById('modalHost').classList.contains('hidden');
+      const toastText = document.getElementById('toastContainer')?.innerText || '';
+      const inp = document.querySelectorAll('.track-bast-box-temp')[1];
+      if (inp && inp.dataset.savedPrev) inp.value = inp.dataset.savedPrev;
+      return { modalOpen, toastText };
+    })()`);
+    assert.equal(emptyGuardTrack.modalOpen, true, 'Empty box temp must keep BAST modal open');
+    assert.ok(emptyGuardTrack.toastText.includes('Suhu Wajib Diisi'), 'Empty box temp must show validation toast');
+
+    await pkmPage.evalJs(`document.getElementById('bastConfirmBtn').click()`);
+    await sleep(800);
+    const trackMixedResult = await pkmPage.evalJs(`({
+      printed: window.__trackMixedPrint,
+      printText: document.getElementById('printBastContainer').innerText,
+      bodyText: document.body.innerText
+    })`);
+    assert.equal(trackMixedResult.printed, true);
+    assert.ok(trackMixedResult.printText.includes('-20.0°C'));
+    assert.ok(trackMixedResult.bodyText.includes('Selesai Diterima'));
+
+    // Verify Lacak Pesanan Saya preserves historical BAST arrival temp (-20.0°C) even after box reset to standby +4.5°C
+    await pkmPage.reload();
+    await waitForSelector(pkmPage, '[data-order-tab="track"]');
+    await pkmPage.evalJs(`document.querySelector('[data-order-tab="track"]').click()`);
+    await sleep(500);
+    const trackHistCheck = await pkmPage.evalJs(`(function() {
+      const cards = Array.from(document.querySelectorAll('#orderTabBody .card'));
+      const c = cards.find((x) => x.innerText.includes(${JSON.stringify(mixOrd1)}));
+      return c ? c.innerText : '';
+    })()`);
+    assert.ok(trackHistCheck.includes('Tiba: -20.0°C'), `Lacak Pesanan Saya must preserve historical BAST arrival temp -20.0°C, got: ${trackHistCheck}`);
+
+    // Verify BAST Reprint ("Cetak Bukti") in Status Pengiriman after reload preserves both boxes' temperatures
+    await pkmPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="shipments"]').click()`);
+    await waitForSelector(pkmPage, '.btn-ship-reprint');
+    await pkmPage.evalJs(`(function() {
+      window.__reprintInvoked = false;
+      window.print = function() { window.__reprintInvoked = true; };
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('Selesai Diterima') && r.innerText.includes('-20.0°C'));
+      target.querySelector('.btn-ship-reprint').click();
+    })()`);
+    await sleep(250);
+    const reprintCheck = await pkmPage.evalJs(`({
+      printed: window.__reprintInvoked,
+      printText: document.getElementById('printBastContainer').innerText
+    })`);
+    assert.equal(reprintCheck.printed, true, 'Reprint button must invoke window.print()');
+    assert.ok(reprintCheck.printText.includes('-20.0°C'), `Reprint BAST must include -20.0°C per-box temp, got: ${reprintCheck.printText}`);
+
+    // Verify openShipmentDetailModal displays s.bast summary + on-screen "Pratinjau & Cetak Bukti" modal
+    await pkmPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('Selesai Diterima') && r.innerText.includes('-20.0°C'));
+      target.querySelector('.btn-ship-detail').click();
+    })()`);
+    await waitForSelector(pkmPage, '#shipDetPreviewBastBtn');
+    const shipDetCheck = await pkmPage.evalJs(`document.getElementById('modalHost').innerText`);
+    assert.ok(shipDetCheck.includes('Ringkasan Bukti Serah Terima') && shipDetCheck.includes('-20.0°C'), 'Shipment detail modal must display BAST summary and arrival temps');
+    scanBannedText(shipDetCheck, 'shipmentDetailWithBast');
+    await pkmPage.evalJs(`document.getElementById('shipDetPreviewBastBtn').click()`);
+    await waitForSelector(pkmPage, '#bastPreviewContent');
+    for (const [w, h] of [[768, 900], [1280, 800]]) {
+      await pkmPage.setViewport(w, h);
+      const prevCheck = await pkmPage.evalJs(`({
+        sw: document.documentElement.scrollWidth,
+        iw: window.innerWidth,
+        t: document.getElementById('modalHost').innerText
+      })`);
+      assert.ok(prevCheck.t.includes('BUKTI SERAH TERIMA (BAST) VAKSIN') && prevCheck.t.includes('-20.0°C'));
+      assert.ok(prevCheck.sw <= prevCheck.iw, `BAST preview modal overflow at ${w}x${h}`);
+      scanBannedText(prevCheck.t, `bastPreviewModal:${w}`);
+    }
+    await pkmPage.evalJs(`document.getElementById('bastPrevCloseBtn').click()`);
+    await sleep(200);
+
+    // Order B: Quarantine multi-box BAST via openBastSignModal (shipments.js) -> verifies NaN°C fix & live warning banner
+    const mixOrd2 = await placeMixedOrderInUi();
+    await approveAndPackMixedOrder(mixOrd2);
+
+    await pkmPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="shipments"]').click()`);
+    await waitForSelector(pkmPage, '.btn-ship-bast');
+    await pkmPage.evalJs(`(function() {
+      window.print = function() {};
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('Sedang Dikirim'));
+      target.querySelector('.btn-ship-bast').click();
+    })()`);
+    await waitForSelector(pkmPage, '#sBastConfirmBtn');
+    for (const [w, h] of [[768, 900], [1280, 800]]) {
+      await pkmPage.setViewport(w, h);
+      const shipBastCheck = await pkmPage.evalJs(`(function() {
+        const inputs = Array.from(document.querySelectorAll('.s-bast-box-temp')).map((el) => Number(el.value));
+        const modalText = document.getElementById('modalHost').innerText;
+        return { count: inputs.length, inputs, modalText, sw: document.documentElement.scrollWidth, iw: window.innerWidth };
+      })()`);
+      assert.equal(shipBastCheck.count, 2, 'openBastSignModal must render 2 per-box temperature inputs');
+      assert.equal(shipBastCheck.modalText.includes('+2.0°C s.d. -15.0°C'), false, 'openBastSignModal must NEVER show inverted safe range');
+      assert.ok(shipBastCheck.sw <= shipBastCheck.iw, `openBastSignModal overflow at ${w}x${h}`);
+      scanBannedText(shipBastCheck.modalText, `openBastSignModalMixed:${w}`);
+    }
+    // Set frozen box input to -5.0°C (out of -25..-15 range) -> verify live inline warning #sBastTempWarn appears, then submit suhu_bermasalah
+    await pkmPage.evalJs(`(function() {
+      const inputs = Array.from(document.querySelectorAll('.s-bast-box-temp'));
+      const frozenInp = inputs.find((el) => Number(el.value) < 0) || inputs[1];
+      frozenInp.value = '-5.0';
+      frozenInp.dispatchEvent(new Event('input'));
+    })()`);
+    await sleep(150);
+    const liveWarnVisible = await pkmPage.evalJs(`(function() {
+      const w = document.getElementById('sBastTempWarn');
+      return w && !w.classList.contains('hidden') && w.innerText.includes('-5.0°C');
+    })()`);
+    assert.equal(liveWarnVisible, true, 'Live out-of-range warning #sBastTempWarn must appear when entering -5.0°C');
+    await pkmPage.evalJs(`(function() {
+      document.getElementById('sBastCond').value = 'suhu_bermasalah';
+      document.getElementById('sBastNotes').value = 'Kotak beku tiba melebihi batas suhu aman (-5.0°C)';
+      document.getElementById('sBastConfirmBtn').click();
+    })()`);
+    await sleep(900);
+
+    // 3H-5: Verify pabrik_ke_gudang multi-box mixed-temp BAST signing via Status Pengiriman (openBastSignModal) as gudang
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
+    await waitForSelector(dinkesPage, '#openCreatePoBtn');
+    await dinkesPage.evalJs(`document.getElementById('openCreatePoBtn').click()`);
+    await waitForSelector(dinkesPage, '#poMfgSelect');
+    await dinkesPage.evalJs(`(function() {
+      const mfgSel = document.getElementById('poMfgSelect');
+      mfgSel.value = '2';
+      mfgSel.dispatchEvent(new Event('change'));
+    })()`);
+    await sleep(200);
+    await dinkesPage.evalJs(`(function() {
+      document.querySelectorAll('.po-vax-check').forEach((chk) => { chk.checked = true; });
+      document.getElementById('poCreateSubmitBtn').click();
+    })()`);
+    await sleep(800);
+
+    await prodKfPage.reload();
+    await waitForSelector(prodKfPage, 'tbody tr .btn-open-po-detail');
+    await prodKfPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('Comirnaty') && r.innerText.includes('Menunggu Konfirmasi'));
+      target.querySelector('.btn-open-po-detail').click();
+    })()`);
+    await waitForSelector(prodKfPage, '#poAcceptBtn');
+    await prodKfPage.evalJs(`document.getElementById('poAcceptBtn').click()`);
+    await sleep(800);
+    await prodKfPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('Comirnaty') && r.innerText.includes('Sedang Disiapkan'));
+      target.querySelector('.btn-open-po-detail').click();
+    })()`);
+    await waitForSelector(prodKfPage, '#poDispSubmitBtn');
+    await prodKfPage.evalJs(`document.getElementById('poDispSubmitBtn').click()`);
+    await sleep(800);
+
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="shipments"]').click()`);
+    await waitForSelector(gudangPage, '.btn-ship-bast');
+    await gudangPage.evalJs(`(function() {
+      window.__factoryShipBastPrint = false;
+      window.print = function() { window.__factoryShipBastPrint = true; };
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((r) => r.innerText.includes('PT Kimia Farma Tbk') && r.innerText.includes('Sedang Dikirim'));
+      target.querySelector('.btn-ship-bast').click();
+    })()`);
+    await waitForSelector(gudangPage, '#sBastLocation');
+    for (const [w, h] of [[768, 900], [1280, 800]]) {
+      await gudangPage.setViewport(w, h);
+      const facBastCheck = await gudangPage.evalJs(`(function() {
+        const inputs = Array.from(document.querySelectorAll('.s-bast-box-temp')).map((el) => Number(el.value));
+        const hasLoc = document.getElementById('sBastLocation') !== null;
+        const modalText = document.getElementById('modalHost').innerText;
+        return { count: inputs.length, hasLoc, modalText, sw: document.documentElement.scrollWidth, iw: window.innerWidth };
+      })()`);
+      assert.equal(facBastCheck.count, 2, 'pabrik_ke_gudang openBastSignModal must render 2 per-box inputs');
+      assert.equal(facBastCheck.hasLoc, true, 'pabrik_ke_gudang openBastSignModal must render #sBastLocation');
+      assert.ok(facBastCheck.sw <= facBastCheck.iw, `pabrik_ke_gudang openBastSignModal overflow at ${w}x${h}`);
+      scanBannedText(facBastCheck.modalText, `factoryBastSignModal:${w}`);
+    }
+    await gudangPage.evalJs(`(function() {
+      document.getElementById('sBastLocation').value = 'Lemari Pendingin Status Pengiriman';
+      document.getElementById('sBastConfirmBtn').click();
+    })()`);
+    await sleep(800);
+    const factoryShipBastResult = await gudangPage.evalJs(`({
+      printed: window.__factoryShipBastPrint,
+      printText: document.getElementById('printBastContainer').innerText,
+      bodyText: document.body.innerText
+    })`);
+    assert.equal(factoryShipBastResult.printed, true, 'pabrik_ke_gudang BAST sign via Status Pengiriman must print');
+    assert.ok(factoryShipBastResult.printText.includes('-20.0°C'), 'pabrik_ke_gudang BAST print must show -20.0°C');
+    assert.ok(factoryShipBastResult.bodyText.includes('Selesai Diterima'));
+
+    const facShipBatches = db
+      .prepare("SELECT vaccine_id, arrival_temp_c, status FROM batches WHERE storage_location = 'Lemari Pendingin Status Pengiriman'")
+      .all();
+    assert.equal(facShipBatches.length, 2, 'pabrik_ke_gudang BAST via Status Pengiriman must activate 2 batches in SQLite');
+    assert.ok(facShipBatches.every((b) => b.status === 'tersedia'));
+    assert.ok(facShipBatches.some((b) => b.vaccine_id === 6 && b.arrival_temp_c === -20.0));
+
+    // Verify Dinkes notification bell displays finite temperature (never NaN°C)
+    await dinkesPage.reload();
+    await dinkesPage.evalJs(`document.getElementById('notifBellBtn').click()`);
+    await sleep(300);
+    const dinkesNotifText = await dinkesPage.evalJs(`document.getElementById('notifListContainer').innerText`);
+    assert.equal(dinkesNotifText.includes('NaN'), false, `Quarantine notification must NEVER contain NaN: ${dinkesNotifText}`);
+    assert.ok(dinkesNotifText.includes('-5°C'), `Expected -5°C in Dinkes quarantine notification, got: ${dinkesNotifText}`);
+
+    // 3I. Global Search Filter Verification across approvals.js, orderVaccines.js, and procurement.js
+    async function applyGlobalSearch(page, query) {
+      await page.evalJs(`(function() {
+        const inp = document.getElementById('globalSearchInput');
+        inp.value = ${JSON.stringify(query)};
+        inp.dispatchEvent(new Event('input'));
+      })()`);
+      await sleep(450);
+    }
+
+    // 3I-1: approvals.js search by vaccine name ('Comirnaty')
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="approvals"]').click()`);
+    await waitForSelector(dinkesPage, '#viewContainer tbody tr .btn-review-order');
+    const approvalsUnfiltered = await dinkesPage.evalJs(`document.querySelectorAll('#viewContainer tbody tr').length`);
+    await applyGlobalSearch(dinkesPage, 'Comirnaty');
+    const approvalsFiltered = await dinkesPage.evalJs(`Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText)`);
+    assert.ok(approvalsFiltered.length >= 2 && approvalsFiltered.length < approvalsUnfiltered, `Approvals search by Comirnaty should narrow rows (${approvalsFiltered.length} vs ${approvalsUnfiltered})`);
+    assert.ok(approvalsFiltered.every((t) => t.includes('Comirnaty')), `All filtered approvals rows must match Comirnaty: ${JSON.stringify(approvalsFiltered)}`);
+    await applyGlobalSearch(dinkesPage, '');
+
+    // 3I-2: procurement.js search by localized PO status ('Sudah Diterima Gudang') + box code / BAST / Surat Jalan
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
+    await waitForSelector(dinkesPage, '#viewContainer tbody tr .btn-open-po-detail');
+    const procUnfilteredInfo = await dinkesPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText);
+      const recvRow = rows.find((t) => t.includes('Sudah Diterima Gudang') && t.includes('BAST-')) || '';
+      const bastMatch = recvRow.match(/BAST-\\d{4}-\\d{4}/);
+      return { total: rows.length, bastNum: bastMatch ? bastMatch[0] : '' };
+    })()`);
+    assert.ok(procUnfilteredInfo.bastNum, 'Expected a received PO row displaying BAST number');
+    await applyGlobalSearch(dinkesPage, 'Sudah Diterima Gudang');
+    const procByStatus = await dinkesPage.evalJs(`Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText)`);
+    assert.ok(procByStatus.length >= 1 && procByStatus.length < procUnfilteredInfo.total, `Procurement status search should narrow rows (${procByStatus.length} vs ${procUnfilteredInfo.total})`);
+    assert.ok(procByStatus.every((t) => t.includes('Sudah Diterima Gudang')), `All filtered PO rows must have Sudah Diterima Gudang: ${JSON.stringify(procByStatus)}`);
+    await applyGlobalSearch(dinkesPage, procUnfilteredInfo.bastNum);
+    const procByBast = await dinkesPage.evalJs(`Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText)`);
+    assert.equal(procByBast.length, 1, `Procurement search by BAST ${procUnfilteredInfo.bastNum} should isolate 1 row`);
+    assert.ok(procByBast[0].includes(procUnfilteredInfo.bastNum));
+    await applyGlobalSearch(dinkesPage, 'BOX-MFG-01');
+    const procByBox = await dinkesPage.evalJs(`Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText)`);
+    assert.ok(procByBox.length >= 1 && procByBox.length < procUnfilteredInfo.total, `Procurement search by BOX-MFG-01 should narrow rows (${procByBox.length} vs ${procUnfilteredInfo.total})`);
+    assert.ok(procByBox.some((t) => t.includes('PO-2026-0001')), `PO-2026-0001 dispatched via BOX-MFG-01 must match BOX-MFG-01 search, got: ${JSON.stringify(procByBox)}`);
+    await applyGlobalSearch(dinkesPage, '');
+
+    // 3I-3: orderVaccines.js search in catalog AND Lacak Pesanan Saya (localized status, box code, BAST number)
+    await pkmPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="order"]').click()`);
+    await waitForSelector(pkmPage, '[data-order-tab="catalog"]');
+    await pkmPage.evalJs(`document.querySelector('[data-order-tab="catalog"]').click()`);
+    await waitForSelector(pkmPage, '.vaccine-card');
+    const catTotal = await pkmPage.evalJs(`document.querySelectorAll('.vaccine-card').length`);
+    await applyGlobalSearch(pkmPage, 'Comirnaty');
+    const catFiltered = await pkmPage.evalJs(`Array.from(document.querySelectorAll('.vaccine-card')).map((c) => c.innerText)`);
+    assert.equal(catFiltered.length, 1);
+    assert.ok(catFiltered[0].includes('Comirnaty') && catTotal > 1);
+    await applyGlobalSearch(pkmPage, '');
+
+    await pkmPage.evalJs(`document.querySelector('[data-order-tab="track"]').click()`);
+    await waitForSelector(pkmPage, '#orderTabBody .card');
+    const trackMeta = await pkmPage.evalJs(`(function() {
+      const cards = Array.from(document.querySelectorAll('#orderTabBody .card')).map((c) => c.innerText);
+      const target = cards.find((t) => t.includes(${JSON.stringify(mixOrd1)})) || '';
+      const boxMatch = target.match(/BOX-[A-Z0-9-]+/);
+      const bastMatch = target.match(/BAST-\\d{4}-\\d{4}/);
+      return { total: cards.length, boxCode: boxMatch ? boxMatch[0] : '', bastNum: bastMatch ? bastMatch[0] : '' };
+    })()`);
+    assert.ok(trackMeta.boxCode && trackMeta.bastNum, `Expected mixOrd1 card to contain boxCode & bastNum, got: ${JSON.stringify(trackMeta)}`);
+
+    await applyGlobalSearch(pkmPage, 'Selesai Diterima');
+    const trackByStatus = await pkmPage.evalJs(`Array.from(document.querySelectorAll('#orderTabBody .card')).map((c) => c.innerText)`);
+    assert.ok(trackByStatus.length >= 1 && trackByStatus.length < trackMeta.total, `Track status search should exclude quarantined/pending orders (${trackByStatus.length} vs ${trackMeta.total})`);
+    assert.ok(trackByStatus.every((t) => t.includes('Selesai Diterima')));
+    assert.ok(trackByStatus.some((t) => t.includes(mixOrd1)));
+
+    await applyGlobalSearch(pkmPage, trackMeta.boxCode);
+    const trackByBox = await pkmPage.evalJs(`Array.from(document.querySelectorAll('#orderTabBody .card')).map((c) => c.innerText)`);
+    assert.ok(
+      trackByBox.length >= 1 &&
+        trackByBox.every((t) => t.includes(trackMeta.boxCode)) &&
+        trackByBox.some((t) => t.includes(mixOrd1)),
+      `Track search by box ${trackMeta.boxCode} must isolate matching orders`
+    );
+
+    await applyGlobalSearch(pkmPage, trackMeta.bastNum);
+    const trackByBast = await pkmPage.evalJs(`Array.from(document.querySelectorAll('#orderTabBody .card')).map((c) => c.innerText)`);
+    assert.equal(trackByBast.length, 1);
+    assert.ok(trackByBast[0].includes(mixOrd1) && trackByBast[0].includes(trackMeta.bastNum));
+    await applyGlobalSearch(pkmPage, '');
+
+    assert.equal(prodKfPage.consoleErrors.length, 0, `Console errors on prodKf: ${prodKfPage.consoleErrors}`);
+    assert.equal(prodKfPage.pageErrors.length, 0, `Page errors on prodKf: ${prodKfPage.pageErrors}`);
+    assert.equal(prodKfPage.badNetworkStatuses.length, 0, `HTTP 404/500 on prodKf: ${prodKfPage.badNetworkStatuses}`);
+    for (const [label, pg] of [['pkmPage', pkmPage], ['dinkesPage', dinkesPage], ['gudangPage', gudangPage]]) {
+      assert.equal(pg.consoleErrors.length, 0, `Console errors on ${label}: ${pg.consoleErrors}`);
+      assert.equal(pg.pageErrors.length, 0, `Page errors on ${label}: ${pg.pageErrors}`);
+      assert.equal(pg.badNetworkStatuses.length, 0, `HTTP 404/500 on ${label}: ${pg.badNetworkStatuses}`);
+    }
+
+    console.log('  PASS: End-to-end UI workflows (Register -> Approve -> Cart -> Approve -> PO -> Dispatch -> Receive -> Pack & Ship -> BAST Print & Replacement -> Temp Chart -> Multi-Box Mixed-Temp PO/Pack/BAST) persisted across reload!');
+    console.log('='.repeat(70));
+    console.log('UI AUDIT, RESPONSIVE & ZERO-JARGON CHECK: ALL PASSED!');
+    console.log('='.repeat(70));
+  } finally {
+    if (cdp) {
+      try {
+        cdp.close();
+      } catch (_) {}
+    }
+    await stopChromeCleanly(chrome);
+    for (const srv of [backendServer, frontendServer, simulatorServer]) {
+      if (!srv) continue;
+      try {
+        srv.closeAllConnections?.();
+      } catch (_) {}
+      await new Promise((resolve) => srv.close(() => resolve()));
+    }
+    try {
+      db.close();
+    } catch (_) {}
+    for (const ext of ['', '-wal', '-shm']) {
+      try {
+        fs.unlinkSync(testDbPath + ext);
+      } catch (_) {}
+    }
+    try {
+      fs.rmSync(profileDir, { recursive: true, force: true });
+    } catch (_) {}
+  }
+}
+
+run().catch((err) => {
+  console.error('UI AUDIT FAILED:', err);
+  process.exit(1);
+});

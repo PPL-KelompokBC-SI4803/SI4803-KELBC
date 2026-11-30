@@ -1,20 +1,18 @@
+const { sendError } = require('../services/errors');
+
 function roleGuard(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: 'Akses ditolak: Pengguna belum terautentikasi.'
-      });
+      return sendError(res, 401, 'ERR_UNAUTHORIZED', 'Anda harus masuk ke sistem terlebih dahulu.');
     }
-
-    const userRole = req.user.role;
-    if (!allowedRoles.includes(userRole)) {
-      return res.status(403).json({
-        success: false,
-        message: `Akses ditolak (403 Forbidden): Peran '${userRole}' tidak diizinkan mengakses modul ini.`
-      });
+    if (!allowedRoles.includes(req.user.role)) {
+      return sendError(
+        res,
+        403,
+        'ERR_FORBIDDEN_SCOPE',
+        'Anda tidak memiliki hak akses untuk membuka atau mengubah data ini.'
+      );
     }
-
     next();
   };
 }

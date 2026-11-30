@@ -1,26 +1,28 @@
 {
   "name": "vaxchain-id",
-  "version": "1.0.0",
-  "description": "VaxChain ID - Sistem Manajemen Logistik & Rantai Pendingin Vaksin",
-  "main": "index.html",
+  "version": "2.0.0",
+  "description": "VaxChain ID - Sistem Pengelolaan Rantai Pendingin Vaksin & Simulator Suhu",
+  "main": "backend/server.js",
   "scripts": {
-    "dev": "node dev-server.js",
-    "start": "node dev-server.js",
     "backend": "node backend/server.js",
     "backend:dev": "node --watch backend/server.js",
+    "frontend": "node frontend/server.js",
+    "simulator": "node simulator/server.js",
+    "dev": "node frontend/server.js",
+    "start": "node frontend/server.js",
+    "dev:all": "node scripts/dev-all.js",
     "seed": "node backend/seeders/seed_initial_data.js",
-    "test": "node validate_html.js && node test_pbi3_inbound.js && node test_pbi4_fefo_outbound.js && node test_pbi10_quarantine.js && node test_pbi14_gps.js && node backend/tests/auth.test.js",
-    "test:pbi10": "node test_pbi10_quarantine.js",
-    "test:gps": "node test_pbi14_gps.js",
-    "test:backend": "node backend/tests/auth.test.js",
-    "test:chrome": "node test_in_chrome.js",
-    "test:katalon": "run_katalon_tests.bat"
+    "test:api": "node backend/tests/api_isolation.test.js",
+    "test:backend": "node backend/tests/api_isolation.test.js",
+    "test:e2e": "node tests/e2e_simulator_alarms.test.js",
+    "test:ui": "node tests/ui_audit_responsive_jargon.test.js",
+    "test:shutdown": "node tests/dev_all_shutdown.test.js",
+    "test": "npm run test:api && npm run test:e2e && npm run test:ui"
   },
   "keywords": [
     "vaxchain",
     "cold-chain",
-    "vaccine-distribution",
-    "katalon-testing"
+    "vaccine-distribution"
   ],
   "author": "Kelompok BC - SI4803",
   "license": "ISC",
@@ -29,8 +31,5 @@
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3"
-  },
-  "optionalDependencies": {
-    "better-sqlite3": "^13.0.3"
   }
 }
