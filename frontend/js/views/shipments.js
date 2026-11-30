@@ -1,0 +1,450 @@
+import { apiRequest } from '../api.js';
+import { state } from '../state.js';
+import {
+  escapeHtml,
+  formatTemp,
+  formatDateId,
+  formatDoses,
+  SHIPMENT_STATUS_MAP
+} from '../copy.js';
+import { openModal, closeModal } from '../components/modal.js';
+import { showToast } from '../components/toast.js';
+import { printBastDocument } from '../components/bastPrint.js';
+
+export async function renderShipmentsView(container) {
+  container.innerHTML = '<div class="empty-state">Memuat data pengiriman dan bukti serah terima...</div>';
+
+  try {
+    const res = await apiRequest('/shipments');
+    const shipments = res.data || [];
+    const role = state.user?.role;
+    const q = state.searchQuery.trim().toLowerCase();
+
+    const filtered = shipments.filter((s) => {
+      if (!q) return true;
+      return `${s.shipment_code} ${s.delivery_note_number} ${s.warehouse_name} ${s.facility_name || ''} ${s.manufacturer_name || ''} ${s.courier_name}`.toLowerCase().includes(q);
+    });
+
+    container.innerHTML = `
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Status Pengiriman &amp; Bukti Serah Terima (BAST)</h2>
+          <p class="section-subtitle">Pantau perjalanan kotak pendingin, pengantar, serta pencatatan serah terima</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Daftar Pengiriman (${filtered.length})</h3>
+        ${filtered.length === 0
+          ? '<div class="empty-state">Belum ada data pengiriman saat ini.</div>'
+          : `
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kode &amp; Surat Jalan</th>
+                    <th>Asal &rarr; Tujuan</th>
+                    <th>Kotak &amp; Suhu</th>
+                    <th>Pengantar &amp; Perkiraan Tiba</th>
+                    <th>Status</th>
+                    <th>Tindakan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${filtered
+                    .map((s) => {
+                      const st = SHIPMENT_STATUS_MAP[s.status] || { label: s.status, badge: 'badge-neutral' };
+                      const origin = s.shipment_type === 'pabrik_ke_gudang' ? s.manufacturer_name : s.warehouse_name;
+                      const dest = s.shipment_type === 'pabrik_ke_gudang' ? s.warehouse_name : s.facility_name;
+                      const boxesText = (s.boxes || [])
+                        .map((b) => {
+                          const vaxCount = (b.items || []).length;
+                          return `<strong>${escapeHtml(b.box_code)}</strong> (${formatTemp(b.current_temp_c)}, ${vaxCount} jenis vaksin)`;
+                        })
+                        .join('<br/>');
+
+                      const canMarkArrived =
+                        ['dalam_perjalanan'].includes(s.status) &&
+                        (role === 'dinkes' ||
+                          (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas') ||
+                          (role === 'produsen' && s.shipment_type === 'pabrik_ke_gudang'));
+
+                      const canSignBast =
+                        ['dalam_perjalanan', 'tiba'].includes(s.status) &&
+                        ((role === 'puskesmas' && s.shipment_type === 'gudang_ke_puskesmas') ||
+                          (role === 'gudang' && s.shipment_type === 'pabrik_ke_gudang'));
+
+                      return `
+                        <tr>
+                          <td>
+                            <strong>${escapeHtml(s.shipment_code)}</strong>
+                            <div class="stat-hint">Surat Jalan: ${escapeHtml(s.delivery_note_number)}</div>
+                            ${s.bast ? `<div class="stat-hint">BAST: <strong>${escapeHtml(s.bast.bast_number)}</strong></div>` : ''}
+                          </td>
+                          <td>
+                            <div><strong>${escapeHtml(origin)}</strong></div>
+                            <div class="stat-hint">&rarr; ${escapeHtml(dest)}</div>
+                          </td>
+                          <td>${boxesText || '-'}</td>
+                          <td>
+                            <div>${escapeHtml(s.courier_name)} (${escapeHtml(s.vehicle_plate)})</div>
+                            <div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)}</div>
+                          </td>
+                          <td><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></td>
+                          <td>
+                            <div class="row-actions">
+                              <button type="button" class="btn btn-secondary btn-ship-detail" data-ship-id="${s.id}">Detail</button>
+                              ${canMarkArrived
+                                ? `<button type="button" class="btn btn-secondary btn-ship-arrived" data-ship-id="${s.id}">Tandai Sudah Tiba</button>`
+                                : ''
+                              }
+                              ${canSignBast
+                                ? `<button type="button" class="btn btn-primary btn-ship-bast" data-ship-id="${s.id}">Konfirmasi Terima &amp; Cetak Bukti</button>`
+                                : ''
+                              }
+                              ${s.bast
+                                ? `<button type="button" class="btn btn-secondary btn-ship-reprint" data-ship-id="${s.id}">Cetak Bukti</button>`
+                                : ''
+                              }
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          `
+        }
+      </div>
+    `;
+
+    container.querySelectorAll('.btn-ship-detail').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = shipments.find((x) => x.id === Number(btn.dataset.shipId));
+        if (s) openShipmentDetailModal(s);
+      });
+    });
+
+    container.querySelectorAll('.btn-ship-arrived').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const shipId = Number(btn.dataset.shipId);
+        try {
+          const upd = await apiRequest(`/shipments/${shipId}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'tiba' })
+          });
+          showToast('Status Diperbarui', upd.message, 'sukses');
+          renderShipmentsView(container);
+        } catch (err) {
+          showToast('Gagal Memperbarui Status', err.message, 'bahaya');
+        }
+      });
+    });
+
+    container.querySelectorAll('.btn-ship-bast').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = shipments.find((x) => x.id === Number(btn.dataset.shipId));
+        if (s) openBastSignModal(s, () => renderShipmentsView(container));
+      });
+    });
+
+    container.querySelectorAll('.btn-ship-reprint').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = shipments.find((x) => x.id === Number(btn.dataset.shipId));
+        if (s && s.bast) printBastDocument(s, s.bast);
+      });
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function openShipmentDetailModal(s) {
+  const rows = (s.boxes || [])
+    .flatMap((b) =>
+      (b.items || []).map(
+        (i) => `
+          <tr>
+            <td><strong>${escapeHtml(b.box_code)}</strong></td>
+            <td>${escapeHtml(i.vaccine_name)}</td>
+            <td>${escapeHtml(i.batch_code)}</td>
+            <td>${formatDoses(i.quantity_doses)}</td>
+          </tr>
+        `
+      )
+    )
+    .join('');
+
+  openModal({
+    title: `Rincian Pengiriman ${s.shipment_code}`,
+    bodyHtml: `
+      <div class="inline-alert info">
+        Surat Jalan: <strong>${escapeHtml(s.delivery_note_number)}</strong><br/>
+        Pengantar: ${escapeHtml(s.courier_name)} • ${escapeHtml(s.vehicle_plate)} • ${escapeHtml(s.driver_phone)}<br/>
+        Perkiraan Tiba: ${formatDateId(s.eta_date)}
+      </div>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Kode Kotak</th>
+              <th>Nama Vaksin</th>
+              <th>Batch</th>
+              <th>Jumlah</th>
+            </tr>
+          </thead>
+          <tbody>${rows || '<tr><td colspan="4">Tidak ada rincian isi kotak.</td></tr>'}</tbody>
+        </table>
+      </div>
+    `,
+    footerHtml: '<button type="button" id="shipDetCloseBtn" class="btn btn-secondary">Tutup</button>',
+    onMount: () => {
+      document.getElementById('shipDetCloseBtn')?.addEventListener('click', closeModal);
+    }
+  });
+}
+
+function resolveInitialBoxTemp(box, defaultFallback = 4.5) {
+  const raw = box?.current_temp_c;
+  if (raw !== null && raw !== undefined && raw !== '' && typeof raw !== 'boolean' && Number.isFinite(Number(raw))) {
+    return Number(raw);
+  }
+  if (box && Number.isFinite(Number(box.min_safe_temp_c)) && Number.isFinite(Number(box.max_safe_temp_c))) {
+    return Number(((Number(box.min_safe_temp_c) + Number(box.max_safe_temp_c)) / 2).toFixed(1));
+  }
+  return defaultFallback;
+}
+
+function parseStrictTempInput(rawVal) {
+  const s = String(rawVal ?? '').trim();
+  if (!s) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= -80 && n <= 60 ? n : NaN;
+}
+
+function openBastSignModal(s, refreshFn) {
+  const isFactoryReceipt = s.shipment_type === 'pabrik_ke_gudang';
+  const boxes = s.boxes || [];
+
+  const boxTempFieldsHtml =
+    boxes.length > 1
+      ? `
+        <div class="card" style="margin-bottom:0;background:#f8fafc;padding:12px;">
+          <div class="form-label" style="margin-bottom:8px;">Pemeriksaan Suhu per Kotak Pendingin (${boxes.length} Kotak)</div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            ${boxes
+              .map((b, idx) => {
+                const minS = Number(b.min_safe_temp_c ?? 2.0);
+                const maxS = Number(b.max_safe_temp_c ?? 8.0);
+                const defVal = resolveInitialBoxTemp(b);
+                const itemsDesc = (b.items || [])
+                  .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
+                  .join(', ');
+                const inputId = idx === 0 ? 'sBastTemp' : `sBastTemp-${b.id}`;
+                return `
+                  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;">
+                    <div style="flex:1;min-width:200px;">
+                      <div><strong>${escapeHtml(b.box_code)}</strong> — ${escapeHtml(b.label || 'Kotak Pendingin')}</div>
+                      ${itemsDesc ? `<div class="stat-hint">Isi: ${itemsDesc}</div>` : ''}
+                      <div class="stat-hint">Batas aman kotak: <strong>${formatTemp(minS)} s.d. ${formatTemp(maxS)}</strong></div>
+                    </div>
+                    <div style="width:160px;">
+                      <label for="${inputId}" class="form-label">Suhu Tiba (°C)</label>
+                      <input
+                        type="number"
+                        id="${inputId}"
+                        class="form-control s-bast-box-temp"
+                        data-box-id="${b.id}"
+                        data-box-code="${escapeHtml(b.box_code)}"
+                        data-min-temp="${minS}"
+                        data-max-temp="${maxS}"
+                        step="0.1"
+                        value="${defVal}"
+                        required
+                      />
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="sBastCond" class="form-label">Kondisi Barang Saat Tiba</label>
+          <select id="sBastCond" class="form-control">
+            <option value="baik_lengkap">Baik dan Lengkap</option>
+            <option value="jumlah_kurang">Jumlah Kurang</option>
+            <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+          </select>
+        </div>
+      `
+      : boxes.length === 1
+        ? `
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="sBastTemp" class="form-label">Suhu Kotak ${escapeHtml(boxes[0].box_code)} Saat Tiba (°C)</label>
+              <input
+                type="number"
+                id="sBastTemp"
+                class="form-control s-bast-box-temp"
+                data-box-id="${boxes[0].id}"
+                data-box-code="${escapeHtml(boxes[0].box_code)}"
+                data-min-temp="${Number(boxes[0].min_safe_temp_c ?? 2.0)}"
+                data-max-temp="${Number(boxes[0].max_safe_temp_c ?? 8.0)}"
+                step="0.1"
+                value="${resolveInitialBoxTemp(boxes[0])}"
+                required
+              />
+              ${(boxes[0].items || []).length > 0
+                ? `<div class="stat-hint">Isi: ${(boxes[0].items || []).map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`).join(', ')}</div>`
+                : ''
+              }
+              <div class="stat-hint">Batas aman: <strong>${formatTemp(boxes[0].min_safe_temp_c)} s.d. ${formatTemp(boxes[0].max_safe_temp_c)}</strong></div>
+            </div>
+            <div class="form-group">
+              <label for="sBastCond" class="form-label">Kondisi Barang Saat Tiba</label>
+              <select id="sBastCond" class="form-control">
+                <option value="baik_lengkap">Baik dan Lengkap</option>
+                <option value="jumlah_kurang">Jumlah Kurang</option>
+                <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+              </select>
+            </div>
+          </div>
+        `
+        : `
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="sBastTemp" class="form-label">Suhu Kotak Saat Tiba (°C)</label>
+              <input type="number" id="sBastTemp" class="form-control" step="0.1" value="4.5" required />
+            </div>
+            <div class="form-group">
+              <label for="sBastCond" class="form-label">Kondisi Barang Saat Tiba</label>
+              <select id="sBastCond" class="form-control">
+                <option value="baik_lengkap">Baik dan Lengkap</option>
+                <option value="jumlah_kurang">Jumlah Kurang</option>
+                <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+              </select>
+            </div>
+          </div>
+        `;
+
+  openModal({
+    title: `Konfirmasi Terima & Cetak Bukti (${s.shipment_code})`,
+    bodyHtml: `
+      <div class="inline-alert info">
+        Surat Jalan: <strong>${escapeHtml(s.delivery_note_number)}</strong><br/>
+        Pengantar: ${escapeHtml(s.courier_name)} (${escapeHtml(s.vehicle_plate)})
+        ${boxes.length > 1 ? `<br/>Jumlah Kotak: <strong>${boxes.length} kotak pendingin</strong>` : ''}
+      </div>
+      <div class="form-group">
+        <label for="sBastReceiver" class="form-label">Nama Petugas Penerima</label>
+        <input type="text" id="sBastReceiver" class="form-control" value="${escapeHtml(state.user?.name || '')}" required />
+      </div>
+      ${boxTempFieldsHtml}
+      <div id="sBastTempWarn" class="inline-alert danger hidden"></div>
+      ${isFactoryReceipt
+        ? `
+          <div class="form-group">
+            <label for="sBastLocation" class="form-label">Lokasi Lemari Pendingin Penyimpanan</label>
+            <input type="text" id="sBastLocation" class="form-control" value="Lemari Pendingin Utama 1" required />
+          </div>
+        `
+        : ''
+      }
+      <div class="form-group">
+        <label for="sBastNotes" class="form-label">Catatan Pemeriksaan</label>
+        <textarea id="sBastNotes" class="form-control" placeholder="Contoh: Kemasan dan suhu sesuai ketentuan."></textarea>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" id="sBastCancelBtn" class="btn btn-secondary">Batal</button>
+      <button type="button" id="sBastConfirmBtn" class="btn btn-primary">Konfirmasi Terima &amp; Cetak Bukti</button>
+    `,
+    onMount: () => {
+      const warnEl = document.getElementById('sBastTempWarn');
+      function updateTempWarn() {
+        if (!warnEl) return;
+        const badBoxes = [];
+        document.querySelectorAll('.s-bast-box-temp').forEach((inp) => {
+          const val = parseStrictTempInput(inp.value);
+          const minT = Number(inp.dataset.minTemp);
+          const maxT = Number(inp.dataset.maxTemp);
+          if (Number.isFinite(val) && (val < minT || val > maxT)) {
+            badBoxes.push(`${inp.dataset.boxCode || 'Kotak'} (${formatTemp(val)} di luar ${formatTemp(minT)} s.d. ${formatTemp(maxT)})`);
+          }
+        });
+        if (badBoxes.length > 0) {
+          warnEl.classList.remove('hidden');
+          warnEl.textContent = `Suhu di luar batas aman pada: ${badBoxes.join('; ')}. Pilih kondisi "Suhu Bermasalah (Karantina)" untuk mengkarantina kiriman.`;
+        } else {
+          warnEl.classList.add('hidden');
+          warnEl.textContent = '';
+        }
+      }
+      updateTempWarn();
+      document.querySelectorAll('.s-bast-box-temp').forEach((inp) => {
+        inp.addEventListener('input', updateTempWarn);
+      });
+
+      document.getElementById('sBastCancelBtn')?.addEventListener('click', closeModal);
+      document.getElementById('sBastConfirmBtn')?.addEventListener('click', async () => {
+        const boxInputs = Array.from(document.querySelectorAll('.s-bast-box-temp'));
+        let boxTemps = null;
+        let singleTemp = null;
+
+        if (boxInputs.length > 0) {
+          boxTemps = [];
+          for (const inp of boxInputs) {
+            const val = parseStrictTempInput(inp.value);
+            if (!Number.isFinite(val)) {
+              showToast(
+                'Suhu Wajib Diisi',
+                `Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C) untuk kotak ${inp.dataset.boxCode || ''}.`.trim(),
+                'peringatan'
+              );
+              return;
+            }
+            boxTemps.push({ box_id: Number(inp.dataset.boxId), arrival_temp_c: val });
+          }
+        } else {
+          singleTemp = parseStrictTempInput(document.getElementById('sBastTemp')?.value);
+          if (!Number.isFinite(singleTemp)) {
+            showToast('Suhu Wajib Diisi', 'Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C).', 'peringatan');
+            return;
+          }
+        }
+
+        const storageLocation = isFactoryReceipt ? document.getElementById('sBastLocation').value.trim() : undefined;
+        if (isFactoryReceipt && !storageLocation) {
+          showToast('Lokasi Wajib Diisi', 'Masukkan lokasi lemari pendingin penyimpanan.', 'peringatan');
+          return;
+        }
+
+        const payload = {
+          receiver_name: document.getElementById('sBastReceiver').value.trim(),
+          ...(boxTemps ? { box_temps: boxTemps } : { arrival_temp_c: singleTemp }),
+          condition_status: document.getElementById('sBastCond').value,
+          notes: document.getElementById('sBastNotes').value.trim(),
+          storage_location: storageLocation
+        };
+        const btn = document.getElementById('sBastConfirmBtn');
+        btn.disabled = true;
+        try {
+          const res = await apiRequest(`/shipments/${s.id}/bast`, {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          closeModal();
+          showToast('Bukti Serah Terima Tercatat', res.message, res.data?.quarantined ? 'peringatan' : 'sukses');
+          printBastDocument(s, res.data.bast, boxTemps);
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Menyimpan Bukti Terima', err.message, 'bahaya');
+          btn.disabled = false;
+        }
+      });
+    }
+  });
+}

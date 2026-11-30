@@ -1,0 +1,259 @@
+import { apiRequest, connectSseStream, disconnectSseStream, setUnauthorizedHandler } from './api.js';
+import { state, clearSessionState, getRoleMenuConfig } from './state.js';
+import { ROLE_LABELS, escapeHtml } from './copy.js';
+import { bindGlobalAudioUnlock, syncAlarmSound } from './audio.js';
+import { showToast } from './components/toast.js';
+import { closeModal } from './components/modal.js';
+import {
+  loadAlarmsAndSyncBanner,
+  renderAlarmBanner,
+  setAlarmRefreshCallback
+} from './components/alarmBanner.js';
+import {
+  loadNotifications,
+  bindNotificationControls,
+  setNotificationNavigateCallback
+} from './components/notifications.js';
+
+import { initAuthScreen } from './views/auth.js';
+import { renderApprovalsView } from './views/approvals.js';
+import { renderOverviewView } from './views/overview.js';
+import { renderInventoryView } from './views/inventory.js';
+import { renderOrderVaccinesView } from './views/orderVaccines.js';
+import { renderProcurementView } from './views/procurement.js';
+import { renderTemperatureMonitorView } from './views/temperatureMonitor.js';
+import { renderShipmentsView } from './views/shipments.js';
+import { renderUsersView } from './views/users.js';
+
+let fallbackPollTimerId = null;
+
+function renderSidebarAndIdentity() {
+  const user = state.user;
+  if (!user) return;
+
+  const menuConfig = getRoleMenuConfig(user.role);
+  const navEl = document.getElementById('sidebarNav');
+  if (navEl) {
+    navEl.innerHTML = menuConfig.items
+      .map(
+        (item) => `
+        <button
+          type="button"
+          class="nav-item ${state.activeView === item.id ? 'active' : ''}"
+          data-view="${item.id}"
+        >
+          <span>${escapeHtml(item.label)}</span>
+        </button>
+      `
+      )
+      .join('');
+
+    navEl.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigateToView(btn.dataset.view);
+        closeMobileSidebar();
+      });
+    });
+  }
+
+  const badgeEl = document.getElementById('userIdentityBadge');
+  const entityLabel =
+    user.warehouse_name ||
+    user.facility_name ||
+    user.manufacturer_name ||
+    user.region_name ||
+    'Provinsi Jawa Timur';
+  if (badgeEl) {
+    badgeEl.textContent = `Masuk sebagai: ${ROLE_LABELS[user.role] || user.role} (${user.name})`;
+    badgeEl.title = `${user.name} — ${entityLabel}`;
+  }
+
+  const footerBox = document.getElementById('sidebarRoleSummary');
+  if (footerBox) {
+    footerBox.innerHTML = `
+      <div style="font-weight:700;color:#ffffff;">${escapeHtml(user.name)}</div>
+      <div>${escapeHtml(ROLE_LABELS[user.role] || user.role)}</div>
+      <div>${escapeHtml(entityLabel)}</div>
+    `;
+  }
+}
+
+export function navigateToView(requestedView) {
+  if (!state.user) return;
+  const menuConfig = getRoleMenuConfig(state.user.role);
+  const allowedIds = menuConfig.items.map((i) => i.id);
+
+  // Strict route guard: redirect unauthorized views straight to role's home view
+  const targetView = allowedIds.includes(requestedView) ? requestedView : menuConfig.home;
+  state.activeView = targetView;
+
+  const targetHash = `#${targetView}`;
+  if (window.location.hash !== targetHash || window.location.pathname !== '/') {
+    history.replaceState(null, '', `/${targetHash}`);
+  }
+
+  const activeItem = menuConfig.items.find((i) => i.id === targetView);
+  const titleEl = document.getElementById('pageTitle');
+  if (titleEl && activeItem) {
+    titleEl.textContent = activeItem.label;
+  }
+
+  renderSidebarAndIdentity();
+  renderCurrentView();
+}
+
+function renderCurrentView() {
+  const container = document.getElementById('viewContainer');
+  if (!container || !state.user) return;
+
+  const view = state.activeView;
+  if (view === 'approvals') return renderApprovalsView(container);
+  if (view === 'overview') return renderOverviewView(container, navigateToView);
+  if (view === 'inventory') return renderInventoryView(container);
+  if (view === 'order') return renderOrderVaccinesView(container);
+  if (view === 'procurement') return renderProcurementView(container);
+  if (view === 'temperature') return renderTemperatureMonitorView(container);
+  if (view === 'shipments') return renderShipmentsView(container);
+  if (view === 'users') return renderUsersView(container);
+}
+
+function openMobileSidebar() {
+  document.getElementById('sidebar')?.classList.add('open');
+  document.getElementById('sidebarBackdrop')?.classList.remove('hidden');
+}
+
+function closeMobileSidebar() {
+  document.getElementById('sidebar')?.classList.remove('open');
+  document.getElementById('sidebarBackdrop')?.classList.add('hidden');
+}
+
+function showAppShell() {
+  document.getElementById('authScreen')?.classList.add('hidden');
+  document.getElementById('appShell')?.classList.remove('hidden');
+}
+
+function showAuthScreen() {
+  closeModal();
+  document.getElementById('notifDropdown')?.classList.add('hidden');
+  disconnectSseStream();
+  if (fallbackPollTimerId) {
+    clearInterval(fallbackPollTimerId);
+    fallbackPollTimerId = null;
+  }
+  syncAlarmSound([]);
+  document.getElementById('appShell')?.classList.add('hidden');
+  document.getElementById('authScreen')?.classList.remove('hidden');
+}
+
+function handleLogout() {
+  clearSessionState();
+  showAuthScreen();
+}
+
+async function startAuthenticatedSession(user) {
+  state.user = user;
+
+  try {
+    const catRes = await apiRequest('/master/catalog');
+    state.catalog = catRes.data;
+  } catch (_) {}
+
+  const hashView = window.location.hash.replace('#', '').trim();
+  const pathView = window.location.pathname.replace(/^\/+/, '').trim();
+  const requestedView = hashView || pathView;
+  const menuConfig = getRoleMenuConfig(user.role);
+  const initialView = menuConfig.items.some((i) => i.id === requestedView) ? requestedView : menuConfig.home;
+
+  showAppShell();
+  navigateToView(initialView);
+  await Promise.all([loadAlarmsAndSyncBanner(), loadNotifications()]);
+
+  connectSseStream({
+    alarm_triggered: async (payload) => {
+      await Promise.all([loadAlarmsAndSyncBanner(), loadNotifications()]);
+      if (payload?.box && payload?.alarm) {
+        showToast(
+          `Bahaya Suhu Kotak ${payload.box.box_code}`,
+          `Suhu tercatat ${Number(payload.alarm.extreme_temp_c).toFixed(1)}°C di luar batas aman.`,
+          'bahaya'
+        );
+      }
+      if (state.activeView === 'temperature' || state.activeView === 'overview' || state.activeView === 'approvals') {
+        renderCurrentView();
+      }
+    },
+    alarm_updated: async () => {
+      await Promise.all([loadAlarmsAndSyncBanner(), loadNotifications()]);
+      if (state.activeView === 'temperature' || state.activeView === 'overview') {
+        renderCurrentView();
+      }
+    },
+    box_temp_updated: async () => {
+      await loadAlarmsAndSyncBanner();
+      if (state.activeView === 'temperature' || state.activeView === 'overview') {
+        renderCurrentView();
+      }
+    },
+    notification_created: async () => {
+      await loadNotifications();
+    },
+    order_updated: async () => {
+      await loadNotifications();
+      renderCurrentView();
+    }
+  });
+
+  if (fallbackPollTimerId) clearInterval(fallbackPollTimerId);
+  fallbackPollTimerId = setInterval(() => {
+    if (state.token && state.user) {
+      loadAlarmsAndSyncBanner();
+      loadNotifications();
+    }
+  }, 5000);
+}
+
+async function bootstrap() {
+  bindGlobalAudioUnlock();
+  bindNotificationControls();
+  setUnauthorizedHandler(handleLogout);
+  setAlarmRefreshCallback(() => renderCurrentView());
+  setNotificationNavigateCallback((viewId) => navigateToView(viewId));
+
+  initAuthScreen(startAuthenticatedSession);
+
+  document.getElementById('logoutBtn')?.addEventListener('click', handleLogout);
+  document.getElementById('mobileMenuBtn')?.addEventListener('click', openMobileSidebar);
+  document.getElementById('sidebarBackdrop')?.addEventListener('click', closeMobileSidebar);
+
+  const searchInput = document.getElementById('globalSearchInput');
+  let searchTimer = null;
+  searchInput?.addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => renderCurrentView(), 180);
+  });
+
+  window.addEventListener('hashchange', () => {
+    if (!state.user) return;
+    const requested = window.location.hash.replace('#', '').trim();
+    if (requested && requested !== state.activeView) {
+      navigateToView(requested);
+    }
+  });
+
+  // Restore session if token exists
+  if (state.token) {
+    try {
+      const meRes = await apiRequest('/auth/me');
+      if (meRes.user) {
+        await startAuthenticatedSession(meRes.user);
+        return;
+      }
+    } catch (_) {
+      clearSessionState();
+    }
+  }
+  showAuthScreen();
+}
+
+bootstrap();

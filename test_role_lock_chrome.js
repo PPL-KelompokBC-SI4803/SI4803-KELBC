@@ -132,10 +132,10 @@ async function run() {
         const matchedProdusen = findUserByIdentifier('produsen');
 
         return {
-          gudangSelected: selGudangOk && isGudangActive && emailGudang === 'gudang@vaxchain.go.id',
+          gudangSelected: selGudangOk && isGudangActive && (emailGudang === 'gudang@vaxchain.go.id' || emailGudang === 'gudang.surabaya@farmasi.id'),
           puskesmasTypedSync: isPuskesmasActive && isGudangCleared,
           switchProdusenAllowedOnLogin: switchSuccess === true,
-          produsenActive: isProdusenActive && emailProdusen === 'produsen@biofarma.co.id',
+          produsenActive: isProdusenActive && (emailProdusen === 'produsen@biofarma.co.id' || emailProdusen === 'supplychain@biofarma.co.id'),
           identifiersMatched: !!(matchedGudang && matchedPuskesmas && matchedDinkes && matchedProdusen)
         };
       })()`,

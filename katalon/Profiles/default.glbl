@@ -16,17 +16,17 @@
    </GlobalVariableEntity>
    <GlobalVariableEntity>
       <description>Kredensial email Admin Dinkes</description>
-      <initValue>'dinkes@vaxchain.go.id'</initValue>
+      <initValue>'admin.dinkes@jatimprov.go.id'</initValue>
       <name>ADMIN_EMAIL</name>
    </GlobalVariableEntity>
    <GlobalVariableEntity>
       <description>Kredensial email Gudang Farmasi</description>
-      <initValue>'gudang@vaxchain.go.id'</initValue>
+      <initValue>'gudang.surabaya@farmasi.id'</initValue>
       <name>GUDANG_EMAIL</name>
    </GlobalVariableEntity>
    <GlobalVariableEntity>
       <description>Kredensial email Puskesmas</description>
-      <initValue>'puskesmas@vaxchain.go.id'</initValue>
+      <initValue>'puskesmas.wonokromo@surabaya.go.id'</initValue>
       <name>PUSKESMAS_EMAIL</name>
    </GlobalVariableEntity>
    <GlobalVariableEntity>
