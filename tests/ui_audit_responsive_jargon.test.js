@@ -337,6 +337,68 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
     await page.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="' + ${JSON.stringify(viewId)} + '"]').click()`);
     await sleep(500);
 
+    if (role === 'dinkes' && viewId === 'temperature') {
+      await waitForSelector(page, '#temperatureTelemetryChart .telemetry-chart-svg');
+      const telemetryCheck = await page.evalJs(`(function() {
+        const selector = document.getElementById('temperatureSensorSelect');
+        const chart = document.querySelector('#temperatureTelemetryChart .telemetry-chart-svg');
+        return {
+          options: selector ? selector.options.length : 0,
+          selected: selector ? selector.value : '',
+          points: chart ? chart.querySelectorAll('.telemetry-data-point').length : 0,
+          safeZone: Boolean(chart?.querySelector('.telemetry-safe-zone')),
+          upperLimit: Boolean(chart?.querySelector('.telemetry-limit-high')),
+          lowerLimit: Boolean(chart?.querySelector('.telemetry-limit-low')),
+          exportDisabled: document.getElementById('exportTemperatureCsvBtn')?.disabled
+        };
+      })()`);
+      assert.ok(telemetryCheck.options > 0, 'Temperature view must list accessible sensor boxes');
+      assert.ok(telemetryCheck.selected, 'Temperature view must select a sensor box');
+      assert.ok(telemetryCheck.points > 0, 'Temperature chart must render recorded data points');
+      assert.equal(telemetryCheck.safeZone, true, 'Temperature chart must show the safe range');
+      assert.equal(telemetryCheck.upperLimit, true, 'Temperature chart must show the upper threshold');
+      assert.equal(telemetryCheck.lowerLimit, true, 'Temperature chart must show the lower threshold');
+      assert.equal(telemetryCheck.exportDisabled, false, 'Temperature history export must be available');
+
+      const csvExport = await page.evalJs(`(async function() {
+        const originalCreateObjectURL = URL.createObjectURL;
+        const originalRevokeObjectURL = URL.revokeObjectURL;
+        let captured;
+        URL.createObjectURL = (blob) => {
+          window.__temperatureCsvBytes = blob.arrayBuffer().then((buffer) => Array.from(new Uint8Array(buffer)));
+          return 'blob:temperature-test';
+        };
+        URL.revokeObjectURL = () => {};
+        document.getElementById('exportTemperatureCsvBtn').click();
+        captured = await window.__temperatureCsvBytes;
+        URL.createObjectURL = originalCreateObjectURL;
+        URL.revokeObjectURL = originalRevokeObjectURL;
+        delete window.__temperatureCsvBytes;
+        return {
+          bytes: captured.slice(0, 3),
+          text: new TextDecoder().decode(new Uint8Array(captured))
+        };
+      })()`);
+      assert.deepEqual(csvExport.bytes, [0xef, 0xbb, 0xbf], 'Temperature export must include an Excel-friendly UTF-8 BOM');
+      assert.ok(csvExport.text.includes('"Waktu","Kode Kotak","Suhu (°C)"'), 'Temperature export must include audit headers');
+
+      if (telemetryCheck.options > 1) {
+        const nextSensor = await page.evalJs(`(function() {
+          const selector = document.getElementById('temperatureSensorSelect');
+          const option = Array.from(selector.options).find((item) => item.value !== selector.value);
+          if (!option) return null;
+          selector.value = option.value;
+          selector.dispatchEvent(new Event('change', { bubbles: true }));
+          return option.value;
+        })()`);
+        assert.ok(nextSensor, 'Temperature sensor selector must offer another accessible box');
+        await waitForSelector(page, '#temperatureTelemetryChart');
+        await sleep(250);
+        const selectedSensor = await page.evalJs(`document.getElementById('temperatureSensorSelect')?.value`);
+        assert.equal(selectedSensor, nextSensor, 'Selecting a sensor must load its own chart');
+      }
+    }
+
     // Click all visible sub-tabs on this view so every tab is checked for overflow & jargon
     const tabCount = await page.evalJs(`document.querySelectorAll('.tab-btn').length`);
     const iterations = Math.max(1, tabCount);

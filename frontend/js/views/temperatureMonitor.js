@@ -12,7 +12,11 @@ import { showToast } from '../components/toast.js';
 import { handleAcknowledgeAlarm, openQuarantineModal } from '../components/alarmBanner.js';
 import { openReleaseBoxQuarantineModal } from '../components/quarantineModal.js';
 
+let selectedTelemetryBoxId = null;
+let renderSequence = 0;
+
 export async function renderTemperatureMonitorView(container) {
+  const currentRender = ++renderSequence;
   container.innerHTML = '<div class="empty-state">Memuat data suhu kotak pendingin...</div>';
 
   try {
@@ -22,9 +26,21 @@ export async function renderTemperatureMonitorView(container) {
     ]);
 
     const boxes = boxesRes.data || [];
+    if (currentRender !== renderSequence) return;
+
+    if (!boxes.some((box) => Number(box.id) === Number(selectedTelemetryBoxId))) {
+      selectedTelemetryBoxId = boxes.length > 0 ? Number(boxes[0].id) : null;
+    }
+
+    const selectedBox = boxes.find((box) => Number(box.id) === Number(selectedTelemetryBoxId));
+    const selectedBoxRes = selectedBox ? await apiRequest(`/cold-boxes/${selectedBox.id}`) : null;
+    if (currentRender !== renderSequence) return;
+
     state.boxes = boxes;
     const alarms = alarmsRes.data || [];
     const q = state.searchQuery.trim().toLowerCase();
+    const telemetryBox = selectedBoxRes?.data || null;
+    const telemetryLogs = (telemetryBox?.temperature_logs || []).slice().reverse();
 
     const filteredBoxes = boxes.filter((b) => {
       if (!q) return true;
@@ -53,6 +69,53 @@ export async function renderTemperatureMonitorView(container) {
           </span>
         </div>
       </div>
+
+      <section class="card telemetry-chart-card" aria-labelledby="temperatureTelemetryTitle" aria-label="Grafik Telemetri Suhu Real-Time">
+        <div class="telemetry-chart-header">
+          <div>
+            <h3 class="card-title" id="temperatureTelemetryTitle">Grafik Suhu Real-Time</h3>
+            <p class="stat-hint">Pantau perubahan suhu kotak pendingin dan batas aman +2°C hingga +8°C.</p>
+          </div>
+          <div class="telemetry-chart-controls">
+            <label class="telemetry-sensor-label" for="temperatureSensorSelect">Pilih kotak</label>
+            <select id="temperatureSensorSelect" class="form-control" ${boxes.length === 0 ? 'disabled' : ''}>
+              ${boxes
+                .map(
+                  (box) =>
+                    `<option value="${Number(box.id)}" ${Number(box.id) === Number(selectedTelemetryBoxId) ? 'selected' : ''}>${escapeHtml(box.box_code)} — ${escapeHtml(box.label)}</option>`
+                )
+                .join('')}
+            </select>
+            <button type="button" class="btn btn-secondary" id="exportTemperatureCsvBtn" ${telemetryLogs.length === 0 ? 'disabled' : ''} aria-label="Ekspor Data CSV">
+              Ekspor Data
+            </button>
+          </div>
+        </div>
+        ${telemetryBox
+          ? `
+            <div class="telemetry-chart-summary">
+              <div>
+                <strong>${escapeHtml(telemetryBox.box_code)}</strong>
+                <span class="stat-hint">${escapeHtml(telemetryBox.label)}</span>
+              </div>
+              <div class="telemetry-latest-value">
+                <span class="stat-hint">Suhu terkini</span>
+                <strong>${formatTemp(telemetryBox.current_temp_c)}</strong>
+              </div>
+              <span class="badge ${getBoxHealthBadge(telemetryBox).badge}">${escapeHtml(getBoxHealthBadge(telemetryBox).label)}</span>
+            </div>
+            <div class="telemetry-chart-wrap" id="temperatureTelemetryChart">
+              ${buildTemperatureChartSvg(telemetryLogs, telemetryBox.min_safe_temp_c, telemetryBox.max_safe_temp_c)}
+            </div>
+            <p class="telemetry-chart-caption">
+              ${telemetryLogs.length > 0
+                ? `${telemetryLogs.length} pembacaan terakhir · Data diperbarui saat pembacaan sensor diterima.`
+                : 'Belum ada catatan suhu untuk kotak ini.'}
+            </p>
+          `
+          : '<div class="empty-state">Belum ada kotak pendingin yang tersedia untuk dipantau.</div>'
+        }
+      </section>
 
       ${filteredBoxes.length === 0
         ? '<div class="card"><div class="empty-state">Belum ada kotak pendingin yang berada dalam pantauan Anda.</div></div>'
@@ -181,6 +244,17 @@ export async function renderTemperatureMonitorView(container) {
       </div>
     `;
 
+    container.querySelector('#temperatureSensorSelect')?.addEventListener('change', (event) => {
+      selectedTelemetryBoxId = Number(event.currentTarget.value);
+      renderTemperatureMonitorView(container);
+    });
+
+    container.querySelector('#exportTemperatureCsvBtn')?.addEventListener('click', () => {
+      if (telemetryBox && telemetryLogs.length > 0) {
+        exportTemperatureCsv(telemetryBox, telemetryLogs);
+      }
+    });
+
     container.querySelectorAll('.btn-box-history').forEach((btn) => {
       btn.addEventListener('click', () => openBoxHistoryModal(Number(btn.dataset.boxId)));
     });
@@ -212,6 +286,7 @@ export async function renderTemperatureMonitorView(container) {
       openBoxHistoryModal(targetId);
     }
   } catch (err) {
+    if (currentRender !== renderSequence) return;
     container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
   }
 }
@@ -281,44 +356,115 @@ async function openBoxHistoryModal(boxId) {
 
 function buildTemperatureChartSvg(logs, minSafe, maxSafe) {
   if (!logs || logs.length === 0) {
-    return '<div class="empty-state">Belum ada riwayat suhu untuk kotak ini.</div>';
+    return '<div class="empty-state">Belum ada data suhu untuk ditampilkan.</div>';
   }
-  const w = 620;
-  const h = 160;
-  const padLeft = 48;
-  const padRight = 24;
-  const padY = 24;
-  const temps = logs.map((l) => Number(l.temperature_c));
-  const minY = Math.min(...temps, minSafe, -2) - 2;
-  const maxY = Math.max(...temps, maxSafe, 12) + 2;
+  const points = logs
+    .map((log) => ({ ...log, temperature_c: Number(log.temperature_c) }))
+    .filter((log) => Number.isFinite(log.temperature_c));
+  if (points.length === 0) {
+    return '<div class="empty-state">Belum ada data suhu valid untuk ditampilkan.</div>';
+  }
+
+  const safeMin = Number.isFinite(Number(minSafe)) ? Number(minSafe) : 2;
+  const safeMax = Number.isFinite(Number(maxSafe)) ? Number(maxSafe) : 8;
+  const w = 760;
+  const h = 280;
+  const padLeft = 56;
+  const padRight = 22;
+  const padTop = 18;
+  const padBottom = 42;
+  const temps = points.map((log) => log.temperature_c);
+  const minY = Math.min(...temps, safeMin) - 1;
+  const maxY = Math.max(...temps, safeMax) + 1;
   const spanY = maxY - minY || 1;
 
-  const yFor = (t) => h - padY - ((t - minY) / spanY) * (h - padY * 2);
+  const yFor = (t) => h - padBottom - ((t - minY) / spanY) * (h - padTop - padBottom);
   const xFor = (idx) =>
-    logs.length === 1
+    points.length === 1
       ? (padLeft + (w - padRight)) / 2
-      : padLeft + (idx / (logs.length - 1)) * (w - padLeft - padRight);
+      : padLeft + (idx / (points.length - 1)) * (w - padLeft - padRight);
 
-  const safeTop = yFor(maxSafe);
-  const safeBottom = yFor(minSafe);
-  const points = logs.map((l, i) => `${xFor(i).toFixed(1)},${yFor(l.temperature_c).toFixed(1)}`).join(' ');
+  const safeTop = yFor(safeMax);
+  const safeBottom = yFor(safeMin);
+  const polylinePoints = points.map((log, i) => `${xFor(i).toFixed(1)},${yFor(log.temperature_c).toFixed(1)}`).join(' ');
+  const gridLines = Array.from({ length: 5 }, (_, index) => {
+    const value = minY + ((maxY - minY) * index) / 4;
+    const y = yFor(value).toFixed(1);
+    return `
+      <line x1="${padLeft}" y1="${y}" x2="${w - padRight}" y2="${y}" class="telemetry-grid-line" />
+      <text x="${padLeft - 10}" y="${Number(y) + 4}" text-anchor="end" class="telemetry-axis-label">${value.toFixed(1)}°C</text>
+    `;
+  }).join('');
+  const timeLabels = points.length === 1
+    ? [{ log: points[0], x: xFor(0) }]
+    : [0, Math.floor((points.length - 1) / 2), points.length - 1]
+      .filter((index, position, indexes) => indexes.indexOf(index) === position)
+      .map((index) => ({ log: points[index], x: xFor(index) }));
 
   return `
-    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
-      <rect x="${padLeft}" y="${safeTop}" width="${w - padLeft - padRight}" height="${Math.max(2, safeBottom - safeTop)}" fill="#dcfce7" opacity="0.85" />
-      <line x1="${padLeft}" y1="${safeTop}" x2="${w - padRight}" y2="${safeTop}" stroke="#16a34a" stroke-dasharray="4 4" />
-      <line x1="${padLeft}" y1="${safeBottom}" x2="${w - padRight}" y2="${safeBottom}" stroke="#16a34a" stroke-dasharray="4 4" />
-      <polyline fill="none" stroke="#0f766e" stroke-width="3" points="${points}" />
-      ${logs
-        .map((l, i) => {
+    <svg class="telemetry-chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Grafik suhu dengan batas aman dari ${safeMin} sampai ${safeMax} derajat Celsius">
+      <rect x="${padLeft}" y="${safeTop}" width="${w - padLeft - padRight}" height="${Math.max(2, safeBottom - safeTop)}" class="telemetry-safe-zone" />
+      ${gridLines}
+      <line x1="${padLeft}" y1="${safeTop}" x2="${w - padRight}" y2="${safeTop}" class="telemetry-limit-line telemetry-limit-high" />
+      <line x1="${padLeft}" y1="${safeBottom}" x2="${w - padRight}" y2="${safeBottom}" class="telemetry-limit-line telemetry-limit-low" />
+      <text x="${w - padRight - 4}" y="${safeTop - 6}" text-anchor="end" class="telemetry-limit-label">Batas atas ${formatTemp(safeMax)}</text>
+      <text x="${w - padRight - 4}" y="${safeBottom + 15}" text-anchor="end" class="telemetry-limit-label">Batas bawah ${formatTemp(safeMin)}</text>
+      <polyline fill="none" class="telemetry-temperature-line" points="${polylinePoints}" />
+      ${points
+        .map((log, i) => {
           const cx = xFor(i).toFixed(1);
-          const cy = yFor(l.temperature_c).toFixed(1);
-          const fill = l.is_breach ? '#dc2626' : '#0f766e';
-          return `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${fill}" />`;
+          const cy = yFor(log.temperature_c).toFixed(1);
+          const isSafe = log.temperature_c >= safeMin && log.temperature_c <= safeMax;
+          const tooltip = `${formatTelemetryTime(log.recorded_at)} - ${formatTemp(log.temperature_c)} - ${isSafe ? 'Suhu Optimal' : 'Suhu di luar batas aman'}`;
+          return `<circle cx="${cx}" cy="${cy}" r="4.5" class="telemetry-data-point ${isSafe ? '' : 'is-breach'}" tabindex="0" role="img" aria-label="${escapeHtml(tooltip)}"><title>${escapeHtml(tooltip)}</title></circle>`;
         })
         .join('')}
-      <text x="6" y="${safeTop + 4}" font-size="11" fill="#166534">${maxSafe}°C</text>
-      <text x="6" y="${safeBottom + 4}" font-size="11" fill="#166534">${minSafe}°C</text>
+      ${timeLabels
+        .map(({ log, x }) => `<text x="${x.toFixed(1)}" y="${h - 12}" text-anchor="middle" class="telemetry-axis-label">${escapeHtml(formatTelemetryTimeShort(log.recorded_at))}</text>`)
+        .join('')}
     </svg>
   `;
+}
+
+function formatTelemetryTime(value) {
+  const rawValue = String(value || '');
+  const normalizedValue = rawValue.includes('T') ? rawValue : `${rawValue.replace(' ', 'T')}Z`;
+  const date = new Date(normalizedValue);
+  if (Number.isNaN(date.getTime())) return `${String(value || '-')} WIB`;
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).format(date);
+  return `${time} WIB`;
+}
+
+function formatTelemetryTimeShort(value) {
+  const time = formatTelemetryTime(value);
+  return time.replace(' WIB', '');
+}
+
+function exportTemperatureCsv(box, logs) {
+  const headers = ['Waktu', 'Kode Kotak', 'Suhu (°C)', 'Batas Bawah (°C)', 'Batas Atas (°C)', 'Status', 'Catatan'];
+  const rows = logs.map((log) => [
+    log.recorded_at || '',
+    box.box_code || '',
+    Number(log.temperature_c).toFixed(1),
+    box.min_safe_temp_c,
+    box.max_safe_temp_c,
+    Number(log.is_breach) === 1 ? 'Di luar batas aman' : 'Suhu optimal',
+    log.note || log.recorded_by || ''
+  ]);
+  const escapeCsv = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const content = `\uFEFF${[headers, ...rows].map((row) => row.map(escapeCsv).join(',')).join('\r\n')}`;
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `suhu-${String(box.box_code || 'kotak').replace(/[^a-z0-9_-]/gi, '-')}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
