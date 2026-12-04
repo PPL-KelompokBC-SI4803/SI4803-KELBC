@@ -82,7 +82,7 @@ export async function renderOrderVaccinesView(container) {
     });
 
     container.querySelector('#openRequisitionModalBtn')?.addEventListener('click', () => {
-      openRequisitionModal(vaccines, stockByVax, () => renderOrderVaccinesView(container));
+      openRequisitionModal(vaccines, () => renderOrderVaccinesView(container));
     });
 
     const host = document.getElementById('orderTabBody');
@@ -271,11 +271,12 @@ function getTodayIso() {
   return `${year}-${month}-${day}`;
 }
 
-function openRequisitionModal(vaccines, stockByVax, refreshFn) {
+function openRequisitionModal(vaccines, refreshFn) {
   const facility = (state.catalog.facilities || []).find(
     (item) => item.id === state.user?.facility_id
   );
   const facilityName = state.user?.facility_name || facility?.name || 'Puskesmas';
+  const facilityPhone = facility?.phone || '';
   const regionId = state.user?.region_id || facility?.region_id;
   const warehouses = (state.catalog.warehouses || []).filter(
     (warehouse) => warehouse.region_id === regionId
@@ -304,7 +305,7 @@ function openRequisitionModal(vaccines, stockByVax, refreshFn) {
           </div>
           <div class="form-group">
             <label class="form-label" for="requisitionPhone">Nomor Kontak</label>
-            <input id="requisitionPhone" class="form-control" type="tel" placeholder="Contoh: 081234567890" required />
+            <input id="requisitionPhone" class="form-control" type="tel" value="${escapeHtml(facilityPhone)}" placeholder="Contoh: 081234567890" required />
           </div>
           <div class="form-group">
             <label class="form-label" for="requisitionWarehouse">Target Gudang Penyuplai Regional</label>
@@ -394,13 +395,6 @@ function openRequisitionModal(vaccines, stockByVax, refreshFn) {
         `;
         tbody.appendChild(tr);
         tr.querySelector('.requisition-remove-row').addEventListener('click', () => {
-          if (tbody.children.length === 1) {
-            tr.querySelector('.requisition-vaccine').value = '';
-            tr.querySelector('.requisition-physical-stock').value = '0';
-            tr.querySelector('.requisition-dose').value = '200';
-            tr.querySelector('.requisition-reason').value = '';
-            return;
-          }
           tr.remove();
         });
       };
@@ -424,6 +418,11 @@ function openRequisitionModal(vaccines, stockByVax, refreshFn) {
         const rows = Array.from(tbody.querySelectorAll('tr'));
         const items = [];
 
+        if (rows.length === 0) {
+          errorBox.textContent = 'Tambahkan minimal satu jenis vaksin sebelum mengirim permohonan.';
+          errorBox.classList.remove('hidden');
+          return;
+        }
         if (!officerName || !phone || !warehouseId || !neededDate) {
           errorBox.textContent = 'Lengkapi nama petugas, nomor kontak, gudang penyuplai, dan tanggal kebutuhan.';
           errorBox.classList.remove('hidden');
@@ -469,7 +468,7 @@ function openRequisitionModal(vaccines, stockByVax, refreshFn) {
               requester_phone: phone,
               needed_date: neededDate,
               warehouse_id: warehouseId,
-              urgency: items.length > 0 && Number(items[0].physical_stock_doses) === 0 ? 'mendesak' : 'biasa',
+              urgency: 'biasa',
               notes,
               items
             })
@@ -530,7 +529,8 @@ function renderTrackOrders(host, orders, refreshFn) {
             <div>
               <h3 class="card-title" style="margin-bottom:4px;">${escapeHtml(o.order_number)}</h3>
               <div class="stat-hint">Diajukan ${formatDateTimeId(o.created_at)} • Gudang: ${escapeHtml(o.warehouse_name)}</div>
-              ${o.needed_date ? `<div class="stat-hint">Diharapkan tiba: ${escapeHtml(formatDateId(o.needed_date))}${o.requester_name ? ` • Pemohon: ${escapeHtml(o.requester_name)}` : ''}</div>` : ''}
+              ${o.needed_date ? `<div class="stat-hint">Diharapkan tiba: ${escapeHtml(formatDateId(o.needed_date))}</div>` : ''}
+              ${o.requester_name ? `<div class="stat-hint">Pemohon: ${escapeHtml(o.requester_name)}${o.requester_phone ? ` • ${escapeHtml(o.requester_phone)}` : ''}</div>` : ''}
             </div>
             <span class="badge ${st.badge}">${escapeHtml(st.label)}</span>
           </div>

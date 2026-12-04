@@ -533,6 +533,48 @@ async function run() {
       }, tokens.prodBio);
       assert.equal(mfgPackWhBatch.status, 403);
 
+      const invalidReqDate = await api('POST', '/requisitions', {
+        requester_name: 'Sri Wahyuni',
+        requester_phone: '031-8281234',
+        needed_date: '2027-02-31',
+        warehouse_id: 1,
+        items: [{
+          vaccine_id: 1,
+          requested_doses: 100,
+          physical_stock_doses: 40,
+          need_reason: 'Stok Menipis'
+        }]
+      }, tokens.pkmWnk);
+      assert.equal(invalidReqDate.status, 400);
+
+      const invalidReqPhone = await api('POST', '/requisitions', {
+        requester_name: 'Sri Wahyuni',
+        requester_phone: '+++++++++',
+        needed_date: '2027-06-15',
+        warehouse_id: 1,
+        items: [{
+          vaccine_id: 1,
+          requested_doses: 100,
+          physical_stock_doses: 40,
+          need_reason: 'Stok Menipis'
+        }]
+      }, tokens.pkmWnk);
+      assert.equal(invalidReqPhone.status, 400);
+
+      const foreignReqWarehouse = await api('POST', '/requisitions', {
+        requester_name: 'Sri Wahyuni',
+        requester_phone: '031-8281234',
+        needed_date: '2027-06-15',
+        warehouse_id: 2,
+        items: [{
+          vaccine_id: 1,
+          requested_doses: 100,
+          physical_stock_doses: 40,
+          need_reason: 'Stok Menipis'
+        }]
+      }, tokens.pkmWnk);
+      assert.equal(foreignReqWarehouse.status, 400);
+
       // Stationary warehouse fridge (penyimpanan_gudang) rejected from outbound pack-and-dispatch -> 422
       const reqOrd = await api('POST', '/requisitions', {
         urgency: 'biasa',
