@@ -536,8 +536,22 @@ async function run() {
       // Stationary warehouse fridge (penyimpanan_gudang) rejected from outbound pack-and-dispatch -> 422
       const reqOrd = await api('POST', '/requisitions', {
         urgency: 'biasa',
-        items: [{ vaccine_id: 1, requested_doses: 100 }]
+        requester_name: 'Sri Wahyuni',
+        requester_phone: '031-8281234',
+        needed_date: '2027-06-15',
+        warehouse_id: 1,
+        items: [{
+          vaccine_id: 1,
+          requested_doses: 100,
+          physical_stock_doses: 40,
+          need_reason: 'Stok Menipis'
+        }]
       }, tokens.pkmWnk);
+      assert.equal(reqOrd.status, 201);
+      assert.equal(reqOrd.body.data.requester_name, 'Sri Wahyuni');
+      assert.equal(reqOrd.body.data.needed_date, '2027-06-15');
+      assert.equal(reqOrd.body.data.items[0].physical_stock_doses, 40);
+      assert.equal(reqOrd.body.data.items[0].need_reason, 'Stok Menipis');
       const reqId = reqOrd.body.data.id;
       await api('PATCH', `/requisitions/${reqId}/review`, { decision: 'approve' }, tokens.dinkes1);
       const reqItemId = reqOrd.body.data.items[0].id;

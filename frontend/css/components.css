@@ -870,6 +870,29 @@ textarea.form-control {
   overflow: hidden;
 }
 
+.modal-dialog:has(#requisitionForm) {
+  max-width: 980px;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.table-wrap .data-table {
+  min-width: 760px;
+}
+
+.requisition-vaccine,
+.requisition-reason {
+  min-width: 180px;
+}
+
+.requisition-physical-stock,
+.requisition-dose {
+  min-width: 120px;
+}
+
 .modal-header {
   padding: 16px 20px;
   background: var(--bg-muted);

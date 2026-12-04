@@ -250,6 +250,9 @@ function createSchema() {
       region_id INTEGER NOT NULL REFERENCES regions(id),
       warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
       requested_by_user_id INTEGER NOT NULL REFERENCES users(id),
+      requester_name VARCHAR(150),
+      requester_phone VARCHAR(32),
+      needed_date DATE,
       urgency VARCHAR(24) NOT NULL DEFAULT 'biasa',
       status VARCHAR(32) NOT NULL DEFAULT 'menunggu_persetujuan',
       notes TEXT,
@@ -266,6 +269,8 @@ function createSchema() {
       requisition_id INTEGER NOT NULL REFERENCES requisitions(id) ON DELETE CASCADE,
       vaccine_id INTEGER NOT NULL REFERENCES vaccines(id),
       requested_doses INTEGER NOT NULL CHECK(requested_doses > 0),
+      physical_stock_doses INTEGER NOT NULL DEFAULT 0 CHECK(physical_stock_doses >= 0),
+      need_reason VARCHAR(32),
       approved_doses INTEGER,
       allocated_doses INTEGER NOT NULL DEFAULT 0
     );
@@ -418,12 +423,34 @@ function createSchema() {
   `);
 }
 
+function ensurePbi11Columns() {
+  const requisitionColumns = db.prepare('PRAGMA table_info(requisitions)').all().map((column) => column.name);
+  if (!requisitionColumns.includes('requester_name')) {
+    db.exec('ALTER TABLE requisitions ADD COLUMN requester_name VARCHAR(150)');
+  }
+  if (!requisitionColumns.includes('requester_phone')) {
+    db.exec('ALTER TABLE requisitions ADD COLUMN requester_phone VARCHAR(32)');
+  }
+  if (!requisitionColumns.includes('needed_date')) {
+    db.exec('ALTER TABLE requisitions ADD COLUMN needed_date DATE');
+  }
+
+  const requisitionItemColumns = db.prepare('PRAGMA table_info(requisition_items)').all().map((column) => column.name);
+  if (!requisitionItemColumns.includes('physical_stock_doses')) {
+    db.exec('ALTER TABLE requisition_items ADD COLUMN physical_stock_doses INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!requisitionItemColumns.includes('need_reason')) {
+    db.exec('ALTER TABLE requisition_items ADD COLUMN need_reason VARCHAR(32)');
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 21-table production schema...');
     dropAllTables();
   }
   createSchema();
+  ensurePbi11Columns();
 }
 
 module.exports = {

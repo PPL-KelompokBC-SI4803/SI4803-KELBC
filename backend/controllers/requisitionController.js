@@ -192,6 +192,42 @@ function createRequisition(req, res) {
 
   const urgency = body.urgency === 'mendesak' ? 'mendesak' : 'biasa';
   const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+  const requesterName = typeof body.requester_name === 'string'
+    ? body.requester_name.trim()
+    : (user.name || '');
+  const requesterPhone = typeof body.requester_phone === 'string'
+    ? body.requester_phone.trim()
+    : (facility.phone || '');
+  let neededDate = typeof body.needed_date === 'string' ? body.needed_date.trim() : '';
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  if (!neededDate) neededDate = todayIso;
+  const requestedWarehouseId = body.warehouse_id !== undefined
+    ? Number(body.warehouse_id)
+    : Number(facility.default_warehouse_id);
+
+  if (!requesterName) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Nama petugas pemohon wajib diisi.');
+  }
+  if (!requesterPhone) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Nomor kontak petugas wajib diisi.');
+  }
+  if (!/^[0-9+\-\s]{8,20}$/.test(requesterPhone)) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Format nomor kontak petugas tidak valid.');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(neededDate)) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Tanggal kebutuhan dosis wajib dipilih.');
+  }
+  if (neededDate < todayIso) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Tanggal kebutuhan tidak boleh sebelum hari ini.');
+  }
+
+  const targetWarehouse = db.prepare(
+    'SELECT id, region_id, name FROM warehouses WHERE id = ? AND is_active = 1'
+  ).get(requestedWarehouseId);
+  if (!targetWarehouse || targetWarehouse.region_id !== facility.region_id) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Gudang penyuplai harus berada pada wilayah Puskesmas.');
+  }
   const replacementForId = body.replacement_for_order_id ? Number(body.replacement_for_order_id) : null;
 
   if (replacementForId) {
@@ -213,14 +249,32 @@ function createRequisition(req, res) {
   for (const item of body.items) {
     const vaccineId = Number(item.vaccine_id);
     const requestedDoses = Number(item.requested_doses);
+    const physicalStockDoses = item.physical_stock_doses === undefined
+      ? 0
+      : Number(item.physical_stock_doses);
+    const needReason = typeof item.need_reason === 'string' && item.need_reason.trim()
+      ? item.need_reason.trim()
+      : 'Imunisasi Rutin';
+    const allowedReasons = ['Imunisasi Rutin', 'Crash Program', 'Stok Menipis'];
     if (!Number.isInteger(vaccineId) || vaccineId <= 0 || !Number.isInteger(requestedDoses) || requestedDoses <= 0) {
       return sendError(res, 400, 'ERR_BAD_REQUEST', 'Setiap jenis vaksin harus memiliki jumlah dosis bulat lebih dari 0.');
+    }
+    if (!Number.isInteger(physicalStockDoses) || physicalStockDoses < 0) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Sisa stok fisik harus berupa bilangan 0 atau lebih.');
+    }
+    if (!allowedReasons.includes(needReason)) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Alasan kebutuhan vaksin wajib dipilih.');
     }
     const vax = db.prepare('SELECT id, name FROM vaccines WHERE id = ? AND is_active = 1').get(vaccineId);
     if (!vax) {
       return sendError(res, 404, 'ERR_NOT_FOUND', `Jenis vaksin #${vaccineId} tidak ditemukan.`);
     }
-    mergedItems.set(vaccineId, (mergedItems.get(vaccineId) || 0) + requestedDoses);
+    const current = mergedItems.get(vaccineId);
+    mergedItems.set(vaccineId, {
+      requested_doses: (current?.requested_doses || 0) + requestedDoses,
+      physical_stock_doses: physicalStockDoses,
+      need_reason: needReason
+    });
   }
 
   let createdOrder;
@@ -232,15 +286,19 @@ function createRequisition(req, res) {
       .prepare(`
         INSERT INTO requisitions (
           order_number, facility_id, region_id, warehouse_id, requested_by_user_id,
+          requester_name, requester_phone, needed_date,
           urgency, status, notes, replacement_for_order_id
-        ) VALUES (?, ?, ?, ?, ?, ?, 'menunggu_persetujuan', ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_persetujuan', ?, ?)
       `)
       .run(
         orderNumber,
         facility.id,
         facility.region_id,
-        facility.default_warehouse_id,
+        targetWarehouse.id,
         user.id,
+        requesterName,
+        requesterPhone,
+        neededDate,
         urgency,
         notes || null,
         replacementForId
@@ -248,11 +306,20 @@ function createRequisition(req, res) {
 
     const reqId = info.lastInsertRowid;
     const insertItem = db.prepare(`
-      INSERT INTO requisition_items (requisition_id, vaccine_id, requested_doses, approved_doses, allocated_doses)
-      VALUES (?, ?, ?, NULL, 0)
+      INSERT INTO requisition_items (
+        requisition_id, vaccine_id, requested_doses, physical_stock_doses,
+        need_reason, approved_doses, allocated_doses
+      )
+      VALUES (?, ?, ?, ?, ?, NULL, 0)
     `);
-    for (const [vaccineId, doses] of mergedItems.entries()) {
-      insertItem.run(reqId, vaccineId, doses);
+    for (const [vaccineId, line] of mergedItems.entries()) {
+      insertItem.run(
+        reqId,
+        vaccineId,
+        line.requested_doses,
+        line.physical_stock_doses,
+        line.need_reason
+      );
     }
 
     const row = db

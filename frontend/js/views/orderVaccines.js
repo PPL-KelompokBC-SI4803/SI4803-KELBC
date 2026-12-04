@@ -5,6 +5,7 @@ import {
   formatDoses,
   formatTemp,
   formatDateTimeId,
+  formatDateId,
   REQUISITION_STATUS_MAP
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
@@ -56,6 +57,9 @@ export async function renderOrderVaccinesView(container) {
           <h2 class="section-title">Pesan Vaksin untuk ${escapeHtml(state.user?.facility_name || 'Puskesmas')}</h2>
           <p class="section-subtitle">Pilih vaksin yang tersedia di gudang wilayah Anda, masukkan ke keranjang, lalu kirim pesanan</p>
         </div>
+        <button type="button" id="openRequisitionModalBtn" class="btn btn-primary">
+          Ajukan Permohonan Pasokan
+        </button>
       </div>
 
       <div class="tab-strip">
@@ -75,6 +79,10 @@ export async function renderOrderVaccinesView(container) {
         activeOrderTab = btn.dataset.orderTab;
         renderOrderVaccinesView(container);
       });
+    });
+
+    container.querySelector('#openRequisitionModalBtn')?.addEventListener('click', () => {
+      openRequisitionModal(vaccines, stockByVax, () => renderOrderVaccinesView(container));
     });
 
     const host = document.getElementById('orderTabBody');
@@ -255,6 +263,232 @@ function renderCatalogAndCart(host, vaccines, stockByVax, refreshFn) {
   });
 }
 
+function getTodayIso() {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function openRequisitionModal(vaccines, stockByVax, refreshFn) {
+  const facility = (state.catalog.facilities || []).find(
+    (item) => item.id === state.user?.facility_id
+  );
+  const facilityName = state.user?.facility_name || facility?.name || 'Puskesmas';
+  const regionId = state.user?.region_id || facility?.region_id;
+  const warehouses = (state.catalog.warehouses || []).filter(
+    (warehouse) => warehouse.region_id === regionId
+  );
+  const defaultWarehouseId =
+    state.user?.facility_default_warehouse_id ||
+    facility?.default_warehouse_id ||
+    warehouses[0]?.id;
+
+  const vaccineOptions = vaccines
+    .map((vaccine) => `<option value="${vaccine.id}">${escapeHtml(vaccine.name)}</option>`)
+    .join('');
+
+  openModal({
+    title: 'Formulir Permohonan Pasokan Vaksin Faskes',
+    bodyHtml: `
+      <form id="requisitionForm" novalidate>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="requisitionFacilityName">Nama Puskesmas</label>
+            <input id="requisitionFacilityName" class="form-control" value="${escapeHtml(facilityName)}" readonly />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="requisitionOfficerName">Nama Petugas</label>
+            <input id="requisitionOfficerName" class="form-control" value="${escapeHtml(state.user?.name || '')}" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="requisitionPhone">Nomor Kontak</label>
+            <input id="requisitionPhone" class="form-control" type="tel" placeholder="Contoh: 081234567890" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="requisitionWarehouse">Target Gudang Penyuplai Regional</label>
+            <select id="requisitionWarehouse" class="form-control" required>
+              ${warehouses
+                .map((warehouse) => `
+                  <option value="${warehouse.id}" ${warehouse.id === defaultWarehouseId ? 'selected' : ''}>
+                    ${escapeHtml(warehouse.name)}
+                  </option>
+                `)
+                .join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="requisitionNeededDate">Tanggal Kebutuhan Diharapkan Tiba</label>
+            <input id="requisitionNeededDate" class="form-control" type="date" min="${getTodayIso()}" required />
+          </div>
+        </div>
+
+        <div style="margin-top:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
+            <div>
+              <div class="form-label">Item Permintaan</div>
+              <div class="stat-hint">Tambahkan satu baris untuk setiap jenis vaksin.</div>
+            </div>
+            <button type="button" id="addRequisitionItemBtn" class="btn btn-secondary">+ Tambah Vaksin</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Jenis Vaksin</th>
+                  <th>Sisa Stok Fisik</th>
+                  <th>Jumlah Diajukan</th>
+                  <th>Alasan Kebutuhan</th>
+                  <th aria-label="Aksi"></th>
+                </tr>
+              </thead>
+              <tbody id="requisitionItemsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top:14px;">
+          <label class="form-label" for="requisitionNotes">Catatan Tambahan (Opsional)</label>
+          <textarea id="requisitionNotes" class="form-control" rows="3" placeholder="Tambahkan informasi pendukung untuk peninjauan."></textarea>
+        </div>
+        <div id="requisitionFormError" class="inline-alert danger hidden" role="alert"></div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" id="cancelRequisitionBtn" class="btn btn-secondary">Batal</button>
+      <button type="submit" form="requisitionForm" id="submitRequisitionBtn" class="btn btn-primary">Kirim Permohonan</button>
+    `,
+    onMount: (host) => {
+      const tbody = host.querySelector('#requisitionItemsBody');
+      let itemIndex = 0;
+
+      const addItemRow = () => {
+        const rowIndex = itemIndex++;
+        const tr = document.createElement('tr');
+        tr.dataset.itemIndex = String(rowIndex);
+        tr.innerHTML = `
+          <td>
+            <select class="form-control requisition-vaccine" required>
+              <option value="">Pilih vaksin</option>
+              ${vaccineOptions}
+            </select>
+          </td>
+          <td>
+            <input class="form-control requisition-physical-stock" type="number" min="0" step="1" value="0" required />
+          </td>
+          <td>
+            <input class="form-control requisition-dose" type="number" min="1" step="1" value="200" required />
+          </td>
+          <td>
+            <select class="form-control requisition-reason" required>
+              <option value="">Pilih alasan</option>
+              <option value="Imunisasi Rutin">Imunisasi Rutin</option>
+              <option value="Crash Program">Crash Program</option>
+              <option value="Stok Menipis">Stok Menipis</option>
+            </select>
+          </td>
+          <td>
+            <button type="button" class="btn btn-secondary requisition-remove-row" aria-label="Hapus item">Hapus</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+        tr.querySelector('.requisition-remove-row').addEventListener('click', () => {
+          if (tbody.children.length === 1) {
+            tr.querySelector('.requisition-vaccine').value = '';
+            tr.querySelector('.requisition-physical-stock').value = '0';
+            tr.querySelector('.requisition-dose').value = '200';
+            tr.querySelector('.requisition-reason').value = '';
+            return;
+          }
+          tr.remove();
+        });
+      };
+
+      addItemRow();
+      host.querySelector('#addRequisitionItemBtn').addEventListener('click', addItemRow);
+      host.querySelector('#cancelRequisitionBtn').addEventListener('click', closeModal);
+
+      host.querySelector('#requisitionForm').addEventListener('submit', async (event) => {
+        event.preventDefault();
+
+        const errorBox = host.querySelector('#requisitionFormError');
+        errorBox.classList.add('hidden');
+        errorBox.textContent = '';
+
+        const officerName = host.querySelector('#requisitionOfficerName').value.trim();
+        const phone = host.querySelector('#requisitionPhone').value.trim();
+        const warehouseId = Number(host.querySelector('#requisitionWarehouse').value);
+        const neededDate = host.querySelector('#requisitionNeededDate').value;
+        const notes = host.querySelector('#requisitionNotes').value.trim();
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        const items = [];
+
+        if (!officerName || !phone || !warehouseId || !neededDate) {
+          errorBox.textContent = 'Lengkapi nama petugas, nomor kontak, gudang penyuplai, dan tanggal kebutuhan.';
+          errorBox.classList.remove('hidden');
+          return;
+        }
+
+        const selectedVaccines = new Set();
+        for (const row of rows) {
+          const vaccineId = Number(row.querySelector('.requisition-vaccine').value);
+          const physicalStock = Number(row.querySelector('.requisition-physical-stock').value);
+          const doses = Number(row.querySelector('.requisition-dose').value);
+          const reason = row.querySelector('.requisition-reason').value;
+
+          if (!vaccineId || !Number.isInteger(physicalStock) || physicalStock < 0 ||
+              !Number.isInteger(doses) || doses <= 0 || !reason) {
+            errorBox.textContent = 'Setiap item wajib memiliki vaksin, stok fisik 0 atau lebih, dosis lebih dari 0, dan alasan kebutuhan.';
+            errorBox.classList.remove('hidden');
+            return;
+          }
+          if (selectedVaccines.has(vaccineId)) {
+            errorBox.textContent = 'Jenis vaksin yang sama tidak boleh ditambahkan lebih dari satu kali.';
+            errorBox.classList.remove('hidden');
+            return;
+          }
+          selectedVaccines.add(vaccineId);
+          items.push({
+            vaccine_id: vaccineId,
+            requested_doses: doses,
+            physical_stock_doses: physicalStock,
+            need_reason: reason
+          });
+        }
+
+        const submitBtn = host.querySelector('#submitRequisitionBtn');
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Mengirim...';
+
+        try {
+          const response = await apiRequest('/requisitions', {
+            method: 'POST',
+            body: JSON.stringify({
+              requester_name: officerName,
+              requester_phone: phone,
+              needed_date: neededDate,
+              warehouse_id: warehouseId,
+              urgency: items.length > 0 && Number(items[0].physical_stock_doses) === 0 ? 'mendesak' : 'biasa',
+              notes,
+              items
+            })
+          });
+          closeModal();
+          activeOrderTab = 'track';
+          showToast('Permohonan Berhasil Dikirim', response.message, 'sukses');
+          refreshFn();
+        } catch (err) {
+          errorBox.textContent = err.message;
+          errorBox.classList.remove('hidden');
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Kirim Permohonan';
+        }
+      });
+    }
+  });
+}
+
 function getStepIndex(status) {
   const map = {
     menunggu_persetujuan: 0,
@@ -296,13 +530,20 @@ function renderTrackOrders(host, orders, refreshFn) {
             <div>
               <h3 class="card-title" style="margin-bottom:4px;">${escapeHtml(o.order_number)}</h3>
               <div class="stat-hint">Diajukan ${formatDateTimeId(o.created_at)} • Gudang: ${escapeHtml(o.warehouse_name)}</div>
+              ${o.needed_date ? `<div class="stat-hint">Diharapkan tiba: ${escapeHtml(formatDateId(o.needed_date))}${o.requester_name ? ` • Pemohon: ${escapeHtml(o.requester_name)}` : ''}</div>` : ''}
             </div>
             <span class="badge ${st.badge}">${escapeHtml(st.label)}</span>
           </div>
 
           <div style="margin:10px 0;">
             ${(o.items || [])
-              .map((i) => `<span class="badge badge-neutral" style="margin-right:6px;">${escapeHtml(i.vaccine_name)}: ${formatDoses(i.approved_doses || i.requested_doses)}</span>`)
+              .map((i) => `
+                <span class="badge badge-neutral" style="margin-right:6px;margin-bottom:6px;">
+                  ${escapeHtml(i.vaccine_name)}: ${formatDoses(i.approved_doses || i.requested_doses)}
+                  ${i.need_reason ? ` • ${escapeHtml(i.need_reason)}` : ''}
+                  ${Number.isInteger(i.physical_stock_doses) ? ` • Stok fisik ${formatDoses(i.physical_stock_doses)}` : ''}
+                </span>
+              `)
               .join('')}
           </div>
 
