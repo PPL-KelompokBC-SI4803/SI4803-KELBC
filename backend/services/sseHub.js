@@ -65,6 +65,24 @@ function broadcastOrderUpdate(scopeMatcher, payload) {
   }
 }
 
+/**
+ * Sync or terminate open SSE streams when an admin updates a user's approval status or entity scope.
+ */
+function syncUserStream(userId, updatedUser) {
+  for (const client of Array.from(clients)) {
+    if (client.user && client.user.id === userId) {
+      if (!updatedUser || updatedUser.status !== 'approved') {
+        try {
+          client.res.end();
+        } catch (_) {}
+        clients.delete(client);
+      } else {
+        client.user = updatedUser;
+      }
+    }
+  }
+}
+
 function closeAllClients() {
   for (const client of Array.from(clients)) {
     try {
@@ -81,5 +99,6 @@ module.exports = {
   broadcastAlarmEvent,
   pushNotificationToUser,
   broadcastOrderUpdate,
+  syncUserStream,
   closeAllClients
 };

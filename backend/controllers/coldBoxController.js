@@ -8,7 +8,10 @@ const {
   validateVaccinesCompatibility,
   recalculateBoxSafeRange,
   hydrateBoxes,
-  getBoxWithMetaByIdOrCode
+  getBoxWithMetaByIdOrCode,
+  getLocalTodayIso,
+  isBatchExpired,
+  assertBoxHealthyForPacking
 } = require('../services/boxService');
 const {
   createNotificationsForUsers,
@@ -207,30 +210,27 @@ function packColdBox(req, res) {
     );
   }
 
-  if (box.health_status === 'terkarantina') {
+  if (user.role === 'produsen' || !box.warehouse_id) {
     return sendError(
       res,
-      422,
-      'ERR_QUARANTINED_BATCH_BLOCKED',
-      'Kotak pendingin sedang berstatus terkarantina dan tidak dapat diisi vaksin baru.'
+      403,
+      'ERR_FORBIDDEN_SCOPE',
+      'Pengisian batch gudang hanya diperbolehkan untuk kotak pendingin milik gudang yang sesuai.'
     );
   }
 
-  if (box.health_status === 'bahaya') {
+  try {
+    assertBoxHealthyForPacking(box);
+  } catch (err) {
+    return sendError(res, err.status || 422, err.error_code || 'ERR_DOMAIN_VALIDATION', err.message);
+  }
+
+  if (box.custody_type !== 'warehouse' || box.active_shipment_id) {
     return sendError(
       res,
       422,
       'ERR_DOMAIN_VALIDATION',
-      `Kotak pendingin ${box.box_code} sedang berstatus bahaya suhu dan tidak dapat diisi vaksin baru.`
-    );
-  }
-
-  if (box.custody_type === 'in_transit' || box.active_shipment_id) {
-    return sendError(
-      res,
-      422,
-      'ERR_DOMAIN_VALIDATION',
-      'Kotak pendingin sedang dalam pengiriman dan tidak dapat dikemas ulang.'
+      'Kotak pendingin sedang dalam pengiriman atau tidak berada di gudang sehingga tidak dapat dikemas ulang.'
     );
   }
 
@@ -244,12 +244,21 @@ function packColdBox(req, res) {
     );
   }
 
+  const todayIso = getLocalTodayIso();
   let updatedBox;
   db.transaction(() => {
     const existingItems = getActiveBoxItems(box.id);
     const stagedBatches = [];
 
     for (const rawItem of body.items) {
+      if (
+        !rawItem ||
+        typeof rawItem !== 'object' ||
+        typeof rawItem.batch_id === 'boolean' ||
+        typeof rawItem.quantity_doses === 'boolean'
+      ) {
+        throw new AppError(400, 'ERR_BAD_REQUEST', 'Format item pengemasan kotak pendingin tidak valid.');
+      }
       const batchId = Number(rawItem.batch_id);
       const qty = Number(rawItem.quantity_doses);
 
@@ -299,6 +308,14 @@ function packColdBox(req, res) {
           422,
           'ERR_QUARANTINED_BATCH_BLOCKED',
           `Batch ${batch.batch_code} sedang berstatus Terkarantina dan dilarang dimasukkan ke kotak pendingin.`
+        );
+      }
+
+      if (isBatchExpired(batch, todayIso)) {
+        throw new AppError(
+          422,
+          'ERR_DOMAIN_VALIDATION',
+          `Batch ${batch.batch_code} sudah kedaluwarsa (${batch.expiry_date}) dan tidak dapat dimasukkan ke kotak pendingin.`
         );
       }
 
@@ -367,6 +384,10 @@ function packColdBox(req, res) {
   })();
 
   const [hydrated] = hydrateBoxes([updatedBox]);
+  sseHub.broadcastOrderUpdate(
+    (u) => u.role === 'dinkes' || (u.role === 'gudang' && u.warehouse_id === box.warehouse_id),
+    { type: 'box_packed', box_id: box.id, warehouse_id: box.warehouse_id }
+  );
   return sendSuccess(
     res,
     200,

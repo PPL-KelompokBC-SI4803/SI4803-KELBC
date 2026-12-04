@@ -1,6 +1,52 @@
 const { db } = require('../config/database');
 const { AppError } = require('./errors');
 
+/**
+ * Returns local calendar date formatted as YYYY-MM-DD, optionally shifted by offsetDays.
+ */
+function getLocalTodayIso(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Checks whether a batch is expired either by status or by expiry_date < todayIso.
+ */
+function isBatchExpired(batch, todayIso = getLocalTodayIso()) {
+  if (!batch) return true;
+  return batch.status === 'kedaluwarsa' || (typeof batch.expiry_date === 'string' && batch.expiry_date < todayIso);
+}
+
+/**
+ * Ensures a cold box has no quarantine, temperature danger/warning state, or open alarm before packing.
+ */
+function assertBoxHealthyForPacking(box) {
+  if (box.health_status === 'terkarantina') {
+    throw new AppError(422, 'ERR_QUARANTINED_BATCH_BLOCKED', `Kotak ${box.box_code} sedang terkarantina dan tidak dapat dipakai.`);
+  }
+  if (box.health_status !== 'normal') {
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Kotak ${box.box_code} sedang berstatus ${box.health_status === 'bahaya' ? 'bahaya suhu' : 'peringatan suhu'} dan tidak dapat dipakai.`
+    );
+  }
+  const openAlarm = db
+    .prepare("SELECT id FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui') LIMIT 1")
+    .get(box.id);
+  if (openAlarm) {
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Kotak ${box.box_code} masih memiliki peringatan suhu terbuka dan belum dapat diisi.`
+    );
+  }
+}
+
 function computeSafeRange(vaccinesList) {
   if (!vaccinesList || vaccinesList.length === 0) {
     return { min_safe_temp_c: 2.0, max_safe_temp_c: 8.0 };
@@ -194,5 +240,8 @@ module.exports = {
   recalculateBoxSafeRange,
   hydrateBoxes,
   getBoxWithMetaByIdOrCode,
-  buildRouteDisplay
+  buildRouteDisplay,
+  getLocalTodayIso,
+  isBatchExpired,
+  assertBoxHealthyForPacking
 };

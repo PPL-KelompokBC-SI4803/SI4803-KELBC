@@ -1,6 +1,7 @@
 :root {
   --primary: #0f766e;
   --primary-hover: #115e59;
+  --primary-dark: #115e59;
   --primary-soft: #f0fdfa;
   --primary-border: #99f6e4;
 
@@ -9,6 +10,7 @@
   --bg-muted: #f8fafc;
   --border-color: #cbd5e1;
   --border-soft: #e2e8f0;
+  --border-light: #f1f5f9;
 
   --text-main: #0f172a;
   --text-body: #1e293b;

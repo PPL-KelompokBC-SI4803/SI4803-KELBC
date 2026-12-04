@@ -950,8 +950,33 @@ textarea.form-control {
 }
 
 .toast-icon {
-  font-size: 18px;
-  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.toast.sukses .toast-icon {
+  color: var(--safe-text);
+}
+
+.toast.info .toast-icon {
+  color: var(--info-text);
+}
+
+.toast.peringatan .toast-icon {
+  color: var(--warn-text);
+}
+
+.toast.bahaya .toast-icon {
+  color: var(--danger-solid);
+}
+
+.btn-notif-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .toast-title {
