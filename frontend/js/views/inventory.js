@@ -5,6 +5,7 @@ import {
   formatDoses,
   formatDateId,
   formatTemp,
+  getTodayIso,
   BATCH_STATUS_MAP,
   getBoxHealthBadge
 } from '../copy.js';
@@ -13,12 +14,14 @@ import { showToast } from '../components/toast.js';
 import { openReleaseBoxQuarantineModal, openResolveBatchQuarantineModal } from '../components/quarantineModal.js';
 
 let activeInventoryTab = 'queue';
+let inventoryRenderSeq = 0;
 
 export function getActiveInventoryTab() {
   return activeInventoryTab;
 }
 
 export async function renderInventoryView(container) {
+  const seq = ++inventoryRenderSeq;
   container.innerHTML = '<div class="empty-state">Memuat stok vaksin dan antrean pengemasan...</div>';
 
   try {
@@ -27,6 +30,7 @@ export async function renderInventoryView(container) {
       apiRequest('/requisitions'),
       apiRequest('/cold-boxes')
     ]);
+    if (seq !== inventoryRenderSeq) return;
 
     const batches = batchesRes.data || [];
     const reqs = reqsRes.data || [];
@@ -137,6 +141,8 @@ function renderQueueTab(host, readyQueue, refreshFn) {
     return;
   }
 
+  const showWarehouse = state.user?.role === 'dinkes';
+
   host.innerHTML = `
     <div class="card">
       <h3 class="card-title">Antrean Pesanan Disetujui Dinas Kesehatan</h3>
@@ -159,7 +165,7 @@ function renderQueueTab(host, readyQueue, refreshFn) {
                   <td><strong>${escapeHtml(o.order_number)}</strong></td>
                   <td>
                     <strong>${escapeHtml(o.facility_name)}</strong>
-                    <div class="stat-hint">${escapeHtml(o.region_name)}</div>
+                    <div class="stat-hint">${escapeHtml(o.region_name)}${showWarehouse && o.warehouse_name ? ` • ${escapeHtml(o.warehouse_name)}` : ''}</div>
                   </td>
                   <td>
                     ${(o.items || [])
@@ -427,13 +433,23 @@ async function openPackDispatchWizard(orderId, refreshFn) {
     }
 
     const todayPlus1 = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const skippedQuarCodes = plan.plan_items.flatMap((pi) => (pi.quarantined_skipped || []).map((qb) => qb.batch_code));
+    const skippedExpCodes = plan.plan_items.flatMap((pi) => (pi.expired_skipped || []).map((eb) => eb.batch_code));
+    const skippedNoticeParts = [];
+    if (skippedQuarCodes.length > 0) {
+      skippedNoticeParts.push(`Batch terkarantina dilewati: ${skippedQuarCodes.join(', ')}`);
+    }
+    if (skippedExpCodes.length > 0) {
+      skippedNoticeParts.push(`Batch kedaluwarsa dilewati: ${skippedExpCodes.join(', ')}`);
+    }
 
     openModal({
       title: `Kemas & Kirim Pesanan ${plan.order_number}`,
       bodyHtml: `
         <div class="inline-alert info">
           <strong>Langkah 1: Pilihan Batch Otomatis (Kedaluwarsa Terdekat Didahulukan)</strong><br/>
-          Vaksin dengan tanggal kedaluwarsa paling dekat sudah dipilihkan otomatis, dan batch terkarantina dilewati.
+          Vaksin dengan tanggal kedaluwarsa paling dekat sudah dipilihkan otomatis, dan batch terkarantina maupun kedaluwarsa dilewati.
+          ${skippedNoticeParts.length > 0 ? `<div style="margin-top:4px;">${escapeHtml(skippedNoticeParts.join(' • '))}</div>` : ''}
         </div>
 
         ${hasIncompatibleItems || needsNewBox
@@ -544,6 +560,7 @@ async function openPackDispatchWizard(orderId, refreshFn) {
       onMount: () => {
         const boxById = new Map(availableBoxes.map((b) => [b.id, b]));
         const compatBanner = document.getElementById('packCompatBanner');
+        const submitBtn = document.getElementById('packSubmitBtn');
 
         function updateCompatBanner() {
           if (!compatBanner) return;
@@ -572,12 +589,15 @@ async function openPackDispatchWizard(orderId, refreshFn) {
           if (conflicts.length > 0) {
             compatBanner.className = 'inline-alert danger';
             compatBanner.textContent = `Kotak ${conflicts.join(', ')} mencampur vaksin dengan suhu penyimpanan yang tidak cocok. Pindahkan ke kotak lain yang terpisah.`;
+            if (submitBtn) submitBtn.disabled = true;
           } else if (hasIncompatibleItems) {
             compatBanner.className = 'inline-alert sukses';
             compatBanner.textContent = `Pembagian kotak sesuai: ${grouped.size} kotak pendingin terpisah siap digunakan.`;
+            if (submitBtn) submitBtn.disabled = false;
           } else {
             compatBanner.className = 'inline-alert info hidden';
             compatBanner.textContent = '';
+            if (submitBtn) submitBtn.disabled = false;
           }
         }
 
@@ -609,6 +629,15 @@ async function openPackDispatchWizard(orderId, refreshFn) {
 
         document.getElementById('packCancelBtn')?.addEventListener('click', closeModal);
         document.getElementById('packSubmitBtn')?.addEventListener('click', async () => {
+          const courierName = document.getElementById('packCourierName').value.trim();
+          const vehiclePlate = document.getElementById('packVehiclePlate').value.trim();
+          const driverPhone = document.getElementById('packDriverPhone').value.trim();
+          const etaDate = document.getElementById('packEtaDate').value;
+          if (!courierName || !vehiclePlate || !driverPhone || !etaDate) {
+            showToast('Data Pengantar Belum Lengkap', 'Mohon lengkapi nama pengantar, pelat nomor, nomor telepon, dan tanggal tiba.', 'peringatan');
+            return;
+          }
+
           const boxMap = new Map();
           document.querySelectorAll('.pack-box-select').forEach((sel) => {
             const idx = Number(sel.dataset.allocIdx);
@@ -625,10 +654,10 @@ async function openPackDispatchWizard(orderId, refreshFn) {
           const box_allocations = Array.from(boxMap.entries()).map(([box_id, items]) => ({ box_id, items }));
           const payload = {
             box_allocations,
-            courier_name: document.getElementById('packCourierName').value.trim(),
-            vehicle_plate: document.getElementById('packVehiclePlate').value.trim(),
-            driver_phone: document.getElementById('packDriverPhone').value.trim(),
-            eta_date: document.getElementById('packEtaDate').value,
+            courier_name: courierName,
+            vehicle_plate: vehiclePlate,
+            driver_phone: driverPhone,
+            eta_date: etaDate,
             delivery_note_number: document.getElementById('packDeliveryNote').value.trim() || undefined
           };
 
@@ -820,8 +849,13 @@ function openCreateBoxModal(refreshFn) {
 }
 
 function openDirectPackBoxModal(box, allBatches, refreshFn) {
+  const todayIso = getTodayIso();
   const eligible = allBatches.filter(
-    (b) => b.warehouse_id === box.warehouse_id && b.status === 'tersedia' && b.available_quantity > 0
+    (b) =>
+      b.warehouse_id === box.warehouse_id &&
+      b.status === 'tersedia' &&
+      b.available_quantity > 0 &&
+      (!b.expiry_date || b.expiry_date >= todayIso)
   );
 
   openModal({
@@ -876,6 +910,7 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
     onMount: () => {
       const batchById = new Map(eligible.map((b) => [b.id, b]));
       const compatBanner = document.getElementById('dpCompatBanner');
+      const saveBtn = document.getElementById('dpSaveBtn');
 
       function updateDirectPackCompat() {
         if (!compatBanner) return;
@@ -886,6 +921,7 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
         if (checkedBatches.length === 0) {
           compatBanner.className = 'inline-alert info hidden';
           compatBanner.textContent = '';
+          if (saveBtn) saveBtn.disabled = false;
           return;
         }
 
@@ -899,9 +935,11 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
           compatBanner.className = 'inline-alert danger';
           compatBanner.textContent =
             'Pilihan vaksin mencampur suhu penyimpanan yang tidak cocok. Pisahkan ke kotak pendingin yang berbeda.';
+          if (saveBtn) saveBtn.disabled = true;
         } else {
           compatBanner.className = 'inline-alert sukses';
           compatBanner.textContent = `Kecocokan suhu terpenuhi: rentang aman kotak ${formatTemp(effMin)} s.d. ${formatTemp(effMax)}.`;
+          if (saveBtn) saveBtn.disabled = false;
         }
       }
 
@@ -912,12 +950,21 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
       document.getElementById('dpCancelBtn')?.addEventListener('click', closeModal);
       document.getElementById('dpSaveBtn')?.addEventListener('click', async () => {
         const items = [];
-        document.querySelectorAll('.direct-pack-check:checked').forEach((chk) => {
+        for (const chk of document.querySelectorAll('.direct-pack-check:checked')) {
           const batchId = Number(chk.dataset.batchId);
+          const batch = batchById.get(batchId);
           const qtyEl = document.querySelector(`.direct-pack-qty[data-batch-id="${batchId}"]`);
           const qty = parseInt(qtyEl?.value || '0', 10);
-          if (qty > 0) items.push({ batch_id: batchId, quantity_doses: qty });
-        });
+          if (!Number.isInteger(qty) || qty <= 0) {
+            showToast('Jumlah Tidak Sesuai', `Masukkan jumlah dosis (> 0) untuk batch ${batch?.batch_code || ''}.`, 'peringatan');
+            return;
+          }
+          if (batch && qty > batch.available_quantity) {
+            showToast('Jumlah Melebihi Stok', `Batch ${batch.batch_code} hanya memiliki ${formatDoses(batch.available_quantity)}.`, 'peringatan');
+            return;
+          }
+          items.push({ batch_id: batchId, quantity_doses: qty });
+        }
         if (items.length === 0) {
           showToast('Pilih Vaksin', 'Centang minimal satu batch vaksin.', 'peringatan');
           return;

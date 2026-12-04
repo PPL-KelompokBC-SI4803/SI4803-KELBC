@@ -123,7 +123,9 @@ function createInboundBatch(req, res) {
 
   const batchCode = typeof body.batch_code === 'string' ? body.batch_code.trim().toUpperCase() : '';
   const vaccineId = Number(body.vaccine_id);
-  const requestedWarehouseId = body.warehouse_id !== undefined && body.warehouse_id !== null && body.warehouse_id !== ''
+  const hasRequestedWh =
+    body.warehouse_id !== undefined && body.warehouse_id !== null && body.warehouse_id !== '';
+  const requestedWarehouseId = hasRequestedWh && typeof body.warehouse_id !== 'boolean'
     ? Number(body.warehouse_id)
     : null;
   const quantity = Number(body.quantity);
@@ -137,13 +139,18 @@ function createInboundBatch(req, res) {
   const arrivalTemp = hasArrivalTemp ? Number(rawArrivalTemp) : NaN;
   const storageLocation = typeof body.storage_location === 'string' ? body.storage_location.trim() : '';
 
-  if (user.role === 'gudang' && requestedWarehouseId && requestedWarehouseId !== user.warehouse_id) {
-    return sendError(
-      res,
-      403,
-      'ERR_FORBIDDEN_SCOPE',
-      'Petugas Gudang hanya dapat mencatat vaksin masuk ke gudangnya sendiri.'
-    );
+  if (user.role === 'gudang' && hasRequestedWh) {
+    if (!Number.isInteger(requestedWarehouseId) || requestedWarehouseId <= 0) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID gudang tidak valid.');
+    }
+    if (requestedWarehouseId !== user.warehouse_id) {
+      return sendError(
+        res,
+        403,
+        'ERR_FORBIDDEN_SCOPE',
+        'Petugas Gudang hanya dapat mencatat vaksin masuk ke gudangnya sendiri.'
+      );
+    }
   }
 
   const targetWarehouseId = user.role === 'gudang' ? user.warehouse_id : requestedWarehouseId;
@@ -258,6 +265,11 @@ function createInboundBatch(req, res) {
       WHERE b.id = ?
     `)
     .get(info.lastInsertRowid);
+
+  sseHub.broadcastOrderUpdate(
+    (u) => u.role === 'dinkes' || (u.role === 'gudang' && u.warehouse_id === warehouse.id),
+    { type: 'batch_inbound_created', batch_id: created.id, warehouse_id: warehouse.id }
+  );
 
   return sendSuccess(
     res,

@@ -6,6 +6,7 @@ import {
   formatTemp,
   formatDateTimeId,
   formatDateId,
+  getTodayIso,
   REQUISITION_STATUS_MAP
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
@@ -261,14 +262,6 @@ function renderCatalogAndCart(host, vaccines, stockByVax, refreshFn) {
       btn.textContent = 'Kirim Pesanan Vaksin';
     }
   });
-}
-
-function getTodayIso() {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
 }
 
 function openRequisitionModal(vaccines, refreshFn) {

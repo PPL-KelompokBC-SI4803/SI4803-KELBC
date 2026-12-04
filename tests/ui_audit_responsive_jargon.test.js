@@ -490,13 +490,20 @@ async function run() {
     for (const tabSelector of ['#tabLoginBtn', '#tabRegisterBtn']) {
       await authPage.evalJs(`document.querySelector(${JSON.stringify(tabSelector)}).click()`);
       await sleep(250);
-      for (const [w, h] of [[1280, 800], [768, 900]]) {
+      for (const [w, h] of [[1280, 800], [1280, 600], [768, 900]]) {
         await authPage.setViewport(w, h);
         const m = await authPage.evalJs(`({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, t: document.body.innerText })`);
         assert.ok(m.sw <= m.iw, `Auth screen (${tabSelector}) overflow at ${w}x${h}`);
         scanBannedText(m.t, `authScreen:${tabSelector}:${w}`);
       }
     }
+    await authPage.evalJs(`document.querySelector('#tabLoginBtn').click()`);
+    await authPage.setViewport(1280, 600);
+    const foldCheck = await authPage.evalJs(`({
+      btnBottom: document.getElementById('loginSubmitBtn')?.getBoundingClientRect().bottom || 9999,
+      ih: window.innerHeight
+    })`);
+    assert.ok(foldCheck.btnBottom <= foldCheck.ih, `Primary login button must fit above the fold at 600px height (${foldCheck.btnBottom} > ${foldCheck.ih})`);
     const regProvinceCheck = await authPage.evalJs(`(function() {
       const roleEl = document.getElementById('regRole');
       roleEl.value = 'puskesmas';
@@ -789,10 +796,12 @@ async function run() {
       return {
         cls: document.getElementById('dpCompatBanner')?.className || '',
         text: document.getElementById('dpCompatBanner')?.innerText || '',
+        saveDisabled: Boolean(document.getElementById('dpSaveBtn')?.disabled),
         modalText: document.getElementById('modalHost')?.innerText || ''
       };
     })()`);
     assert.ok(dpCompatText.cls.includes('danger'), `Direct pack compat banner must warn on mixed-temp selection: ${dpCompatText.cls}`);
+    assert.equal(dpCompatText.saveDisabled, true, '#dpSaveBtn must be disabled during temperature compatibility conflict');
     scanBannedText(dpCompatText.modalText, 'openDirectPackBoxModal');
     // Uncheck Comirnaty, confirm #dpCompatBanner turns green ('sukses'), and submit via #dpSaveBtn (verifying in-flight disable & persistence)
     const dpSaveState = await gudangPage.evalJs(`(function() {
@@ -1627,6 +1636,49 @@ async function run() {
     assert.ok(pbi11ReviewDetails.includes('35 dosis'));
     assert.ok(pbi11ReviewDetails.includes('Tanggal Kebutuhan:'));
     await dinkesPage.evalJs(`document.getElementById('modalCloseBtn').click()`);
+    // 4. Logout cleanup & icon-emoji regression check
+    const logoutTestPage = await cdp.openContextPage(frontendUrl);
+    await logoutTestPage.setViewport(1280, 800);
+    await waitForSelector(logoutTestPage, '#loginIdentifier');
+    await logoutTestPage.evalJs(`(function() {
+      document.getElementById('toggleLoginPassBtn').click();
+      document.getElementById('loginIdentifier').value = 'admin.dinkes@jatimprov.go.id';
+      document.getElementById('loginPassword').value = 'Password123!';
+      document.getElementById('loginSubmitBtn').click();
+    })()`);
+    await waitForSelector(logoutTestPage, '#sidebarNav .nav-item');
+    await logoutTestPage.evalJs(`window.location.hash = '#procurement'`);
+    await sleep(350);
+    const uiIconEmojiCheck = await logoutTestPage.evalJs(`({
+      bellText: document.getElementById('notifBellBtn')?.innerText || '',
+      menuText: document.getElementById('mobileMenuBtn')?.innerText || '',
+      bellSvg: Boolean(document.querySelector('#notifBellBtn svg')),
+      menuSvg: Boolean(document.querySelector('#mobileMenuBtn svg'))
+    })`);
+    assert.equal(uiIconEmojiCheck.bellSvg, true, '#notifBellBtn must render inline SVG icon');
+    assert.equal(uiIconEmojiCheck.menuSvg, true, '#mobileMenuBtn must render inline SVG icon');
+    assert.equal(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(uiIconEmojiCheck.bellText + uiIconEmojiCheck.menuText), false, 'Topbar buttons must not contain emojis');
+
+    await logoutTestPage.evalJs(`document.getElementById('logoutBtn').click()`);
+    await sleep(300);
+    const afterLogout = await logoutTestPage.evalJs(`({
+      idVal: document.getElementById('loginIdentifier')?.value,
+      passVal: document.getElementById('loginPassword')?.value,
+      passType: document.getElementById('loginPassword')?.type,
+      toggleTxt: document.getElementById('toggleLoginPassBtn')?.innerText.trim(),
+      hash: window.location.hash,
+      viewHtml: document.getElementById('viewContainer')?.innerHTML.trim()
+    })`);
+    assert.equal(afterLogout.idVal, '', 'Logout must clear loginIdentifier');
+    assert.equal(afterLogout.passVal, '', 'Logout must clear loginPassword');
+    assert.equal(afterLogout.passType, 'password', 'Logout must reset password input type to password');
+    assert.equal(afterLogout.toggleTxt, 'Lihat Sandi', 'Logout must reset password toggle button label');
+    assert.equal(afterLogout.hash, '', 'Logout must clear URL hash');
+    assert.equal(afterLogout.viewHtml, '', 'Logout must clear hidden viewContainer DOM');
+
+    await loginPage(logoutTestPage, 'puskesmas.wonokromo@surabaya.go.id');
+    const nextUserHash = await logoutTestPage.evalJs(`window.location.hash`);
+    assert.equal(nextUserHash, '#order', 'New user logging in after logout must land on their own role home');
 
     assert.equal(prodKfPage.consoleErrors.length, 0, `Console errors on prodKf: ${prodKfPage.consoleErrors}`);
     assert.equal(prodKfPage.pageErrors.length, 0, `Page errors on prodKf: ${prodKfPage.pageErrors}`);

@@ -169,7 +169,12 @@
       <header id="topbar" class="topbar">
         <div class="topbar-left">
           <button type="button" id="mobileMenuBtn" class="btn btn-secondary btn-menu-toggle" aria-label="Buka menu navigasi">
-            ☰ Menu
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" x2="20" y1="6" y2="6" />
+              <line x1="4" x2="20" y1="12" y2="12" />
+              <line x1="4" x2="20" y1="18" y2="18" />
+            </svg>
+            <span>Menu</span>
           </button>
           <h1 id="pageTitle" class="page-title">VaxChain ID</h1>
         </div>
@@ -194,7 +199,13 @@
 
           <div class="notif-wrapper">
             <button type="button" id="notifBellBtn" class="btn btn-secondary btn-notif" aria-label="Pemberitahuan">
-              <span>🔔 Pemberitahuan</span>
+              <span class="btn-notif-label">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                </svg>
+                <span>Pemberitahuan</span>
+              </span>
               <span id="notifUnreadBadge" class="notif-badge hidden">0</span>
             </button>
             <div id="notifDropdown" class="notif-dropdown hidden" role="region" aria-label="Daftar Pemberitahuan">

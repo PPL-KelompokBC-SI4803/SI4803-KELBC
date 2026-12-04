@@ -143,12 +143,70 @@ function showAuthScreen() {
     fallbackPollTimerId = null;
   }
   syncAlarmSound([]);
+
+  const loginForm = document.getElementById('loginForm');
+  const registerForm = document.getElementById('registerForm');
+  loginForm?.reset();
+  registerForm?.reset();
+
+  const loginIdEl = document.getElementById('loginIdentifier');
+  const loginPassEl = document.getElementById('loginPassword');
+  const togglePassBtn = document.getElementById('toggleLoginPassBtn');
+  const authAlertBox = document.getElementById('authAlertBox');
+  if (loginIdEl) loginIdEl.value = '';
+  if (loginPassEl) {
+    loginPassEl.value = '';
+    loginPassEl.type = 'password';
+  }
+  if (togglePassBtn) togglePassBtn.textContent = 'Lihat Sandi';
+  if (authAlertBox) {
+    authAlertBox.textContent = '';
+    authAlertBox.className = 'inline-alert hidden';
+  }
+  document.getElementById('tabRegisterBtn')?.classList.remove('active');
+  document.getElementById('tabLoginBtn')?.classList.add('active');
+  registerForm?.classList.add('hidden');
+  loginForm?.classList.remove('hidden');
+
+  const clearIds = [
+    'viewContainer',
+    'sidebarNav',
+    'sidebarRoleSummary',
+    'notifListContainer',
+    'printBastContainer',
+    'toastContainer'
+  ];
+  for (const elId of clearIds) {
+    const el = document.getElementById(elId);
+    if (el) el.innerHTML = '';
+  }
+  const badgeEl = document.getElementById('userIdentityBadge');
+  if (badgeEl) {
+    badgeEl.textContent = '';
+    badgeEl.title = '';
+  }
+  const bannerEl = document.getElementById('emergencyAlarmBanner');
+  if (bannerEl) {
+    bannerEl.innerHTML = '';
+    bannerEl.classList.add('hidden');
+  }
+  const unreadEl = document.getElementById('notifUnreadBadge');
+  if (unreadEl) {
+    unreadEl.textContent = '0';
+    unreadEl.classList.add('hidden');
+  }
+  const titleEl = document.getElementById('pageTitle');
+  if (titleEl) titleEl.textContent = 'VaxChain ID';
+
   document.getElementById('appShell')?.classList.add('hidden');
   document.getElementById('authScreen')?.classList.remove('hidden');
 }
 
 function handleLogout() {
   clearSessionState();
+  if (window.location.hash || window.location.pathname !== '/') {
+    history.replaceState(null, '', '/');
+  }
   showAuthScreen();
 }
 
@@ -256,7 +314,7 @@ async function bootstrap() {
   window.addEventListener('hashchange', () => {
     if (!state.user) return;
     const requested = window.location.hash.replace('#', '').trim();
-    if (requested && requested !== state.activeView) {
+    if (!requested || requested !== state.activeView) {
       navigateToView(requested);
     }
   });
