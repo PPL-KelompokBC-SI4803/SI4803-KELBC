@@ -1270,7 +1270,7 @@ async function run() {
         batch_code: `LOT-BCG-SIB-${Date.now()}`,
         vaccine_id: 1,
         quantity: 200,
-        expiry_date: '2026-06-01',
+        expiry_date: new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10),
         arrival_temp_c: 4.2,
         storage_location: 'Lemari Sejuk Uji'
       }, tokens.gudangSby);
@@ -1620,6 +1620,128 @@ async function run() {
       const batchesC = db.prepare('SELECT vaccine_id, status, arrival_temp_c FROM batches WHERE source_po_id = ?').all(poBastPartial.id);
       assert.equal(batchesC.find((b) => b.vaccine_id === 5).status, 'tersedia');
       assert.equal(batchesC.find((b) => b.vaccine_id === 6).status, 'terkarantina');
+    });
+
+    // 19. PBI 1 & PBI 4 Hardening Regressions (Province guard, expired-by-date block, same-date FEFO tie-breaker, null-element 400)
+    await test('PBI 1/4 Hardening: register province guard, expired-by-date block, FEFO same-date id ASC tie-breaker, and null payload 400', async () => {
+      // 1) Register rejects JTM-PROV (id=1) for puskesmas/gudang, allows for produsen
+      const regPkmProv = await api('POST', '/auth/register', {
+        name: 'Tes Pkm Prov',
+        email: `pkm.prov.${Date.now()}@test.id`,
+        role: 'puskesmas',
+        region_id: 1,
+        password: 'Password123!',
+        confirmPassword: 'Password123!'
+      });
+      assert.equal(regPkmProv.status, 400);
+
+      const regProdProv = await api('POST', '/auth/register', {
+        name: 'Tes Prod Prov',
+        email: `prod.prov.${Date.now()}@test.id`,
+        role: 'produsen',
+        region_id: 1,
+        password: 'Password123!',
+        confirmPassword: 'Password123!'
+      });
+      assert.equal(regProdProv.status, 201);
+
+      // 2) Insert an expired-by-date batch with status 'tersedia' in Jember (warehouse 3, vaccine 2 Polio which has 0 stock in Jember)
+      const expBatchInfo = db.prepare(`
+        INSERT INTO batches (
+          batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
+          initial_quantity, available_quantity, reserved_quantity,
+          expiry_date, arrival_temp_c, storage_location, status
+        ) VALUES (?, 2, 1, 3, 4, 500, 500, 0, '2020-01-01', 4.0, 'Lemari Lama Jember', 'tersedia')
+      `).run(`LOT-EXP-JBR-${Date.now()}`);
+      const expBatchId = Number(expBatchInfo.lastInsertRowid);
+
+      const jbrBox = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-JBR-EXP-${Date.now().toString().slice(-4)}`,
+        label: 'Kotak Uji Kedaluwarsa Jember',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangJbr)).body.data;
+
+      // Direct pack of expired-by-date batch -> 422
+      const packExp = await api('POST', `/cold-boxes/${jbrBox.id}/pack`, {
+        items: [{ batch_id: expBatchId, quantity_doses: 100 }]
+      }, tokens.gudangJbr);
+      assert.equal(packExp.status, 422);
+
+      // Null element in packColdBox -> 400 (never 500)
+      const nullDirectPack = await api('POST', `/cold-boxes/${jbrBox.id}/pack`, {
+        items: [null]
+      }, tokens.gudangJbr);
+      assert.equal(nullDirectPack.status, 400);
+
+      // Requisition for Polio in Jember: fefo-preview must skip expired batch -> 422 ERR_INSUFFICIENT_STOCK
+      const jbrOrd = (await api('POST', '/requisitions', {
+        urgency: 'biasa',
+        items: [{ vaccine_id: 2, requested_doses: 100 }]
+      }, tokens.pkmAmb)).body.data;
+      await api('PATCH', `/requisitions/${jbrOrd.id}/review`, { decision: 'approve' }, tokens.dinkes1);
+      const jbrPreview = await api('POST', `/requisitions/${jbrOrd.id}/fefo-preview`, {}, tokens.gudangJbr);
+      assert.equal(jbrPreview.status, 422);
+      assert.equal(jbrPreview.body.error_code, 'ERR_INSUFFICIENT_STOCK');
+      assert.ok(jbrPreview.body.data.plan_items[0].expired_skipped.some((e) => e.batch_id === expBatchId));
+
+      // Null element in box_allocations -> 400 (never 500)
+      const nullBoxAlloc = await api('POST', `/requisitions/${jbrOrd.id}/pack-and-dispatch`, {
+        box_allocations: [null],
+        courier_name: 'Kurir Uji',
+        vehicle_plate: 'P 1111 XX',
+        driver_phone: '0812345',
+        eta_date: '2027-01-10'
+      }, tokens.gudangJbr);
+      assert.equal(nullBoxAlloc.status, 400);
+
+      // Manual pack-and-dispatch picking expired batch -> 422
+      const jbrItemId = jbrOrd.body ? jbrOrd.body.data.items[0].id : jbrOrd.items[0].id;
+      const dispExp = await api('POST', `/requisitions/${jbrOrd.id}/pack-and-dispatch`, {
+        box_allocations: [{ box_id: jbrBox.id, items: [{ requisition_item_id: jbrItemId, batch_id: expBatchId, quantity_doses: 100 }] }],
+        courier_name: 'Kurir Uji',
+        vehicle_plate: 'P 1111 XX',
+        driver_phone: '0812345',
+        eta_date: '2027-01-10'
+      }, tokens.gudangJbr);
+      assert.equal(dispExp.status, 422);
+
+      // 3) Same expiry_date FEFO tie-breaker (id ASC) on Jember Polio
+      const tieDate = '2028-06-15';
+      const tie1 = Number(db.prepare(`
+        INSERT INTO batches (
+          batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
+          initial_quantity, available_quantity, reserved_quantity,
+          expiry_date, arrival_temp_c, storage_location, status
+        ) VALUES (?, 2, 1, 3, 4, 300, 300, 0, ?, 4.0, 'Lemari Tie 1', 'tersedia')
+      `).run(`LOT-TIE1-${Date.now()}`, tieDate).lastInsertRowid);
+      const tie2 = Number(db.prepare(`
+        INSERT INTO batches (
+          batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
+          initial_quantity, available_quantity, reserved_quantity,
+          expiry_date, arrival_temp_c, storage_location, status
+        ) VALUES (?, 2, 1, 3, 4, 300, 300, 0, ?, 4.0, 'Lemari Tie 2', 'tersedia')
+      `).run(`LOT-TIE2-${Date.now()}`, tieDate).lastInsertRowid);
+
+      // Picking tie2 while tie1 still has doses -> 422 ERR_FEFO_VIOLATION
+      const tieViolation = await api('POST', `/requisitions/${jbrOrd.id}/pack-and-dispatch`, {
+        box_allocations: [{ box_id: jbrBox.id, items: [{ requisition_item_id: jbrItemId, batch_id: tie2, quantity_doses: 100 }] }],
+        courier_name: 'Kurir Tie',
+        vehicle_plate: 'P 2222 XX',
+        driver_phone: '0812345',
+        eta_date: '2027-01-10'
+      }, tokens.gudangJbr);
+      assert.equal(tieViolation.status, 422);
+      assert.equal(tieViolation.body.error_code, 'ERR_FEFO_VIOLATION');
+
+      // Picking tie1 succeeds -> 201
+      const tieValid = await api('POST', `/requisitions/${jbrOrd.id}/pack-and-dispatch`, {
+        box_allocations: [{ box_id: jbrBox.id, items: [{ requisition_item_id: jbrItemId, batch_id: tie1, quantity_doses: 100 }] }],
+        courier_name: 'Kurir Tie',
+        vehicle_plate: 'P 2222 XX',
+        driver_phone: '0812345',
+        eta_date: '2027-01-10'
+      }, tokens.gudangJbr);
+      assert.equal(tieValid.status, 201);
     });
   } finally {
     if (server) {
