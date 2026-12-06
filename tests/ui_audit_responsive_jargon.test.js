@@ -650,11 +650,61 @@ async function run() {
     await waitForSelector(dinkesPage, '#modalApproveOrderBtn');
     await dinkesPage.evalJs(`document.getElementById('modalApproveOrderBtn').click()`);
     await sleep(700);
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="users"]').click()`);
+    await waitForSelector(dinkesPage, '#usersRegionFilter');
+    await dinkesPage.evalJs(`(function() {
+      const tabAll = document.querySelector('[data-user-tab="all"]');
+      if (tabAll) tabAll.click();
+    })()`);
+    await sleep(350);
+    await dinkesPage.evalJs(`(function() {
+      const sel = document.getElementById('usersRegionFilter');
+      sel.value = '2';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await sleep(450);
+    const regionFilterAudit = await dinkesPage.evalJs(`({
+      selectedVal: document.getElementById('usersRegionFilter')?.value,
+      rowsText: Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText)
+    })`);
+    assert.equal(regionFilterAudit.selectedVal, '2');
+    assert.ok(regionFilterAudit.rowsText.length > 0, 'Surabaya region filter must show Surabaya accounts');
+    assert.ok(regionFilterAudit.rowsText.every((t) => t.includes('Surabaya')), 'All rows under Surabaya filter must belong to Surabaya');
+    await dinkesPage.evalJs(`(function() {
+      const sel = document.getElementById('usersRegionFilter');
+      sel.value = 'all';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await sleep(300);
+
+    await dinkesPage.evalJs(`document.querySelector('[data-user-tab="roles"]').click()`);
+    await sleep(300);
+    const rolesTabCheck = await dinkesPage.evalJs(`({
+      rowCount: document.querySelectorAll('#viewContainer tbody tr').length,
+      text: document.getElementById('viewContainer').innerText
+    })`);
+    assert.equal(rolesTabCheck.rowCount, 4, 'Ringkasan Wewenang Peran must show 4 active roles');
+    scanBannedText(rolesTabCheck.text, 'users:rolesTab');
+
     await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
     await waitForSelector(dinkesPage, '#openCreatePoBtn');
     await dinkesPage.evalJs(`document.getElementById('openCreatePoBtn').click()`);
     await waitForSelector(dinkesPage, '#poCreateSubmitBtn');
+    await waitForSelector(dinkesPage, '#poDemandSummaryBox .po-demand-item');
+    const createPoAudit = await dinkesPage.evalJs(`({
+      demandText: document.getElementById('poDemandSummaryBox')?.innerText || '',
+      hasTargetDate: Boolean(document.getElementById('poTargetFulfillmentDate')),
+      loadDisabled: document.getElementById('poLoadDemandBtn')?.disabled,
+      modalText: document.getElementById('modalHost')?.innerText || ''
+    })`);
+    assert.equal(createPoAudit.hasTargetDate, true, 'Create PO modal must include #poTargetFulfillmentDate');
+    assert.equal(createPoAudit.loadDisabled, false, '#poLoadDemandBtn must be enabled when Puskesmas demand exists');
+    assert.ok(createPoAudit.demandText.includes('Puskesmas'), 'Demand summary box must display Puskesmas requests');
+    scanBannedText(createPoAudit.modalText, 'createPoModal');
+
     await dinkesPage.evalJs(`(function() {
+      document.getElementById('poLoadDemandBtn').click();
+      document.getElementById('poTargetFulfillmentDate').value = '2026-12-30';
       document.querySelector('.po-vax-check').checked = true;
       document.getElementById('poCreateSubmitBtn').click();
     })()`);
@@ -664,10 +714,41 @@ async function run() {
     const dinkesPoCount = await dinkesPage.evalJs(`document.querySelectorAll('.btn-open-po-detail').length`);
     assert.ok(dinkesPoCount >= 4, 'Created PO must persist after reload');
 
-    // 3C. Produsen Bio Farma accepts and dispatches PO-2026-0001
+    // 3C. Produsen Bio Farma clicks PO notification -> auto-opens Surat Pesanan Resmi + prints -> accepts & dispatches PO-2026-0001
     const prodPage = await cdp.openContextPage(frontendUrl);
     await prodPage.setViewport(1280, 800);
     await loginPage(prodPage, 'supplychain@biofarma.co.id');
+    await waitForSelector(prodPage, '#notifBellBtn');
+    await prodPage.evalJs(`document.getElementById('notifBellBtn').click()`);
+    await waitForSelector(prodPage, '.notif-item[data-ref-type="purchase_order"]');
+    await prodPage.evalJs(`document.querySelector('.notif-item[data-ref-type="purchase_order"]').click()`);
+    await waitForSelector(prodPage, '#poPrintBtn');
+    await sleep(250);
+    const poModalAudit = await prodPage.evalJs(`(function() {
+      window.__poPrintCalled = false;
+      window.print = function() { window.__poPrintCalled = true; };
+      const modalText = document.getElementById('modalHost')?.innerText || '';
+      document.getElementById('poPrintBtn').click();
+      return {
+        modalText,
+        printed: window.__poPrintCalled,
+        lastPrintedPo: window.__lastPrintedPo,
+        printActive: document.getElementById('printDocumentContainer')?.classList.contains('print-active'),
+        printText: document.getElementById('printDocumentContainer')?.innerText || ''
+      };
+    })()`);
+    assert.ok(poModalAudit.modalText.includes('SURAT PESANAN VAKSIN RESMI'), 'Notification deep-link must auto-open official PO sheet');
+    assert.ok(poModalAudit.modalText.includes('Sumber Kebutuhan Puskesmas Tercatat'), 'Newly created PO from demand summary must render Puskesmas source breakdown');
+    assert.ok(poModalAudit.modalText.includes('Pratinjau Pemberitahuan Resmi ke Email Produsen'));
+    assert.equal(poModalAudit.printed, true, '#poPrintBtn must trigger window.print()');
+    assert.equal(poModalAudit.lastPrintedPo, 'PO-2026-0004', 'window.__lastPrintedPo must match the newest clicked PO notification');
+    assert.equal(poModalAudit.printActive, true, '#printDocumentContainer must have .print-active when printing PO');
+    assert.ok(poModalAudit.printText.includes('SURAT PESANAN VAKSIN RESMI'));
+    scanBannedText(poModalAudit.modalText, 'poOfficialModal');
+    scanBannedText(poModalAudit.printText, 'poOfficialPrint');
+    await prodPage.evalJs(`document.getElementById('modalCloseBtn')?.click()`);
+    await sleep(200);
+
     await waitForSelector(prodPage, 'tbody tr .btn-open-po-detail');
     await prodPage.evalJs(`(function() {
       const rows = Array.from(document.querySelectorAll('tbody tr'));

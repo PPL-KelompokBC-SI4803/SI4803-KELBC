@@ -210,6 +210,8 @@ function createSchema() {
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       status VARCHAR(32) NOT NULL DEFAULT 'menunggu_konfirmasi',
       estimated_ready_date TEXT,
+      target_fulfillment_date TEXT,
+      demand_summary_json TEXT,
       rejection_reason TEXT,
       notes TEXT,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -477,6 +479,16 @@ function ensurePbi11Columns() {
   }
 }
 
+function ensurePbi17Columns() {
+  const poColumns = db.prepare('PRAGMA table_info(purchase_orders)').all().map((column) => column.name);
+  if (!poColumns.includes('target_fulfillment_date')) {
+    db.exec('ALTER TABLE purchase_orders ADD COLUMN target_fulfillment_date TEXT');
+  }
+  if (!poColumns.includes('demand_summary_json')) {
+    db.exec('ALTER TABLE purchase_orders ADD COLUMN demand_summary_json TEXT');
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 21-table production schema...');
@@ -486,6 +498,7 @@ function initDb({ forceReset = false } = {}) {
   addColdBoxSensorColumns();
   addBastSignatureColumns();
   ensurePbi11Columns();
+  ensurePbi17Columns();
 }
 
 module.exports = {

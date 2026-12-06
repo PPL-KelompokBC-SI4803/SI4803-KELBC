@@ -181,6 +181,8 @@ export function printBastDocument(shipment, bast, boxTemps = null) {
   const container = document.getElementById('printBastContainer');
   if (!container) return;
 
+  document.getElementById('printDocumentContainer')?.classList.remove('print-active');
+  container.classList.add('print-active');
   container.innerHTML = buildBastDocumentHtml(shipment, bast, boxTemps);
 
   try {

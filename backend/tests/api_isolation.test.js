@@ -2015,6 +2015,101 @@ async function run() {
       assert.equal(stored.resolution_action, 'Penggantian Ice-Pack');
       assert.equal(stored.resolution_notes, 'Bahan pendingin telah diganti.');
     });
+
+    // 18. PBI 2 Region Filter on Users & PBI 17 Demand Summary + Target Fulfillment Date + Official Notice
+    await test('GET /api/users?region_id= filters by region with strict positive integer validation', async () => {
+      const sbyUsers = await api('GET', '/users?region_id=2', null, tokens.dinkes1);
+      assert.equal(sbyUsers.status, 200);
+      assert.ok(sbyUsers.body.data.length > 0);
+      assert.equal(
+        sbyUsers.body.data.every((u) => u.region_id === 2),
+        true,
+        'Filtered user list must only contain Surabaya (region_id = 2) accounts'
+      );
+
+      const invalidRegion = await api('GET', '/users?region_id=abc', null, tokens.dinkes1);
+      assert.equal(invalidRegion.status, 400);
+      assert.equal(invalidRegion.body.error_code, 'ERR_BAD_REQUEST');
+
+      const forbiddenNonDinkes = await api('GET', '/users?region_id=2', null, tokens.gudangSby);
+      assert.equal(forbiddenNonDinkes.status, 403);
+    });
+
+    await test('GET /api/purchase-orders/demand-summary enforces dinkes role and aggregates active Puskesmas orders', async () => {
+      for (const nonDinkesToken of [tokens.gudangSby, tokens.pkmWnk, tokens.prodBio]) {
+        const denied = await api('GET', '/purchase-orders/demand-summary?warehouse_id=1&manufacturer_id=1', null, nonDinkesToken);
+        assert.equal(denied.status, 403);
+      }
+
+      const badParam = await api('GET', '/purchase-orders/demand-summary?warehouse_id=abc', null, tokens.dinkes1);
+      assert.equal(badParam.status, 400);
+      assert.equal(badParam.body.error_code, 'ERR_BAD_REQUEST');
+
+      const summaryRes = await api('GET', '/purchase-orders/demand-summary?warehouse_id=1&manufacturer_id=1', null, tokens.dinkes1);
+      assert.equal(summaryRes.status, 200);
+      const items = summaryRes.body.data.items;
+      assert.ok(Array.isArray(items) && items.length > 0, 'Demand summary must list active vaccine requests');
+
+      const bcgSummary = items.find((i) => i.vaccine_id === 1);
+      assert.ok(bcgSummary, 'Demand summary for warehouse 1 / Bio Farma must include Vaksin BCG');
+      assert.ok(bcgSummary.total_requested_doses >= 700, 'BCG summary must aggregate PKM-WNK and PKM-TBS requests');
+      assert.ok(bcgSummary.order_count >= 2);
+      assert.ok(typeof bcgSummary.warehouse_available_doses === 'number');
+      assert.ok(typeof bcgSummary.in_transit_po_doses === 'number');
+      assert.ok(typeof bcgSummary.shortfall_doses === 'number');
+      assert.ok(typeof bcgSummary.suggested_order_doses === 'number');
+      assert.ok(
+        bcgSummary.facilities.some((f) => f.facility_name.includes('Wonokromo')) &&
+          bcgSummary.facilities.some((f) => f.facility_name.includes('Tambaksari')),
+        'BCG demand summary must include both Puskesmas Wonokromo and Puskesmas Tambaksari'
+      );
+    });
+
+    await test('POST /api/purchase-orders validates target_fulfillment_date and hydrates official_notice & demand_summary', async () => {
+      const invalidDateRes = await api(
+        'POST',
+        '/purchase-orders',
+        {
+          manufacturer_id: 1,
+          target_warehouse_id: 1,
+          target_fulfillment_date: '2026-02-30',
+          items: [{ vaccine_id: 1, requested_doses: 500 }]
+        },
+        tokens.dinkes1
+      );
+      assert.equal(invalidDateRes.status, 400);
+      assert.equal(invalidDateRes.body.error_code, 'ERR_BAD_REQUEST');
+
+      const createRes = await api(
+        'POST',
+        '/purchase-orders',
+        {
+          manufacturer_id: 1,
+          target_warehouse_id: 1,
+          target_fulfillment_date: '2026-12-28',
+          notes: 'Pengadaan uji Surat Pesanan Resmi PBI 17',
+          items: [{ vaccine_id: 1, requested_doses: 1200 }]
+        },
+        tokens.dinkes1
+      );
+      assert.equal(createRes.status, 201);
+      const po = createRes.body.data;
+      assert.equal(po.target_fulfillment_date, '2026-12-28');
+      assert.ok(po.manufacturer_email, 'Hydrated PO must expose manufacturer_email');
+      assert.ok(po.manufacturer_city, 'Hydrated PO must expose manufacturer_city');
+      assert.ok(po.target_warehouse_address, 'Hydrated PO must expose target_warehouse_address');
+      assert.ok(Array.isArray(po.demand_summary) && po.demand_summary.length === 1);
+      assert.equal(po.demand_summary[0].vaccine_id, 1);
+      assert.equal(po.official_notice.recipient_email, po.manufacturer_email);
+      assert.equal(po.official_notice.target_fulfillment_date, '2026-12-28');
+      assert.ok(po.official_notice.subject.includes(po.po_number));
+      assert.ok(po.official_notice.summary_text.includes('2026-12-28'));
+
+      const detailRes = await api('GET', `/purchase-orders/${po.id}`, null, tokens.prodBio);
+      assert.equal(detailRes.status, 200);
+      assert.equal(detailRes.body.data.target_fulfillment_date, '2026-12-28');
+      assert.equal(detailRes.body.data.official_notice.recipient_email, po.manufacturer_email);
+    });
   } finally {
     if (server) {
       try {

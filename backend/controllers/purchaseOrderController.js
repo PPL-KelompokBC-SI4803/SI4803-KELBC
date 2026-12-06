@@ -14,6 +14,164 @@ const {
 } = require('../services/notificationService');
 const sseHub = require('../services/sseHub');
 
+const PO_BASE_SELECT = `
+  SELECT
+    po.*,
+    m.name AS manufacturer_name, m.code AS manufacturer_code,
+    m.contact_email AS manufacturer_email, m.city AS manufacturer_city,
+    w.name AS target_warehouse_name, w.code AS target_warehouse_code,
+    w.address AS target_warehouse_address,
+    reg.region_name AS target_region_name,
+    u.name AS created_by_name
+  FROM purchase_orders po
+  JOIN manufacturers m ON po.manufacturer_id = m.id
+  JOIN warehouses w ON po.target_warehouse_id = w.id
+  JOIN regions reg ON po.target_region_id = reg.id
+  JOIN users u ON po.created_by_user_id = u.id
+`;
+
+function isValidCalendarDate(dateString) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateString);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return year >= 1 &&
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day;
+}
+
+function parseDemandSummaryJson(rawJson) {
+  if (!rawJson) return [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function computeWarehouseDemandSummary({ warehouseId = null, manufacturerId = null } = {}) {
+  let sql = `
+    SELECT
+      r.warehouse_id,
+      w.name AS warehouse_name,
+      r.order_number,
+      r.urgency,
+      f.id AS facility_id,
+      f.name AS facility_name,
+      ri.vaccine_id,
+      v.name AS vaccine_name,
+      v.sku_code,
+      v.manufacturer_id,
+      v.min_temp_c,
+      v.max_temp_c,
+      COALESCE(ri.approved_doses, ri.requested_doses) AS doses
+    FROM requisitions r
+    JOIN requisition_items ri ON ri.requisition_id = r.id
+    JOIN facilities f ON r.facility_id = f.id
+    JOIN warehouses w ON r.warehouse_id = w.id
+    JOIN vaccines v ON ri.vaccine_id = v.id
+    WHERE r.status IN ('menunggu_persetujuan', 'disetujui_dinkes')
+  `;
+  const params = [];
+
+  if (warehouseId !== null && warehouseId !== undefined) {
+    sql += ' AND r.warehouse_id = ?';
+    params.push(Number(warehouseId));
+  }
+  if (manufacturerId !== null && manufacturerId !== undefined) {
+    sql += ' AND v.manufacturer_id = ?';
+    params.push(Number(manufacturerId));
+  }
+
+  sql += ' ORDER BY v.id ASC, r.id ASC';
+  const rows = db.prepare(sql).all(...params);
+
+  const stockStmt = db.prepare(`
+    SELECT COALESCE(SUM(available_quantity), 0) AS total
+    FROM batches
+    WHERE warehouse_id = ? AND vaccine_id = ? AND status = 'tersedia' AND available_quantity > 0
+  `);
+  const inTransitPoStmt = db.prepare(`
+    SELECT COALESCE(SUM(poi.requested_doses), 0) AS total
+    FROM purchase_orders po
+    JOIN purchase_order_items poi ON poi.po_id = po.id
+    WHERE po.target_warehouse_id = ?
+      AND poi.vaccine_id = ?
+      AND po.status IN ('menunggu_konfirmasi', 'diproses_pabrik', 'siap_kirim', 'dalam_perjalanan')
+  `);
+
+  const grouped = new Map();
+  const uniqueOrders = new Set();
+
+  for (const row of rows) {
+    uniqueOrders.add(row.order_number);
+    const key = `${row.warehouse_id}:${row.vaccine_id}`;
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        warehouse_id: row.warehouse_id,
+        warehouse_name: row.warehouse_name,
+        vaccine_id: row.vaccine_id,
+        vaccine_name: row.vaccine_name,
+        sku_code: row.sku_code,
+        manufacturer_id: row.manufacturer_id,
+        min_temp_c: row.min_temp_c,
+        max_temp_c: row.max_temp_c,
+        total_requested_doses: 0,
+        order_numbers: new Set(),
+        facilities: []
+      });
+    }
+    const entry = grouped.get(key);
+    const doses = Number(row.doses || 0);
+    entry.total_requested_doses += doses;
+    entry.order_numbers.add(row.order_number);
+    entry.facilities.push({
+      facility_id: row.facility_id,
+      facility_name: row.facility_name,
+      order_number: row.order_number,
+      urgency: row.urgency,
+      doses
+    });
+  }
+
+  const items = Array.from(grouped.values()).map((entry) => {
+    const warehouseAvailableDoses = Number(stockStmt.get(entry.warehouse_id, entry.vaccine_id)?.total || 0);
+    const inTransitPoDoses = Number(inTransitPoStmt.get(entry.warehouse_id, entry.vaccine_id)?.total || 0);
+    const shortfallDoses = Math.max(
+      0,
+      entry.total_requested_doses - warehouseAvailableDoses - inTransitPoDoses
+    );
+    return {
+      warehouse_id: entry.warehouse_id,
+      warehouse_name: entry.warehouse_name,
+      vaccine_id: entry.vaccine_id,
+      vaccine_name: entry.vaccine_name,
+      sku_code: entry.sku_code,
+      manufacturer_id: entry.manufacturer_id,
+      min_temp_c: entry.min_temp_c,
+      max_temp_c: entry.max_temp_c,
+      total_requested_doses: entry.total_requested_doses,
+      warehouse_available_doses: warehouseAvailableDoses,
+      in_transit_po_doses: inTransitPoDoses,
+      shortfall_doses: shortfallDoses,
+      suggested_order_doses: shortfallDoses,
+      order_count: entry.order_numbers.size,
+      facilities: entry.facilities
+    };
+  });
+
+  return {
+    items,
+    total_requested_doses: items.reduce((s, i) => s + i.total_requested_doses, 0),
+    total_shortfall_doses: items.reduce((s, i) => s + i.shortfall_doses, 0),
+    order_count: uniqueOrders.size
+  };
+}
+
 function hydratePOs(rows) {
   if (!rows || rows.length === 0) return [];
   const getItemsStmt = db.prepare(`
@@ -61,33 +219,70 @@ function hydratePOs(rows) {
         }))
       : [];
     const totalRequestedDoses = items.reduce((s, i) => s + i.requested_doses, 0);
+    const demandSummary = parseDemandSummaryJson(row.demand_summary_json);
+    const itemSummaryText = items
+      .map((i) => `${i.vaccine_name} (${Number(i.requested_doses || 0).toLocaleString('id-ID')} dosis)`)
+      .join(', ');
+    const targetDateNote = row.target_fulfillment_date
+      ? ` Target pemenuhan tiba di gudang: ${row.target_fulfillment_date}.`
+      : '';
+    const officialNotice = {
+      recipient_email: row.manufacturer_email || null,
+      subject: `Surat Pesanan Resmi ${row.po_number} - Dinas Kesehatan Provinsi Jawa Timur`,
+      target_fulfillment_date: row.target_fulfillment_date || null,
+      summary_text: `Mohon konfirmasi kesiapan dan pengiriman ${row.po_number} ke ${row.target_warehouse_name} (${totalRequestedDoses.toLocaleString('id-ID')} dosis: ${itemSummaryText}).${targetDateNote}`
+    };
     return {
       ...row,
       items,
       total_requested_doses: totalRequestedDoses,
+      demand_summary: demandSummary,
+      official_notice: officialNotice,
       shipment: shipment ? { ...shipment, boxes } : null
     };
   });
+}
+
+function getDemandSummary(req, res) {
+  const { warehouse_id: rawWarehouseId, manufacturer_id: rawManufacturerId } = req.query || {};
+  let warehouseId = null;
+  let manufacturerId = null;
+
+  if (rawWarehouseId !== undefined && rawWarehouseId !== '' && String(rawWarehouseId) !== 'all') {
+    const trimmedWh = String(rawWarehouseId).trim();
+    if (!/^\d+$/.test(trimmedWh) || Number(trimmedWh) <= 0) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID gudang tidak valid.');
+    }
+    warehouseId = Number(trimmedWh);
+  }
+
+  if (rawManufacturerId !== undefined && rawManufacturerId !== '' && String(rawManufacturerId) !== 'all') {
+    const trimmedMfg = String(rawManufacturerId).trim();
+    if (!/^\d+$/.test(trimmedMfg) || Number(trimmedMfg) <= 0) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID produsen tidak valid.');
+    }
+    manufacturerId = Number(trimmedMfg);
+  }
+
+  const summary = computeWarehouseDemandSummary({ warehouseId, manufacturerId });
+  return sendSuccess(
+    res,
+    200,
+    'Rekap kebutuhan vaksin Puskesmas berhasil dimuat.',
+    {
+      warehouse_id: warehouseId,
+      manufacturer_id: manufacturerId,
+      ...summary
+    },
+    { total: summary.items.length }
+  );
 }
 
 function getPurchaseOrders(req, res) {
   const user = req.user;
   const { status } = req.query || {};
 
-  let sql = `
-    SELECT
-      po.*,
-      m.name AS manufacturer_name, m.code AS manufacturer_code,
-      w.name AS target_warehouse_name, w.code AS target_warehouse_code,
-      reg.region_name AS target_region_name,
-      u.name AS created_by_name
-    FROM purchase_orders po
-    JOIN manufacturers m ON po.manufacturer_id = m.id
-    JOIN warehouses w ON po.target_warehouse_id = w.id
-    JOIN regions reg ON po.target_region_id = reg.id
-    JOIN users u ON po.created_by_user_id = u.id
-    WHERE 1 = 1
-  `;
+  let sql = `${PO_BASE_SELECT} WHERE 1 = 1`;
   const params = [];
 
   if (user.role === 'produsen') {
@@ -119,20 +314,7 @@ function getPurchaseOrderById(req, res) {
   }
 
   const row = db
-    .prepare(`
-      SELECT
-        po.*,
-        m.name AS manufacturer_name, m.code AS manufacturer_code,
-        w.name AS target_warehouse_name, w.code AS target_warehouse_code,
-        reg.region_name AS target_region_name,
-        u.name AS created_by_name
-      FROM purchase_orders po
-      JOIN manufacturers m ON po.manufacturer_id = m.id
-      JOIN warehouses w ON po.target_warehouse_id = w.id
-      JOIN regions reg ON po.target_region_id = reg.id
-      JOIN users u ON po.created_by_user_id = u.id
-      WHERE po.id = ?
-    `)
+    .prepare(`${PO_BASE_SELECT} WHERE po.id = ?`)
     .get(id);
 
   if (!row) {
@@ -157,6 +339,24 @@ function createPurchaseOrder(req, res) {
   const manufacturerId = Number(body.manufacturer_id);
   const targetWarehouseId = Number(body.target_warehouse_id);
   const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+
+  let targetFulfillmentDate = null;
+  if (
+    body.target_fulfillment_date !== undefined &&
+    body.target_fulfillment_date !== null &&
+    String(body.target_fulfillment_date).trim() !== ''
+  ) {
+    const rawTargetDate = String(body.target_fulfillment_date).trim();
+    if (!isValidCalendarDate(rawTargetDate)) {
+      return sendError(
+        res,
+        400,
+        'ERR_BAD_REQUEST',
+        'Target tanggal pemenuhan tidak valid (gunakan format YYYY-MM-DD).'
+      );
+    }
+    targetFulfillmentDate = rawTargetDate;
+  }
 
   if (!Number.isInteger(manufacturerId) || !Number.isInteger(targetWarehouseId)) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Produsen vaksin dan gudang tujuan wajib dipilih.');
@@ -196,6 +396,13 @@ function createPurchaseOrder(req, res) {
     mergedItems.set(vaccineId, (mergedItems.get(vaccineId) || 0) + requestedDoses);
   }
 
+  const demandResult = computeWarehouseDemandSummary({
+    warehouseId: wh.id,
+    manufacturerId: mfg.id
+  });
+  const demandSnapshot = demandResult.items.filter((item) => mergedItems.has(item.vaccine_id));
+  const demandSummaryJson = demandSnapshot.length > 0 ? JSON.stringify(demandSnapshot) : null;
+
   let createdPO;
   let createdNotifs = [];
 
@@ -205,10 +412,19 @@ function createPurchaseOrder(req, res) {
       .prepare(`
         INSERT INTO purchase_orders (
           po_number, manufacturer_id, target_warehouse_id, target_region_id,
-          created_by_user_id, status, notes
-        ) VALUES (?, ?, ?, ?, ?, 'menunggu_konfirmasi', ?)
+          created_by_user_id, status, target_fulfillment_date, demand_summary_json, notes
+        ) VALUES (?, ?, ?, ?, ?, 'menunggu_konfirmasi', ?, ?, ?)
       `)
-      .run(poNumber, mfg.id, wh.id, wh.region_id, req.user.id, notes || null);
+      .run(
+        poNumber,
+        mfg.id,
+        wh.id,
+        wh.region_id,
+        req.user.id,
+        targetFulfillmentDate,
+        demandSummaryJson,
+        notes || null
+      );
 
     const poId = info.lastInsertRowid;
     const insertItem = db.prepare(`
@@ -220,17 +436,7 @@ function createPurchaseOrder(req, res) {
     }
 
     const row = db
-      .prepare(`
-        SELECT po.*, m.name AS manufacturer_name, m.code AS manufacturer_code,
-               w.name AS target_warehouse_name, w.code AS target_warehouse_code,
-               reg.region_name AS target_region_name, u.name AS created_by_name
-        FROM purchase_orders po
-        JOIN manufacturers m ON po.manufacturer_id = m.id
-        JOIN warehouses w ON po.target_warehouse_id = w.id
-        JOIN regions reg ON po.target_region_id = reg.id
-        JOIN users u ON po.created_by_user_id = u.id
-        WHERE po.id = ?
-      `)
+      .prepare(`${PO_BASE_SELECT} WHERE po.id = ?`)
       .get(poId);
     [createdPO] = hydratePOs([row]);
 
@@ -238,12 +444,13 @@ function createPurchaseOrder(req, res) {
       roles: ['produsen'],
       manufacturerId: mfg.id
     });
+    const targetDateSuffix = targetFulfillmentDate ? ` dengan target tiba ${targetFulfillmentDate}` : '';
     createdNotifs = createNotificationsForUsers(produsenIds, {
       region_id: wh.region_id,
       category: 'pesanan_baru',
       severity: 'info',
       title: `Pesanan Baru dari Dinas Kesehatan (${poNumber})`,
-      message: `Admin Dinas Kesehatan mengajukan pesanan pengadaan untuk dikirim ke ${wh.name} (${createdPO.total_requested_doses} dosis).`,
+      message: `Admin Dinas Kesehatan mengajukan pesanan pengadaan untuk dikirim ke ${wh.name} (${createdPO.total_requested_doses} dosis)${targetDateSuffix}.`,
       reference_type: 'purchase_order',
       reference_id: poId
     });
@@ -346,17 +553,7 @@ function validatePurchaseOrder(req, res) {
   }
 
   const row = db
-    .prepare(`
-      SELECT po.*, m.name AS manufacturer_name, m.code AS manufacturer_code,
-             w.name AS target_warehouse_name, w.code AS target_warehouse_code,
-             reg.region_name AS target_region_name, u.name AS created_by_name
-      FROM purchase_orders po
-      JOIN manufacturers m ON po.manufacturer_id = m.id
-      JOIN warehouses w ON po.target_warehouse_id = w.id
-      JOIN regions reg ON po.target_region_id = reg.id
-      JOIN users u ON po.created_by_user_id = u.id
-      WHERE po.id = ?
-    `)
+    .prepare(`${PO_BASE_SELECT} WHERE po.id = ?`)
     .get(id);
   [updatedPO] = hydratePOs([row]);
 
@@ -1107,6 +1304,7 @@ function receivePurchaseOrder(req, res) {
 
 module.exports = {
   getPurchaseOrders,
+  getDemandSummary,
   getPurchaseOrderById,
   createPurchaseOrder,
   validatePurchaseOrder,
