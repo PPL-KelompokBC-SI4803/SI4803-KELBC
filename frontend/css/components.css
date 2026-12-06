@@ -330,10 +330,12 @@ textarea.form-control {
 
 /* EMERGENCY ALARM BANNER */
 .emergency-banner {
-  background: #991b1b;
-  color: #ffffff;
+  background: #fef2f2;
+  color: #dc2626;
   padding: 16px 20px;
-  border-bottom: 4px solid #fca5a5;
+  border: 1px solid #fecaca;
+  border-bottom-width: 4px;
+  border-radius: 10px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -345,17 +347,48 @@ textarea.form-control {
   font-size: 18px;
   font-weight: 800;
   margin-bottom: 4px;
+  color: #dc2626;
 }
 
 .emergency-banner-body {
   font-size: 15px;
-  color: #fef2f2;
+  color: #dc2626;
 }
 
 .emergency-banner-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.emergency-banner-indicator {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #dc2626;
+  vertical-align: 1px;
+  animation: emergency-pulse 1.8s ease-in-out infinite;
+}
+
+.emergency-excursion-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+@keyframes emergency-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.82); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emergency-banner-indicator {
+    animation: none;
+  }
 }
 
 /* PAGE SECTIONS & SUMMARY CARDS */
@@ -680,6 +713,138 @@ textarea.form-control {
   font-size: 28px;
   font-weight: 800;
   color: var(--primary);
+}
+
+.inventory-boxes-header,
+.sensor-pairing-details,
+.sensor-detail-row,
+.sensor-detail-metrics,
+.sensor-paired-summary,
+.telemetry-sensor-status,
+.sensor-signal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inventory-boxes-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.inventory-boxes-header .card-title {
+  margin-bottom: 0;
+}
+
+.sensor-paired-summary {
+  flex-wrap: wrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sensor-pairing,
+.telemetry-sensor-status.is-active,
+.btn-pairing-primary {
+  --primary: #0d9488;
+}
+
+.sensor-pairing,
+.btn-pairing-primary {
+  --primary-hover: #0f766e;
+}
+
+.sensor-pairing .section-subtitle {
+  margin-bottom: 16px;
+}
+
+.sensor-pairing-batches,
+.sensor-pairing-details {
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-muted);
+}
+
+.sensor-pairing-batches ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  color: var(--text-body);
+  font-size: 13px;
+}
+
+.sensor-pairing-details {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 72px;
+}
+
+.sensor-detail-row,
+.sensor-detail-metrics {
+  width: 100%;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.sensor-detail-row > strong {
+  color: var(--primary);
+}
+
+.sensor-detail-metrics {
+  justify-content: flex-start;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sensor-signal-bars {
+  width: 28px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
+.sensor-signal-bars rect {
+  fill: #cbd5e1;
+}
+
+.sensor-signal-bars rect.is-active {
+  fill: var(--primary);
+}
+
+.telemetry-sensor-status {
+  flex-wrap: wrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.telemetry-sensor-status.is-active {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.telemetry-sensor-status.is-unpaired {
+  color: var(--text-muted);
+}
+
+.telemetry-sensor-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.telemetry-sensor-status.is-active .telemetry-sensor-dot {
+  background: var(--primary);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+}
+
+.telemetry-sensor-status .sensor-signal {
+  gap: 4px;
 }
 
 .telemetry-chart-card {

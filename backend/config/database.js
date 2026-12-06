@@ -358,6 +358,8 @@ function createSchema() {
       condition_status VARCHAR(32) NOT NULL,
       arrival_temp_c REAL NOT NULL,
       notes TEXT,
+      receiver_signature_data TEXT,
+      courier_signature_data TEXT,
       signed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -423,6 +425,37 @@ function createSchema() {
   `);
 }
 
+function addColdBoxSensorColumns() {
+  const columns = new Set(db.prepare('PRAGMA table_info(cold_boxes)').all().map((column) => column.name));
+  const additions = [
+    ['sensor_id', 'TEXT'],
+    ['sensor_status', "TEXT NOT NULL DEFAULT 'Not Paired'"],
+    ['battery_pct', 'INTEGER'],
+    ['signal_dbm', 'INTEGER'],
+    ['paired_at', 'DATETIME']
+  ];
+
+  for (const [name, definition] of additions) {
+    if (!columns.has(name)) {
+      db.exec(`ALTER TABLE cold_boxes ADD COLUMN ${name} ${definition}`);
+    }
+  }
+}
+
+function addBastSignatureColumns() {
+  const columns = new Set(db.prepare('PRAGMA table_info(bast_records)').all().map((column) => column.name));
+  const additions = [
+    ['receiver_signature_data', 'TEXT'],
+    ['courier_signature_data', 'TEXT']
+  ];
+
+  for (const [name, definition] of additions) {
+    if (!columns.has(name)) {
+      db.exec(`ALTER TABLE bast_records ADD COLUMN ${name} ${definition}`);
+    }
+  }
+}
+
 function ensurePbi11Columns() {
   const requisitionColumns = db.prepare('PRAGMA table_info(requisitions)').all().map((column) => column.name);
   if (!requisitionColumns.includes('requester_name')) {
@@ -450,6 +483,8 @@ function initDb({ forceReset = false } = {}) {
     dropAllTables();
   }
   createSchema();
+  addColdBoxSensorColumns();
+  addBastSignatureColumns();
   ensurePbi11Columns();
 }
 

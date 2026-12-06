@@ -81,6 +81,33 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function drawSignaturePair(page, receiverCanvasId, courierCanvasId) {
+  const result = await page.evalJs(`(function() {
+    for (const [index, id] of ${JSON.stringify([receiverCanvasId, courierCanvasId])}.entries()) {
+      const canvas = document.getElementById(id);
+      if (!canvas) return { missingCanvas: id };
+      canvas.setPointerCapture = () => {};
+      const rect = canvas.getBoundingClientRect();
+      const options = {
+        bubbles: true,
+        pointerId: index + 1,
+        pointerType: 'mouse',
+        clientX: rect.left + 20,
+        clientY: rect.top + 30
+      };
+      canvas.dispatchEvent(new PointerEvent('pointerdown', options));
+      canvas.dispatchEvent(new PointerEvent('pointermove', {
+        ...options,
+        clientX: rect.left + 90,
+        clientY: rect.top + 70
+      }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', options));
+    }
+    return { missingCanvas: null };
+  })()`);
+  assert.equal(result.missingCanvas, null, `Signature canvas not found: ${result.missingCanvas}`);
+}
+
 async function waitForSelector(page, selector, timeoutMs = 4000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -1302,6 +1329,7 @@ async function run() {
       return w && !w.classList.contains('hidden') && w.innerText.includes('-5.0°C');
     })()`);
     assert.equal(liveWarnVisible, true, 'Live out-of-range warning #sBastTempWarn must appear when entering -5.0°C');
+    await drawSignaturePair(pkmPage, 'sBastReceiverSignature', 'sBastCourierSignature');
     await pkmPage.evalJs(`(function() {
       document.getElementById('sBastCond').value = 'suhu_bermasalah';
       document.getElementById('sBastNotes').value = 'Kotak beku tiba melebihi batas suhu aman (-5.0°C)';
@@ -1368,6 +1396,7 @@ async function run() {
       assert.ok(facBastCheck.sw <= facBastCheck.iw, `pabrik_ke_gudang openBastSignModal overflow at ${w}x${h}`);
       scanBannedText(facBastCheck.modalText, `factoryBastSignModal:${w}`);
     }
+    await drawSignaturePair(gudangPage, 'sBastReceiverSignature', 'sBastCourierSignature');
     await gudangPage.evalJs(`(function() {
       document.getElementById('sBastLocation').value = 'Lemari Pendingin Status Pengiriman';
       document.getElementById('sBastConfirmBtn').click();
@@ -1375,12 +1404,25 @@ async function run() {
     await sleep(800);
     const factoryShipBastResult = await gudangPage.evalJs(`({
       printed: window.__factoryShipBastPrint,
+      lastBast: window.__lastPrintedBast,
       printText: document.getElementById('printBastContainer').innerText,
+      signatureImages: Array.from(
+        document.querySelectorAll('#printBastContainer img[alt^="Tanda tangan digital"]'),
+        (image) => image.getAttribute('src')
+      ),
       bodyText: document.body.innerText
     })`);
     assert.equal(factoryShipBastResult.printed, true, 'pabrik_ke_gudang BAST sign via Status Pengiriman must print');
     assert.ok(factoryShipBastResult.printText.includes('-20.0°C'), 'pabrik_ke_gudang BAST print must show -20.0°C');
     assert.ok(factoryShipBastResult.bodyText.includes('Selesai Diterima'));
+    const savedFactorySignatures = db
+      .prepare('SELECT receiver_signature_data, courier_signature_data FROM bast_records WHERE bast_number = ?')
+      .get(factoryShipBastResult.lastBast);
+    assert.ok(savedFactorySignatures.receiver_signature_data.startsWith('data:image/png;base64,'));
+    assert.ok(savedFactorySignatures.courier_signature_data.startsWith('data:image/png;base64,'));
+    assert.equal(factoryShipBastResult.signatureImages.length, 2);
+    assert.equal(factoryShipBastResult.signatureImages[0], savedFactorySignatures.courier_signature_data);
+    assert.equal(factoryShipBastResult.signatureImages[1], savedFactorySignatures.receiver_signature_data);
 
     const facShipBatches = db
       .prepare("SELECT vaccine_id, arrival_temp_c, status FROM batches WHERE storage_location = 'Lemari Pendingin Status Pengiriman'")
