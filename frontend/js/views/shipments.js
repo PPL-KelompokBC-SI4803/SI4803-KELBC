@@ -16,6 +16,7 @@ import {
   signatureFieldHtml,
   initializeSignatureCanvas
 } from '../components/bastPrint.js';
+import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
 
 export async function renderShipmentsView(container) {
   container.innerHTML = '<div class="empty-state">Memuat data pengiriman dan bukti serah terima...</div>';
@@ -101,7 +102,7 @@ export async function renderShipmentsView(container) {
                           <td>${boxesText || '-'}</td>
                           <td>
                             <div>${escapeHtml(s.courier_name)} (${escapeHtml(s.vehicle_plate)})</div>
-                            <div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)}</div>
+                            <div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` • ${escapeHtml(s.eta_time)} WIB` : ''}</div>
                           </td>
                           <td><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></td>
                           <td>
@@ -222,7 +223,7 @@ function openShipmentDetailModal(s) {
       <div class="inline-alert info">
         Surat Jalan: <strong>${escapeHtml(s.delivery_note_number)}</strong><br/>
         Pengantar: ${escapeHtml(s.courier_name)} • ${escapeHtml(s.vehicle_plate)} • ${escapeHtml(s.driver_phone)}<br/>
-        Perkiraan Tiba: ${formatDateId(s.eta_date)}
+        Perkiraan Tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` pukul ${escapeHtml(s.eta_time)} WIB` : ''}
       </div>
       <div class="table-scroll">
         <table class="data-table">
@@ -241,10 +242,14 @@ function openShipmentDetailModal(s) {
     `,
     footerHtml: `
       <button type="button" id="shipDetCloseBtn" class="btn btn-secondary">Tutup</button>
+      <button type="button" id="shipDetPrintSjBtn" class="btn btn-secondary">Cetak Surat Jalan</button>
       ${s.bast ? '<button type="button" id="shipDetPreviewBastBtn" class="btn btn-primary">Pratinjau &amp; Cetak Bukti</button>' : ''}
     `,
     onMount: () => {
       document.getElementById('shipDetCloseBtn')?.addEventListener('click', closeModal);
+      document.getElementById('shipDetPrintSjBtn')?.addEventListener('click', () => {
+        printSuratJalanDocument(s);
+      });
       document.getElementById('shipDetPreviewBastBtn')?.addEventListener('click', () => {
         if (s.bast) openBastPreviewModal(s, s.bast);
       });
