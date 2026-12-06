@@ -11,7 +11,8 @@ export async function renderOverviewView(container, navigateFn) {
     const q = state.searchQuery.trim().toLowerCase();
     const filteredBoxes = (boxes || []).filter((b) => {
       if (!q) return true;
-      const items = (b.items || []).map((i) => i.vaccine_name).join(' ');
+      const itemsArr = (b.items && b.items.length > 0) ? b.items : (b.all_items || []);
+      const items = itemsArr.map((i) => `${i.vaccine_name} ${i.batch_code || ''}`).join(' ');
       return `${b.box_code} ${b.label} ${b.route_label} ${items}`.toLowerCase().includes(q);
     });
 
@@ -95,12 +96,17 @@ export async function renderOverviewView(container, navigateFn) {
           ${filteredBoxes
             .map((box) => {
               const badge = getBoxHealthBadge(box);
+              const isDanger = badge.badge === 'badge-danger';
+              const isQuar = box.health_status === 'terkarantina';
+              const displayItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
               const itemsText =
-                box.items && box.items.length > 0
-                  ? box.items.map((i) => `${i.vaccine_name} (${formatDoses(i.quantity_doses)})`).join(', ')
+                displayItems.length > 0
+                  ? displayItems
+                      .map((i) => `${i.vaccine_name} (${formatDoses(i.quantity_doses)})${i.status === 'terkarantina' ? ' (Terkarantina)' : ''}`)
+                      .join(', ')
                   : 'Kotak kosong';
               return `
-                <div class="cold-box-card ${badge.badge === 'badge-danger' ? 'danger' : ''}">
+                <div class="cold-box-card ${isDanger ? 'danger' : isQuar ? 'quarantined' : ''}">
                   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
                     <div>
                       <strong>${escapeHtml(box.box_code)}</strong>

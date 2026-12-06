@@ -682,8 +682,168 @@ textarea.form-control {
   color: var(--primary);
 }
 
+.telemetry-chart-card {
+  margin-bottom: 20px;
+}
+
+.telemetry-chart-header,
+.telemetry-chart-controls,
+.telemetry-chart-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.telemetry-chart-header {
+  margin-bottom: 16px;
+}
+
+.telemetry-chart-header .card-title {
+  margin-bottom: 4px;
+}
+
+.telemetry-chart-controls {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.telemetry-sensor-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.telemetry-chart-controls select {
+  min-width: 220px;
+  max-width: 320px;
+}
+
+.telemetry-chart-controls button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.telemetry-chart-summary {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  color: var(--text-main);
+}
+
+.telemetry-chart-summary > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-right: auto;
+}
+
+.telemetry-latest-value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: right;
+}
+
+.telemetry-latest-value strong {
+  color: var(--primary-dark);
+  font-size: 18px;
+}
+
+.telemetry-chart-wrap {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.telemetry-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.telemetry-grid-line {
+  stroke: #e2e8f0;
+  stroke-width: 1;
+}
+
+.telemetry-axis-label,
+.telemetry-limit-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+
+.telemetry-safe-zone {
+  fill: #ecfdf5;
+  opacity: 0.9;
+}
+
+.telemetry-limit-line {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-dasharray: 5 5;
+}
+
+.telemetry-limit-high {
+  stroke: #d97706;
+}
+
+.telemetry-limit-low {
+  stroke: #dc2626;
+}
+
+.telemetry-temperature-line {
+  stroke: #0d9488;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.telemetry-data-point {
+  fill: #0d9488;
+  stroke: #ffffff;
+  stroke-width: 2;
+  cursor: help;
+}
+
+.telemetry-data-point.is-breach {
+  fill: #dc2626;
+}
+
+.telemetry-data-point:focus {
+  outline: none;
+  stroke: #0f172a;
+  stroke-width: 3;
+}
+
+.telemetry-chart-caption {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .cold-box-card.danger .box-temp-big {
   color: var(--danger-solid);
+}
+
+@media (max-width: 768px) {
+  .telemetry-chart-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .telemetry-chart-controls {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .telemetry-chart-controls select {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
 }
 
 /* MODALS */
@@ -790,8 +950,33 @@ textarea.form-control {
 }
 
 .toast-icon {
-  font-size: 18px;
-  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.toast.sukses .toast-icon {
+  color: var(--safe-text);
+}
+
+.toast.info .toast-icon {
+  color: var(--info-text);
+}
+
+.toast.peringatan .toast-icon {
+  color: var(--warn-text);
+}
+
+.toast.bahaya .toast-icon {
+  color: var(--danger-solid);
+}
+
+.btn-notif-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .toast-title {

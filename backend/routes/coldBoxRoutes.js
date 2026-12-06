@@ -9,5 +9,6 @@ router.get('/', authMiddleware, roleGuard('dinkes', 'gudang', 'puskesmas', 'prod
 router.get('/:id', authMiddleware, roleGuard('dinkes', 'gudang', 'puskesmas', 'produsen'), asyncHandler(coldBoxController.getColdBoxById));
 router.post('/', authMiddleware, roleGuard('dinkes', 'gudang', 'produsen'), asyncHandler(coldBoxController.createColdBox));
 router.post('/:id/pack', authMiddleware, roleGuard('dinkes', 'gudang', 'produsen'), asyncHandler(coldBoxController.packColdBox));
+router.post('/:id/release-quarantine', authMiddleware, roleGuard('dinkes', 'gudang'), asyncHandler(coldBoxController.releaseBoxQuarantine));
 
 module.exports = router;

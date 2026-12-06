@@ -19,7 +19,7 @@ import { initAuthScreen } from './views/auth.js';
 import { renderApprovalsView } from './views/approvals.js';
 import { renderOverviewView } from './views/overview.js';
 import { renderInventoryView } from './views/inventory.js';
-import { renderOrderVaccinesView } from './views/orderVaccines.js';
+import { renderOrderVaccinesView, getActiveOrderTab } from './views/orderVaccines.js';
 import { renderProcurementView } from './views/procurement.js';
 import { renderTemperatureMonitorView } from './views/temperatureMonitor.js';
 import { renderShipmentsView } from './views/shipments.js';
@@ -135,18 +135,78 @@ function showAppShell() {
 function showAuthScreen() {
   closeModal();
   document.getElementById('notifDropdown')?.classList.add('hidden');
+  const searchInput = document.getElementById('globalSearchInput');
+  if (searchInput) searchInput.value = '';
   disconnectSseStream();
   if (fallbackPollTimerId) {
     clearInterval(fallbackPollTimerId);
     fallbackPollTimerId = null;
   }
   syncAlarmSound([]);
+
+  const loginForm = document.getElementById('loginForm');
+  const registerForm = document.getElementById('registerForm');
+  loginForm?.reset();
+  registerForm?.reset();
+
+  const loginIdEl = document.getElementById('loginIdentifier');
+  const loginPassEl = document.getElementById('loginPassword');
+  const togglePassBtn = document.getElementById('toggleLoginPassBtn');
+  const authAlertBox = document.getElementById('authAlertBox');
+  if (loginIdEl) loginIdEl.value = '';
+  if (loginPassEl) {
+    loginPassEl.value = '';
+    loginPassEl.type = 'password';
+  }
+  if (togglePassBtn) togglePassBtn.textContent = 'Lihat Sandi';
+  if (authAlertBox) {
+    authAlertBox.textContent = '';
+    authAlertBox.className = 'inline-alert hidden';
+  }
+  document.getElementById('tabRegisterBtn')?.classList.remove('active');
+  document.getElementById('tabLoginBtn')?.classList.add('active');
+  registerForm?.classList.add('hidden');
+  loginForm?.classList.remove('hidden');
+
+  const clearIds = [
+    'viewContainer',
+    'sidebarNav',
+    'sidebarRoleSummary',
+    'notifListContainer',
+    'printBastContainer',
+    'toastContainer'
+  ];
+  for (const elId of clearIds) {
+    const el = document.getElementById(elId);
+    if (el) el.innerHTML = '';
+  }
+  const badgeEl = document.getElementById('userIdentityBadge');
+  if (badgeEl) {
+    badgeEl.textContent = '';
+    badgeEl.title = '';
+  }
+  const bannerEl = document.getElementById('emergencyAlarmBanner');
+  if (bannerEl) {
+    bannerEl.innerHTML = '';
+    bannerEl.classList.add('hidden');
+  }
+  const unreadEl = document.getElementById('notifUnreadBadge');
+  if (unreadEl) {
+    unreadEl.textContent = '0';
+    unreadEl.classList.add('hidden');
+  }
+  const titleEl = document.getElementById('pageTitle');
+  if (titleEl) titleEl.textContent = 'VaxChain ID';
+
   document.getElementById('appShell')?.classList.add('hidden');
   document.getElementById('authScreen')?.classList.remove('hidden');
 }
 
 function handleLogout() {
   clearSessionState();
+  if (window.location.hash || window.location.pathname !== '/') {
+    history.replaceState(null, '', '/');
+  }
   showAuthScreen();
 }
 
@@ -178,27 +238,45 @@ async function startAuthenticatedSession(user) {
           'bahaya'
         );
       }
-      if (state.activeView === 'temperature' || state.activeView === 'overview' || state.activeView === 'approvals') {
+      if (
+        ['temperature', 'overview', 'approvals', 'shipments', 'inventory'].includes(state.activeView) ||
+        (state.activeView === 'order' && getActiveOrderTab() === 'track')
+      ) {
         renderCurrentView();
       }
     },
     alarm_updated: async () => {
       await Promise.all([loadAlarmsAndSyncBanner(), loadNotifications()]);
-      if (state.activeView === 'temperature' || state.activeView === 'overview') {
+      if (
+        ['temperature', 'overview', 'shipments', 'inventory', 'procurement'].includes(state.activeView) ||
+        (state.activeView === 'order' && getActiveOrderTab() === 'track')
+      ) {
         renderCurrentView();
       }
     },
     box_temp_updated: async () => {
       await loadAlarmsAndSyncBanner();
-      if (state.activeView === 'temperature' || state.activeView === 'overview') {
+      if (
+        ['temperature', 'overview', 'shipments', 'inventory'].includes(state.activeView) ||
+        (state.activeView === 'order' && getActiveOrderTab() === 'track')
+      ) {
         renderCurrentView();
       }
     },
-    notification_created: async () => {
+    notification_created: async (notif) => {
       await loadNotifications();
+      if (
+        (notif?.category === 'akun_baru' || notif?.reference_type === 'user') &&
+        ['users', 'approvals'].includes(state.activeView)
+      ) {
+        renderCurrentView();
+      }
     },
     order_updated: async () => {
       await loadNotifications();
+      if (state.activeView === 'order' && getActiveOrderTab() !== 'track') {
+        return;
+      }
       renderCurrentView();
     }
   });
@@ -236,7 +314,7 @@ async function bootstrap() {
   window.addEventListener('hashchange', () => {
     if (!state.user) return;
     const requested = window.location.hash.replace('#', '').trim();
-    if (requested && requested !== state.activeView) {
+    if (!requested || requested !== state.activeView) {
       navigateToView(requested);
     }
   });

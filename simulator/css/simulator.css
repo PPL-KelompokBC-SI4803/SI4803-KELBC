@@ -229,6 +229,16 @@ body {
   background: #fef2f2;
 }
 
+.box-card.quarantined {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+.box-card.quarantined.selected {
+  border-color: #b45309;
+  background: #fef3c7;
+}
+
 .box-card-top {
   display: flex;
   justify-content: space-between;

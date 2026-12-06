@@ -157,9 +157,17 @@ function register(req, res) {
     );
   }
 
-  const regionRow = db.prepare('SELECT id, region_name FROM regions WHERE id = ?').get(regionId);
+  const regionRow = db.prepare('SELECT id, code, region_name FROM regions WHERE id = ?').get(regionId);
   if (!regionRow) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Wilayah yang dipilih tidak ditemukan.');
+  }
+  if (regionRow.code === 'JTM-PROV' && role !== 'produsen') {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Petugas Gudang dan Petugas Puskesmas wajib memilih wilayah Kota atau Kabupaten, bukan Provinsi.'
+    );
   }
 
   const existingEmail = db

@@ -1,9 +1,7 @@
 import { escapeHtml, formatTemp, formatDateTimeId } from '../copy.js';
+import { openModal, closeModal } from './modal.js';
 
-export function printBastDocument(shipment, bast, boxTemps = null) {
-  const container = document.getElementById('printBastContainer');
-  if (!container) return;
-
+export function buildBastDocumentHtml(shipment, bast, boxTemps = null) {
   const conditionLabels = {
     baik_lengkap: 'Baik dan Lengkap',
     suhu_bermasalah: 'Suhu Bermasalah (Dikarantina)',
@@ -49,7 +47,7 @@ export function printBastDocument(shipment, bast, boxTemps = null) {
     )
     .join('');
 
-  container.innerHTML = `
+  return `
     <div style="font-family:Arial,sans-serif;max-width:760px;margin:0 auto;">
       <h2 style="margin-bottom:4px;">BUKTI SERAH TERIMA (BAST) VAKSIN</h2>
       <p style="margin-bottom:16px;color:#333;">Nomor Dokumen: <strong>${escapeHtml(bast.bast_number)}</strong></p>
@@ -94,6 +92,13 @@ export function printBastDocument(shipment, bast, boxTemps = null) {
       </div>
     </div>
   `;
+}
+
+export function printBastDocument(shipment, bast, boxTemps = null) {
+  const container = document.getElementById('printBastContainer');
+  if (!container) return;
+
+  container.innerHTML = buildBastDocumentHtml(shipment, bast, boxTemps);
 
   try {
     window.__lastPrintedBast = bast.bast_number;
@@ -101,4 +106,26 @@ export function printBastDocument(shipment, bast, boxTemps = null) {
   } catch (_) {
     // Ignore print dialog block in headless environments
   }
+}
+
+export function openBastPreviewModal(shipment, bast, boxTemps = null) {
+  const html = buildBastDocumentHtml(shipment, bast, boxTemps);
+  openModal({
+    title: `Pratinjau Bukti Serah Terima (${bast.bast_number})`,
+    bodyHtml: `
+      <div id="bastPreviewContent" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:16px;">
+        ${html}
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" id="bastPrevCloseBtn" class="btn btn-secondary">Tutup</button>
+      <button type="button" id="bastPrevPrintBtn" class="btn btn-primary">Cetak Bukti</button>
+    `,
+    onMount: () => {
+      document.getElementById('bastPrevCloseBtn')?.addEventListener('click', closeModal);
+      document.getElementById('bastPrevPrintBtn')?.addEventListener('click', () => {
+        printBastDocument(shipment, bast, boxTemps);
+      });
+    }
+  });
 }

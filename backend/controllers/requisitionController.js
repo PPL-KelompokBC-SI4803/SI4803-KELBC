@@ -5,7 +5,10 @@ const { generateNextCode } = require('../services/codeGenerator');
 const {
   getActiveBoxItems,
   validateVaccinesCompatibility,
-  recalculateBoxSafeRange
+  recalculateBoxSafeRange,
+  getLocalTodayIso,
+  isBatchExpired,
+  assertBoxHealthyForPacking
 } = require('../services/boxService');
 const {
   createNotificationsForUsers,
@@ -26,7 +29,8 @@ function hydrateRequisitions(rows) {
     ORDER BY ri.id ASC
   `);
   const getShipmentStmt = db.prepare(`
-    SELECT s.*, b.bast_number, b.signed_at AS bast_signed_at, b.condition_status AS bast_condition
+    SELECT s.*, b.bast_number, b.signed_at AS bast_signed_at, b.condition_status AS bast_condition,
+           b.arrival_temp_c AS bast_arrival_temp_c
     FROM shipments s
     LEFT JOIN bast_records b ON b.shipment_id = s.id
     WHERE s.requisition_id = ?
@@ -39,11 +43,28 @@ function hydrateRequisitions(rows) {
     JOIN cold_boxes cb ON sb.box_id = cb.id
     WHERE sb.shipment_id = ?
   `);
+  const getBoxBastTempStmt = db.prepare(`
+    SELECT temperature_c
+    FROM temperature_logs
+    WHERE shipment_id = ? AND box_id = ? AND source = 'penerimaan'
+    ORDER BY id DESC
+    LIMIT 1
+  `);
 
   return rows.map((row) => {
     const items = getItemsStmt.all(row.id);
     const shipment = getShipmentStmt.get(row.id) || null;
-    const boxes = shipment ? getShipmentBoxesStmt.all(shipment.id) : [];
+    const boxes = shipment
+      ? getShipmentBoxesStmt.all(shipment.id).map((b) => {
+          const tempLog = shipment.bast_number ? getBoxBastTempStmt.get(shipment.id, b.id) : null;
+          return {
+            ...b,
+            arrival_temp_c: shipment.bast_number
+              ? (tempLog ? tempLog.temperature_c : shipment.bast_arrival_temp_c)
+              : null
+          };
+        })
+      : [];
     const totalRequestedDoses = items.reduce((s, i) => s + i.requested_doses, 0);
     return {
       ...row,
@@ -490,6 +511,7 @@ function computeFefoPlanForRequisition(reqRow) {
     `)
     .all(reqRow.id);
 
+  const todayIso = getLocalTodayIso();
   const planItems = [];
   const shortages = [];
 
@@ -505,7 +527,10 @@ function computeFefoPlanForRequisition(reqRow) {
       .all(reqRow.warehouse_id, item.vaccine_id);
 
     const quarantinedBatches = batches.filter((b) => b.status === 'terkarantina');
-    const availableBatches = batches.filter((b) => b.status === 'tersedia' && b.available_quantity > 0);
+    const expiredBatches = batches.filter((b) => b.status !== 'terkarantina' && b.available_quantity > 0 && isBatchExpired(b, todayIso));
+    const availableBatches = batches.filter(
+      (b) => b.status === 'tersedia' && b.available_quantity > 0 && !isBatchExpired(b, todayIso)
+    );
 
     let remaining = needed;
     const allocations = [];
@@ -550,6 +575,12 @@ function computeFefoPlanForRequisition(reqRow) {
         batch_code: qb.batch_code,
         expiry_date: qb.expiry_date,
         quantity: qb.available_quantity
+      })),
+      expired_skipped: expiredBatches.map((eb) => ({
+        batch_id: eb.id,
+        batch_code: eb.batch_code,
+        expiry_date: eb.expiry_date,
+        quantity: eb.available_quantity
       }))
     });
   }
@@ -592,8 +623,13 @@ function fefoPreview(req, res) {
       FROM cold_boxes cb
       WHERE cb.warehouse_id = ? AND cb.custody_type = 'warehouse'
         AND cb.box_category = 'transit_puskesmas'
-        AND cb.active_shipment_id IS NULL AND cb.health_status != 'terkarantina'
-      ORDER BY active_item_count ASC, cb.id ASC
+        AND cb.active_shipment_id IS NULL
+        AND cb.health_status = 'normal'
+        AND NOT EXISTS (
+          SELECT 1 FROM box_items bi
+          WHERE bi.box_id = cb.id AND bi.status = 'di_dalam_kotak'
+        )
+      ORDER BY cb.id ASC
     `)
     .all(reqRow.warehouse_id);
 
@@ -653,6 +689,7 @@ function packAndDispatch(req, res) {
 
   let shipmentResult;
   let createdNotifs = [];
+  const todayIso = getLocalTodayIso();
 
   db.transaction(() => {
     const deliveryNoteNumber = rawNoteNo || generateNextCode('SJ');
@@ -680,6 +717,9 @@ function packAndDispatch(req, res) {
     const verifiedBoxPacks = [];
 
     for (const boxAlloc of body.box_allocations) {
+      if (!boxAlloc || typeof boxAlloc !== 'object' || typeof boxAlloc.box_id === 'boolean') {
+        throw new AppError(400, 'ERR_BAD_REQUEST', 'Format alokasi kotak pendingin tidak valid.');
+      }
       const boxId = Number(boxAlloc.box_id);
       if (!Number.isInteger(boxId) || boxId <= 0) {
         throw new AppError(400, 'ERR_BAD_REQUEST', 'Kotak pendingin wajib dipilih untuk setiap paket.');
@@ -696,12 +736,10 @@ function packAndDispatch(req, res) {
       if (box.warehouse_id !== reqRow.warehouse_id) {
         throw new AppError(403, 'ERR_FORBIDDEN_SCOPE', `Kotak ${box.box_code} bukan milik ${reqRow.warehouse_name}.`);
       }
-      if (box.box_category === 'penyimpanan_gudang') {
-        throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Unit ${box.box_code} adalah lemari pendingin gudang dan tidak dapat dikirim ke Puskesmas.`);
+      if (box.box_category !== 'transit_puskesmas') {
+        throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Unit ${box.box_code} bukan kotak transit Puskesmas dan tidak dapat dikirim.`);
       }
-      if (box.health_status === 'terkarantina') {
-        throw new AppError(422, 'ERR_QUARANTINED_BATCH_BLOCKED', `Kotak ${box.box_code} sedang terkarantina dan tidak dapat dipakai.`);
-      }
+      assertBoxHealthyForPacking(box);
       if (box.custody_type !== 'warehouse' || box.active_shipment_id !== null) {
         throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${box.box_code} sedang digunakan pada pengiriman lain.`);
       }
@@ -710,9 +748,25 @@ function packAndDispatch(req, res) {
       }
 
       const existingBoxItems = getActiveBoxItems(box.id);
+      if (existingBoxItems.length > 0) {
+        throw new AppError(
+          422,
+          'ERR_DOMAIN_VALIDATION',
+          `Kotak ${box.box_code} masih berisi stok vaksin gudang lain yang belum dialokasikan. Gunakan kotak transit yang kosong.`
+        );
+      }
       const packItems = [];
 
       for (const line of boxAlloc.items) {
+        if (
+          !line ||
+          typeof line !== 'object' ||
+          typeof line.requisition_item_id === 'boolean' ||
+          typeof line.batch_id === 'boolean' ||
+          typeof line.quantity_doses === 'boolean'
+        ) {
+          throw new AppError(400, 'ERR_BAD_REQUEST', 'Rincian alokasi item kotak tidak valid.');
+        }
         const reqItemId = Number(line.requisition_item_id);
         const batchId = Number(line.batch_id);
         const qty = Number(line.quantity_doses);
@@ -746,6 +800,13 @@ function packAndDispatch(req, res) {
             422,
             'ERR_QUARANTINED_BATCH_BLOCKED',
             `Batch ${batch.batch_code} berstatus Terkarantina dan dilarang dikirimkan.`
+          );
+        }
+        if (isBatchExpired(batch, todayIso)) {
+          throw new AppError(
+            422,
+            'ERR_DOMAIN_VALIDATION',
+            `Batch ${batch.batch_code} sudah kedaluwarsa (${batch.expiry_date}) dan dilarang dikirimkan.`
           );
         }
         if (batch.status !== 'tersedia') {
@@ -811,7 +872,7 @@ function packAndDispatch(req, res) {
       }
     }
 
-    // STRICT FEFO enforcement: no later-expiring batch may be picked while an earlier-expiring available batch of the same vaccine still has remaining doses
+    // STRICT FEFO enforcement: no later-expiring batch (or same-date higher id) may be picked while an earlier available non-expired batch of the same vaccine still has remaining doses
     for (const [vaccineId, usedMap] of usedBatchIdsByVaccine.entries()) {
       const orderedBatches = db
         .prepare(`
@@ -820,27 +881,35 @@ function packAndDispatch(req, res) {
           WHERE warehouse_id = ? AND vaccine_id = ? AND status = 'tersedia' AND available_quantity > 0
           ORDER BY expiry_date ASC, id ASC
         `)
-        .all(reqRow.warehouse_id, vaccineId);
+        .all(reqRow.warehouse_id, vaccineId)
+        .filter((b) => !isBatchExpired(b, todayIso));
 
-      // Find the latest expiry_date among batches used
+      // Find the latest (expiry_date, id) among batches used
       let maxUsedExpiry = null;
+      let maxUsedIdAtMaxExpiry = 0;
       for (const b of orderedBatches) {
         if (usedMap.has(b.id)) {
           if (!maxUsedExpiry || b.expiry_date > maxUsedExpiry) {
             maxUsedExpiry = b.expiry_date;
+            maxUsedIdAtMaxExpiry = b.id;
+          } else if (b.expiry_date === maxUsedExpiry && b.id > maxUsedIdAtMaxExpiry) {
+            maxUsedIdAtMaxExpiry = b.id;
           }
         }
       }
       if (maxUsedExpiry) {
         for (const b of orderedBatches) {
-          if (b.expiry_date < maxUsedExpiry) {
+          const isEarlier =
+            b.expiry_date < maxUsedExpiry ||
+            (b.expiry_date === maxUsedExpiry && b.id < maxUsedIdAtMaxExpiry);
+          if (isEarlier) {
             const usedFromEarlier = usedMap.get(b.id) || 0;
             const remainingEarlier = b.available_quantity - usedFromEarlier;
             if (remainingEarlier > 0) {
               throw new AppError(
                 422,
                 'ERR_FEFO_VIOLATION',
-                `Pelanggaran urutan kedaluwarsa: Batch ${b.batch_code} (kedaluwarsa ${b.expiry_date}) harus dihabiskan terlebih dahulu sebelum mengambil batch yang kedaluwarsanya lebih lama.`
+                `Pelanggaran urutan kedaluwarsa: Batch ${b.batch_code} (kedaluwarsa ${b.expiry_date}) harus dihabiskan terlebih dahulu sebelum mengambil batch berikutnya.`
               );
             }
           }

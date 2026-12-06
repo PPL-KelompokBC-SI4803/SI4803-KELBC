@@ -4,12 +4,13 @@ import {
   escapeHtml,
   formatTemp,
   formatDateId,
+  formatDateTimeId,
   formatDoses,
   SHIPMENT_STATUS_MAP
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { printBastDocument } from '../components/bastPrint.js';
+import { printBastDocument, openBastPreviewModal } from '../components/bastPrint.js';
 
 export async function renderShipmentsView(container) {
   container.innerHTML = '<div class="empty-state">Memuat data pengiriman dan bukti serah terima...</div>';
@@ -22,7 +23,9 @@ export async function renderShipmentsView(container) {
 
     const filtered = shipments.filter((s) => {
       if (!q) return true;
-      return `${s.shipment_code} ${s.delivery_note_number} ${s.warehouse_name} ${s.facility_name || ''} ${s.manufacturer_name || ''} ${s.courier_name}`.toLowerCase().includes(q);
+      const stLabel = SHIPMENT_STATUS_MAP[s.status]?.label || s.status;
+      const boxCodes = (s.boxes || []).map((b) => b.box_code).join(' ');
+      return `${s.shipment_code} ${s.delivery_note_number} ${s.warehouse_name} ${s.facility_name || ''} ${s.manufacturer_name || ''} ${s.courier_name} ${s.status} ${stLabel} ${s.bast?.bast_number || ''} ${s.order_number || ''} ${s.po_number || ''} ${boxCodes}`.toLowerCase().includes(q);
     });
 
     container.innerHTML = `
@@ -59,7 +62,12 @@ export async function renderShipmentsView(container) {
                       const boxesText = (s.boxes || [])
                         .map((b) => {
                           const vaxCount = (b.items || []).length;
-                          return `<strong>${escapeHtml(b.box_code)}</strong> (${formatTemp(b.current_temp_c)}, ${vaxCount} jenis vaksin)`;
+                          const bt = s.bast?.box_temps?.find((x) => Number(x.box_id) === Number(b.id));
+                          const displayTemp = s.bast
+                            ? (bt ? bt.arrival_temp_c : s.bast.arrival_temp_c)
+                            : b.current_temp_c;
+                          const tempText = s.bast ? `Tiba: ${formatTemp(displayTemp)}` : formatTemp(displayTemp);
+                          return `<strong>${escapeHtml(b.box_code)}</strong> (${tempText}, ${vaxCount} jenis vaksin)`;
                         })
                         .join('<br/>');
 
@@ -177,6 +185,32 @@ function openShipmentDetailModal(s) {
     )
     .join('');
 
+  const conditionLabels = {
+    baik_lengkap: 'Baik dan Lengkap',
+    suhu_bermasalah: 'Suhu Bermasalah (Dikarantina)',
+    jumlah_kurang: 'Jumlah Tidak Lengkap'
+  };
+
+  let bastSummaryHtml = '';
+  if (s.bast) {
+    const bastBoxTempsText =
+      Array.isArray(s.bast.box_temps) && s.bast.box_temps.length > 0
+        ? s.bast.box_temps.map((bt) => `${escapeHtml(bt.box_code)}: ${formatTemp(bt.arrival_temp_c)}`).join(' • ')
+        : formatTemp(s.bast.arrival_temp_c);
+    bastSummaryHtml = `
+      <div class="card" style="margin-bottom:0;background:#f8fafc;">
+        <h3 class="card-title" style="margin-bottom:8px;">Ringkasan Bukti Serah Terima (${escapeHtml(s.bast.bast_number)})</h3>
+        <div class="stat-hint" style="color:#0f172a;margin-top:0;">
+          Penerima: <strong>${escapeHtml(s.bast.receiver_name)}</strong><br/>
+          Waktu Serah Terima: ${formatDateTimeId(s.bast.signed_at)}<br/>
+          Kondisi Barang: <strong>${escapeHtml(conditionLabels[s.bast.condition_status] || s.bast.condition_status)}</strong><br/>
+          Suhu Saat Diterima: <strong>${bastBoxTempsText}</strong><br/>
+          Catatan: ${escapeHtml(s.bast.notes || '-')}
+        </div>
+      </div>
+    `;
+  }
+
   openModal({
     title: `Rincian Pengiriman ${s.shipment_code}`,
     bodyHtml: `
@@ -198,10 +232,17 @@ function openShipmentDetailModal(s) {
           <tbody>${rows || '<tr><td colspan="4">Tidak ada rincian isi kotak.</td></tr>'}</tbody>
         </table>
       </div>
+      ${bastSummaryHtml}
     `,
-    footerHtml: '<button type="button" id="shipDetCloseBtn" class="btn btn-secondary">Tutup</button>',
+    footerHtml: `
+      <button type="button" id="shipDetCloseBtn" class="btn btn-secondary">Tutup</button>
+      ${s.bast ? '<button type="button" id="shipDetPreviewBastBtn" class="btn btn-primary">Pratinjau &amp; Cetak Bukti</button>' : ''}
+    `,
     onMount: () => {
       document.getElementById('shipDetCloseBtn')?.addEventListener('click', closeModal);
+      document.getElementById('shipDetPreviewBastBtn')?.addEventListener('click', () => {
+        if (s.bast) openBastPreviewModal(s, s.bast);
+      });
     }
   });
 }

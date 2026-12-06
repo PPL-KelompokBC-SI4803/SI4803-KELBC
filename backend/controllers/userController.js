@@ -1,5 +1,6 @@
 const { db } = require('../config/database');
 const { sendSuccess, sendError } = require('../services/errors');
+const sseHub = require('../services/sseHub');
 
 function getUsers(req, res) {
   const { status } = req.query || {};
@@ -205,6 +206,8 @@ function approveUser(req, res) {
       WHERE u.id = ?
     `)
     .get(targetId);
+
+  sseHub.syncUserStream(targetId, updated);
 
   const labelMap = {
     approved: 'disetujui dan diaktifkan',

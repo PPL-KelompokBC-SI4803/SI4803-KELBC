@@ -1,7 +1,7 @@
 const STORAGE_KEY_TOKEN = 'vaxchain_session_token';
 
 export const state = {
-  token: sessionStorage.getItem(STORAGE_KEY_TOKEN) || localStorage.getItem(STORAGE_KEY_TOKEN) || null,
+  token: sessionStorage.getItem(STORAGE_KEY_TOKEN) || null,
   user: null,
   catalog: {
     regions: [],
@@ -28,7 +28,6 @@ export function saveToken(token) {
   state.token = token;
   if (token) {
     sessionStorage.setItem(STORAGE_KEY_TOKEN, token);
-    localStorage.setItem(STORAGE_KEY_TOKEN, token);
   } else {
     sessionStorage.removeItem(STORAGE_KEY_TOKEN);
     localStorage.removeItem(STORAGE_KEY_TOKEN);
@@ -38,6 +37,14 @@ export function saveToken(token) {
 export function clearSessionState() {
   saveToken(null);
   state.user = null;
+  state.catalog = {
+    regions: [],
+    warehouses: [],
+    facilities: [],
+    manufacturers: [],
+    vaccines: [],
+    warehouse_stock: []
+  };
   state.activeView = null;
   state.cart = [];
   state.cartUrgency = 'biasa';
@@ -47,6 +54,7 @@ export function clearSessionState() {
   state.unreadCount = 0;
   state.boxes = [];
   state.searchQuery = '';
+  state.audioMutedLocally = false;
   state.selectedMonitorBoxId = null;
 }
 
@@ -90,5 +98,5 @@ export function getRoleMenuConfig(role) {
       ]
     }
   };
-  return configs[role] || configs.puskesmas;
+  return configs[role] || { home: null, items: [] };
 }

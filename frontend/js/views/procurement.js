@@ -26,7 +26,15 @@ export async function renderProcurementView(container) {
 
     const filtered = orders.filter((po) => {
       if (!q) return true;
-      return `${po.po_number} ${po.manufacturer_name} ${po.target_warehouse_name}`.toLowerCase().includes(q);
+      const stLabel = PO_STATUS_MAP[po.status]?.label || po.status;
+      const itemsText = (po.items || []).map((i) => i.vaccine_name).join(' ');
+      const boxCodes = (po.shipment?.boxes || []).map((b) => b.box_code).join(' ');
+      const sjText = po.shipment
+        ? `${po.shipment.delivery_note_number || ''} ${po.shipment.shipment_code || ''} ${po.shipment.bast_number || ''} ${boxCodes}`
+        : '';
+      return `${po.po_number} ${po.manufacturer_name} ${po.target_warehouse_name} ${po.target_region_name || ''} ${po.status} ${stLabel} ${sjText} ${itemsText}`
+        .toLowerCase()
+        .includes(q);
     });
 
     const newCount = orders.filter((o) => o.status === 'menunggu_konfirmasi').length;
@@ -102,6 +110,10 @@ export async function renderProcurementView(container) {
                           <td>
                             <strong>${escapeHtml(po.po_number)}</strong>
                             <div class="stat-hint">${formatDateTimeId(po.created_at)}</div>
+                            ${po.shipment?.delivery_note_number
+                              ? `<div class="stat-hint">Surat Jalan: ${escapeHtml(po.shipment.delivery_note_number)}${po.shipment?.bast_number ? ` • BAST: ${escapeHtml(po.shipment.bast_number)}` : ''}</div>`
+                              : ''
+                            }
                           </td>
                           <td>
                             <strong>${escapeHtml(po.manufacturer_name)}</strong>
@@ -259,7 +271,7 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
   const canValidate = isProdusen && po.status === 'menunggu_konfirmasi';
   const canDispatch = isProdusen && ['diproses_pabrik', 'siap_kirim'].includes(po.status);
   const st = PO_STATUS_MAP[po.status] || { label: po.status, badge: 'badge-neutral' };
-  const readyBoxes = (mfgBoxes || []).filter((b) => b.custody_type === 'manufacturer' && b.health_status !== 'terkarantina');
+  const readyBoxes = (mfgBoxes || []).filter((b) => b.custody_type === 'manufacturer' && b.health_status === 'normal');
   const defaultReadyDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const defaultEtaDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
 
@@ -291,6 +303,7 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
           ? `<div class="inline-alert danger">Pesanan ini memuat vaksin dengan kebutuhan suhu berbeda. Gunakan kotak pendingin terpisah untuk vaksin beku (-25°C s.d. -15°C).</div>`
           : ''
         }
+        <div id="poDispCompatBanner" class="inline-alert info hidden"></div>
         <div class="table-scroll" style="margin-bottom:12px;">
           <table class="data-table">
             <thead>
@@ -443,6 +456,9 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
 
       document.getElementById('poAcceptBtn')?.addEventListener('click', async () => {
         const readyDate = document.getElementById('poReadyDateInput')?.value;
+        const btn = document.getElementById('poAcceptBtn');
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan...';
         try {
           const res = await apiRequest(`/purchase-orders/${po.id}/validate`, {
             method: 'PATCH',
@@ -453,6 +469,8 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
           refreshFn();
         } catch (err) {
           showToast('Gagal Menerima Pesanan', err.message, 'bahaya');
+          btn.disabled = false;
+          btn.textContent = 'Terima Pesanan';
         }
       });
 
@@ -462,6 +480,9 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
           showToast('Alasan Wajib Diisi', 'Isi alasan penolakan terlebih dahulu.', 'peringatan');
           return;
         }
+        const btn = document.getElementById('poRejectBtn');
+        btn.disabled = true;
+        btn.textContent = 'Menolak...';
         try {
           const res = await apiRequest(`/purchase-orders/${po.id}/validate`, {
             method: 'PATCH',
@@ -472,14 +493,63 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
           refreshFn();
         } catch (err) {
           showToast('Gagal Menolak Pesanan', err.message, 'bahaya');
+          btn.disabled = false;
+          btn.textContent = 'Tolak Pesanan';
         }
       });
 
       const boxSel = document.getElementById('poDispBoxSelect');
+      const poCompatBanner = document.getElementById('poDispCompatBanner');
+
+      function updatePoDispCompatBanner() {
+        if (!poCompatBanner || !canDispatch) return;
+        const defaultTarget = boxSel ? (boxSel.value === '__new__' ? '__new_main__' : boxSel.value) : '__new_main__';
+        const groups = new Map();
+        for (const item of po.items || []) {
+          const itemBoxSel = document.querySelector(`.po-disp-item-box[data-vax-id="${item.vaccine_id}"]`);
+          const choice = itemBoxSel ? itemBoxSel.value : '__default__';
+          const boxKey = choice === '__default__' ? defaultTarget : choice;
+          if (!groups.has(boxKey)) groups.set(boxKey, []);
+          groups.get(boxKey).push(item);
+        }
+
+        let hasConflict = false;
+        for (const grpItems of groups.values()) {
+          const effMin = Math.max(...grpItems.map((i) => Number(i.min_temp_c ?? 2)));
+          const effMax = Math.min(...grpItems.map((i) => Number(i.max_temp_c ?? 8)));
+          if (effMin > effMax) {
+            hasConflict = true;
+            break;
+          }
+        }
+
+        const anyIncompatiblePair =
+          (po.items || []).length > 1 &&
+          Math.max(...(po.items || []).map((i) => Number(i.min_temp_c ?? 2))) >
+            Math.min(...(po.items || []).map((i) => Number(i.max_temp_c ?? 8)));
+
+        if (hasConflict) {
+          poCompatBanner.className = 'inline-alert danger';
+          poCompatBanner.textContent =
+            'Ada kotak yang mencampur vaksin suhu berbeda. Pisahkan vaksin beku (-25°C s.d. -15°C) ke kotak terpisah.';
+        } else if (anyIncompatiblePair) {
+          poCompatBanner.className = 'inline-alert sukses';
+          poCompatBanner.textContent = `Pembagian kotak sesuai: ${groups.size} kotak terpisah siap dikirim.`;
+        } else {
+          poCompatBanner.className = 'inline-alert info hidden';
+          poCompatBanner.textContent = '';
+        }
+      }
+
+      updatePoDispCompatBanner();
       boxSel?.addEventListener('change', () => {
         const newBoxDiv = document.getElementById('poNewBoxFields');
         if (boxSel.value === '__new__') newBoxDiv?.classList.remove('hidden');
         else newBoxDiv?.classList.add('hidden');
+        updatePoDispCompatBanner();
+      });
+      document.querySelectorAll('.po-disp-item-box').forEach((sel) => {
+        sel.addEventListener('change', updatePoDispCompatBanner);
       });
 
       document.getElementById('poDispSubmitBtn')?.addEventListener('click', async () => {

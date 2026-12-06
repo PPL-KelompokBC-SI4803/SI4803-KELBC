@@ -18,7 +18,10 @@ export async function renderApprovalsView(container) {
 
     const filtered = orders.filter((o) => {
       if (!q) return true;
-      const hay = `${o.order_number} ${o.facility_name} ${o.region_name} ${o.warehouse_name}`.toLowerCase();
+      const stLabel = REQUISITION_STATUS_MAP[o.status]?.label || o.status;
+      const urgencyLabel = o.urgency === 'mendesak' ? 'mendesak' : 'biasa';
+      const itemsText = (o.items || []).map((i) => i.vaccine_name).join(' ');
+      const hay = `${o.order_number} ${o.facility_name} ${o.region_name} ${o.warehouse_name} ${o.status} ${stLabel} ${urgencyLabel} ${itemsText}`.toLowerCase();
       return hay.includes(q);
     });
 

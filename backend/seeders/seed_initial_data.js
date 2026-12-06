@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const { db, initDb } = require('../config/database');
+const { getLocalTodayIso } = require('../services/boxService');
 
 function seedDatabase({ reset = false } = {}) {
   initDb({ forceReset: reset });
@@ -441,7 +442,7 @@ function seedDatabase({ reset = false } = {}) {
     insertPOItem.run(1, 2, 3000, 0);
 
     insertPO.run(
-      2, 'PO-2026-0002', 1, 2, 3, 1, 'diproses_pabrik', '2026-12-08',
+      2, 'PO-2026-0002', 1, 2, 3, 1, 'diproses_pabrik', getLocalTodayIso(14),
       'Tambahan vaksin Campak-Rubella untuk wilayah Malang'
     );
     insertPOItem.run(2, 3, 1500, 0);
@@ -455,27 +456,27 @@ function seedDatabase({ reset = false } = {}) {
     // 9. Batches across Warehouses (GF-SBY, GF-MLG, GF-JBR)
     const batches = [
       // Surabaya (GF-SBY, region 2)
-      { id: 1, code: 'LOT-BCG-SBY-01', vax: 1, mfg: 1, wh: 1, reg: 2, init: 3500, avail: 2500, exp: '2026-08-15', temp: 4.1, loc: 'Lemari Pendingin Utama 1', status: 'tersedia' },
-      { id: 2, code: 'LOT-BCG-SBY-02', vax: 1, mfg: 1, wh: 1, reg: 2, init: 4000, avail: 4000, exp: '2026-12-20', temp: 4.0, loc: 'Lemari Pendingin Utama 1', status: 'tersedia' },
-      { id: 3, code: 'LOT-POL-SBY-01', vax: 2, mfg: 1, wh: 1, reg: 2, init: 6500, avail: 6000, exp: '2026-09-10', temp: 4.3, loc: 'Lemari Pendingin Utama 2', status: 'tersedia' },
-      { id: 4, code: 'LOT-POL-SBY-02', vax: 2, mfg: 1, wh: 1, reg: 2, init: 5000, avail: 5000, exp: '2027-02-15', temp: 4.2, loc: 'Lemari Pendingin Utama 2', status: 'tersedia' },
-      { id: 5, code: 'LOT-MR-SBY-01', vax: 3, mfg: 1, wh: 1, reg: 2, init: 3200, avail: 3200, exp: '2026-10-30', temp: 4.4, loc: 'Lemari Pendingin Utama 2', status: 'tersedia' },
-      { id: 6, code: 'LOT-PNT-SBY-01', vax: 4, mfg: 1, wh: 1, reg: 2, init: 4500, avail: 4500, exp: '2027-02-14', temp: 4.6, loc: 'Lemari Pendingin Utama 3', status: 'tersedia' },
-      { id: 7, code: 'LOT-COR-SBY-01', vax: 5, mfg: 2, wh: 1, reg: 2, init: 1800, avail: 1800, exp: '2026-11-05', temp: 4.5, loc: 'Lemari Pendingin Utama 3', status: 'tersedia' },
-      { id: 8, code: 'LOT-PFZ-SBY-01', vax: 6, mfg: 2, wh: 1, reg: 2, init: 900, avail: 900, exp: '2026-10-01', temp: -20.0, loc: 'Lemari Beku Khusus -20°C', status: 'tersedia' },
-      { id: 9, code: 'LOT-QUAR-SBY-01', vax: 5, mfg: 2, wh: 1, reg: 2, init: 600, avail: 600, exp: '2026-07-01', temp: 10.2, loc: 'Area Karantina Surabaya', status: 'terkarantina' },
+      { id: 1, code: 'LOT-BCG-SBY-01', vax: 1, mfg: 1, wh: 1, reg: 2, init: 3500, avail: 2500, exp: getLocalTodayIso(45), temp: 4.1, loc: 'Lemari Pendingin Utama 1', status: 'tersedia' },
+      { id: 2, code: 'LOT-BCG-SBY-02', vax: 1, mfg: 1, wh: 1, reg: 2, init: 4000, avail: 4000, exp: getLocalTodayIso(120), temp: 4.0, loc: 'Lemari Pendingin Utama 1', status: 'tersedia' },
+      { id: 3, code: 'LOT-POL-SBY-01', vax: 2, mfg: 1, wh: 1, reg: 2, init: 6500, avail: 6000, exp: getLocalTodayIso(60), temp: 4.3, loc: 'Lemari Pendingin Utama 2', status: 'tersedia' },
+      { id: 4, code: 'LOT-POL-SBY-02', vax: 2, mfg: 1, wh: 1, reg: 2, init: 5000, avail: 5000, exp: getLocalTodayIso(180), temp: 4.2, loc: 'Lemari Pendingin Utama 2', status: 'tersedia' },
+      { id: 5, code: 'LOT-MR-SBY-01', vax: 3, mfg: 1, wh: 1, reg: 2, init: 3200, avail: 3200, exp: getLocalTodayIso(90), temp: 4.4, loc: 'Lemari Pendingin Utama 2', status: 'tersedia' },
+      { id: 6, code: 'LOT-PNT-SBY-01', vax: 4, mfg: 1, wh: 1, reg: 2, init: 4500, avail: 4500, exp: getLocalTodayIso(160), temp: 4.6, loc: 'Lemari Pendingin Utama 3', status: 'tersedia' },
+      { id: 7, code: 'LOT-COR-SBY-01', vax: 5, mfg: 2, wh: 1, reg: 2, init: 1800, avail: 1800, exp: getLocalTodayIso(100), temp: 4.5, loc: 'Lemari Pendingin Utama 3', status: 'tersedia' },
+      { id: 8, code: 'LOT-PFZ-SBY-01', vax: 6, mfg: 2, wh: 1, reg: 2, init: 900, avail: 900, exp: getLocalTodayIso(75), temp: -20.0, loc: 'Lemari Beku Khusus -20°C', status: 'tersedia' },
+      { id: 9, code: 'LOT-QUAR-SBY-01', vax: 5, mfg: 2, wh: 1, reg: 2, init: 600, avail: 600, exp: getLocalTodayIso(30), temp: 10.2, loc: 'Area Karantina Surabaya', status: 'terkarantina' },
 
       // Malang (GF-MLG, region 3)
-      { id: 10, code: 'LOT-BCG-MLG-01', vax: 1, mfg: 1, wh: 2, reg: 3, init: 2500, avail: 2000, exp: '2026-09-01', temp: 4.2, loc: 'Lemari Pendingin Malang 1', status: 'tersedia' },
-      { id: 11, code: 'LOT-BCG-MLG-02', vax: 1, mfg: 1, wh: 2, reg: 3, init: 3000, avail: 3000, exp: '2027-01-12', temp: 4.3, loc: 'Lemari Pendingin Malang 1', status: 'tersedia' },
-      { id: 12, code: 'LOT-MR-MLG-01', vax: 3, mfg: 1, wh: 2, reg: 3, init: 3800, avail: 3500, exp: '2026-11-18', temp: 4.1, loc: 'Lemari Pendingin Malang 1', status: 'tersedia' },
-      { id: 13, code: 'LOT-POL-MLG-01', vax: 2, mfg: 1, wh: 2, reg: 3, init: 4000, avail: 4000, exp: '2027-01-10', temp: 4.5, loc: 'Lemari Pendingin Malang 2', status: 'tersedia' },
-      { id: 14, code: 'LOT-PNT-MLG-01', vax: 4, mfg: 1, wh: 2, reg: 3, init: 2200, avail: 2200, exp: '2027-03-25', temp: 4.4, loc: 'Lemari Pendingin Malang 2', status: 'tersedia' },
+      { id: 10, code: 'LOT-BCG-MLG-01', vax: 1, mfg: 1, wh: 2, reg: 3, init: 2500, avail: 2000, exp: getLocalTodayIso(50), temp: 4.2, loc: 'Lemari Pendingin Malang 1', status: 'tersedia' },
+      { id: 11, code: 'LOT-BCG-MLG-02', vax: 1, mfg: 1, wh: 2, reg: 3, init: 3000, avail: 3000, exp: getLocalTodayIso(140), temp: 4.3, loc: 'Lemari Pendingin Malang 1', status: 'tersedia' },
+      { id: 12, code: 'LOT-MR-MLG-01', vax: 3, mfg: 1, wh: 2, reg: 3, init: 3800, avail: 3500, exp: getLocalTodayIso(105), temp: 4.1, loc: 'Lemari Pendingin Malang 1', status: 'tersedia' },
+      { id: 13, code: 'LOT-POL-MLG-01', vax: 2, mfg: 1, wh: 2, reg: 3, init: 4000, avail: 4000, exp: getLocalTodayIso(130), temp: 4.5, loc: 'Lemari Pendingin Malang 2', status: 'tersedia' },
+      { id: 14, code: 'LOT-PNT-MLG-01', vax: 4, mfg: 1, wh: 2, reg: 3, init: 2200, avail: 2200, exp: getLocalTodayIso(200), temp: 4.4, loc: 'Lemari Pendingin Malang 2', status: 'tersedia' },
 
       // Jember (GF-JBR, region 4)
-      { id: 15, code: 'LOT-BCG-JBR-01', vax: 1, mfg: 1, wh: 3, reg: 4, init: 1800, avail: 1800, exp: '2026-09-12', temp: 4.3, loc: 'Lemari Pendingin Jember 1', status: 'tersedia' },
-      { id: 16, code: 'LOT-PNT-JBR-01', vax: 4, mfg: 1, wh: 3, reg: 4, init: 5400, avail: 4600, exp: '2027-04-19', temp: 4.7, loc: 'Lemari Pendingin Jember 1', status: 'tersedia' },
-      { id: 17, code: 'LOT-COR-JBR-01', vax: 5, mfg: 2, wh: 3, reg: 4, init: 2700, avail: 2400, exp: '2026-12-01', temp: 4.4, loc: 'Lemari Pendingin Jember 2', status: 'tersedia' }
+      { id: 15, code: 'LOT-BCG-JBR-01', vax: 1, mfg: 1, wh: 3, reg: 4, init: 1800, avail: 1800, exp: getLocalTodayIso(55), temp: 4.3, loc: 'Lemari Pendingin Jember 1', status: 'tersedia' },
+      { id: 16, code: 'LOT-PNT-JBR-01', vax: 4, mfg: 1, wh: 3, reg: 4, init: 5400, avail: 4600, exp: getLocalTodayIso(220), temp: 4.7, loc: 'Lemari Pendingin Jember 1', status: 'tersedia' },
+      { id: 17, code: 'LOT-COR-JBR-01', vax: 5, mfg: 2, wh: 3, reg: 4, init: 2700, avail: 2400, exp: getLocalTodayIso(110), temp: 4.4, loc: 'Lemari Pendingin Jember 2', status: 'tersedia' }
     ];
 
     const insertBatch = db.prepare(`
@@ -572,6 +573,7 @@ function seedDatabase({ reset = false } = {}) {
     insertColdBox.run(6, 'BOX-JBR-01', 'Kotak Pendingin Jember 01', 'transit_puskesmas', 'warehouse', 4, 3, null, null, null, 4.4, 2.0, 8.0, 'normal');
     insertColdBox.run(7, 'BOX-MFG-01', 'Kotak Transit Bio Farma 01', 'transit_pabrik', 'manufacturer', 1, null, null, 1, null, 4.0, 2.0, 8.0, 'normal');
     insertColdBox.run(8, 'BOX-MFG-02', 'Kotak Transit Kimia Farma 01', 'transit_pabrik', 'manufacturer', 1, null, null, 2, null, 4.2, 2.0, 8.0, 'normal');
+    insertColdBox.run(9, 'BOX-SBY-04', 'Kotak Pendingin Surabaya 04', 'transit_puskesmas', 'warehouse', 2, 1, null, null, null, 4.3, 2.0, 8.0, 'normal');
 
     // 13. Box Items (Demonstrating multiple vaccines inside a single cold box)
     const insertBoxItem = db.prepare(`

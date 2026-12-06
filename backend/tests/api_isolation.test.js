@@ -13,8 +13,7 @@ const { startBackendServer } = require('../server');
 const { db } = require('../config/database');
 const { SIMULATOR_API_KEY } = require('../middlewares/simulatorAuth');
 
-const PORT = 3091;
-const BASE_URL = `http://localhost:${PORT}/api`;
+let baseUrl = '';
 
 let passed = 0;
 let failed = 0;
@@ -33,7 +32,7 @@ async function test(name, fn) {
 async function api(method, urlPath, body = null, token = null, extraHeaders = {}) {
   const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${BASE_URL}${urlPath}`, {
+  const res = await fetch(`${baseUrl}${urlPath}`, {
     method,
     headers,
     body: body !== null ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined
@@ -56,10 +55,13 @@ async function run() {
   console.log('VAXCHAIN ID - PRODUCTION BACKEND API & ISOLATION TEST SUITE');
   console.log('='.repeat(70));
 
-  seedDatabase({ reset: true });
-  const server = await startBackendServer(PORT);
+  let server = null;
 
   try {
+    seedDatabase({ reset: true });
+    server = await startBackendServer(0);
+    const port = server.address().port;
+    baseUrl = `http://localhost:${port}/api`;
     // 1. Malformed JSON & Health
     await test('GET /api/health returns 200 and malformed JSON returns 400 ERR_INVALID_JSON', async () => {
       const h = await api('GET', '/health');
@@ -928,7 +930,7 @@ async function run() {
       assert.equal(okBast2.status, 201);
       assert.equal(okBast2.body.data.quarantined, false);
 
-      // Hydrated shipment GET /api/shipments/:id preserves per-box BAST arrival temps for BAST reprint
+      // Hydrated shipment GET /api/shipments/:id preserves per-box BAST arrival temps for BAST reprint & empties boxes to standby temp
       const hydratedShip2 = await api('GET', `/shipments/${dispMix2.body.data.id}`, null, tokens.pkmWnk);
       assert.equal(hydratedShip2.status, 200);
       assert.equal(hydratedShip2.body.data.bast.box_temps.length, 2);
@@ -936,9 +938,818 @@ async function run() {
       const tD = hydratedShip2.body.data.bast.box_temps.find((bt) => bt.box_id === boxMixD.id);
       assert.equal(tC.arrival_temp_c, 4.1);
       assert.equal(tD.arrival_temp_c, -20.2);
+
+      // Emptied frozen boxMixD must reset to standby temp 4.5°C on 2..8°C range (never trigger false cold alarm!)
+      const resetMixD = db.prepare('SELECT current_temp_c, min_safe_temp_c, max_safe_temp_c, health_status FROM cold_boxes WHERE id = ?').get(boxMixD.id);
+      assert.equal(resetMixD.current_temp_c, 4.5);
+      assert.equal(resetMixD.min_safe_temp_c, 2.0);
+      assert.equal(resetMixD.max_safe_temp_c, 8.0);
+      assert.equal(resetMixD.health_status, 'normal');
+    });
+
+    // 14. Quarantined Box Simulator Reporting, Safe Range Preservation & Recipient Accuracy
+    await test('Quarantined frozen box preserves -25..-15°C safe range, returns empty notified_recipients, and distinguishes breach vs safe messages', async () => {
+      const frzBox = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-SBY-FRZQ-${Date.now().toString().slice(-3)}`,
+        label: 'Kotak Beku Karantina Uji',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby)).body.data;
+      const pfzBatch = db.prepare("SELECT id FROM batches WHERE warehouse_id = 1 AND vaccine_id = 6 AND status = 'tersedia' AND available_quantity >= 60 LIMIT 1").get();
+      await api('POST', `/cold-boxes/${frzBox.id}/pack`, {
+        items: [{ batch_id: pfzBatch.id, quantity_doses: 60 }]
+      }, tokens.gudangSby);
+
+      // Normal reading on healthy box returns notified_recipients = []
+      const safeRead = await api(
+        'POST',
+        `/simulator/boxes/${frzBox.id}/temperature`,
+        { temperature_c: -20.0 },
+        null,
+        { 'X-Simulator-Key': SIMULATOR_API_KEY }
+      );
+      assert.equal(safeRead.status, 200);
+      assert.equal(safeRead.body.data.alarm_triggered, false);
+      assert.equal(safeRead.body.data.is_breach, false);
+      assert.deepEqual(safeRead.body.data.notified_recipients, []);
+
+      // Breach reading triggers alarm and returns notified_recipients
+      const breachRead = await api(
+        'POST',
+        `/simulator/boxes/${frzBox.id}/temperature`,
+        { temperature_c: -5.0 },
+        null,
+        { 'X-Simulator-Key': SIMULATOR_API_KEY }
+      );
+      assert.equal(breachRead.status, 200);
+      assert.equal(breachRead.body.data.alarm_triggered, true);
+      assert.equal(breachRead.body.data.is_breach, true);
+      assert.ok(breachRead.body.data.notified_recipients.length > 0);
+
+      // Quarantine the box
+      const qRes = await api('POST', `/alarms/${breachRead.body.data.alarm.id}/quarantine`, {
+        cause: 'Tes karantina beku',
+        exposure_duration_text: '10 menit'
+      }, tokens.gudangSby);
+      assert.equal(qRes.status, 200);
+      const biRow = db.prepare('SELECT unpacked_at FROM box_items WHERE box_id = ? ORDER BY id DESC LIMIT 1').get(frzBox.id);
+      assert.ok(biRow.unpacked_at, 'box_items.unpacked_at must be populated upon quarantine');
+
+      // Send -20.0°C (safe for Comirnaty) to quarantined box -> MUST keep -25..-15°C, NOT overwrite to 2..8°C!
+      const quarSafe = await api(
+        'POST',
+        `/simulator/boxes/${frzBox.id}/temperature`,
+        { temperature_c: -20.0 },
+        null,
+        { 'X-Simulator-Key': SIMULATOR_API_KEY }
+      );
+      assert.equal(quarSafe.status, 200);
+      assert.equal(quarSafe.body.data.alarm_triggered, false);
+      assert.equal(quarSafe.body.data.is_breach, false);
+      assert.equal(quarSafe.body.data.box_quarantined, true);
+      assert.deepEqual(quarSafe.body.data.notified_recipients, []);
+      assert.equal(quarSafe.body.data.box.min_safe_temp_c, -25.0);
+      assert.equal(quarSafe.body.data.box.max_safe_temp_c, -15.0);
+      assert.equal(quarSafe.body.message.includes('Suhu aman'), false);
+      assert.ok(quarSafe.body.message.includes('tetap dikarantina'));
+
+      // Send +12.0°C (breach) to quarantined box -> is_breach=true, alarm_triggered=false, notified_recipients=[]
+      const quarBreach = await api(
+        'POST',
+        `/simulator/boxes/${frzBox.id}/temperature`,
+        { temperature_c: 12.0 },
+        null,
+        { 'X-Simulator-Key': SIMULATOR_API_KEY }
+      );
+      assert.equal(quarBreach.status, 200);
+      assert.equal(quarBreach.body.data.alarm_triggered, false);
+      assert.equal(quarBreach.body.data.is_breach, true);
+      assert.equal(quarBreach.body.data.box_quarantined, true);
+      assert.deepEqual(quarBreach.body.data.notified_recipients, []);
+      assert.equal(quarBreach.body.message.includes('Suhu aman'), false);
+      assert.ok(quarBreach.body.message.includes('di luar batas aman'));
+    });
+
+    // 15. Danger Box Block & Filled-Box Exclusion in Requisition Packing
+    await test('Filled boxes (BOX-SBY-01) and bahaya boxes are excluded/blocked from packing and dispatch', async () => {
+      // Create & approve requisition in Surabaya
+      const ord = (await api('POST', '/requisitions', {
+        urgency: 'biasa',
+        items: [{ vaccine_id: 1, requested_doses: 50 }]
+      }, tokens.pkmWnk)).body.data;
+      await api('PATCH', `/requisitions/${ord.id}/review`, { decision: 'approve' }, tokens.dinkes1);
+
+      const preview = await api('POST', `/requisitions/${ord.id}/fefo-preview`, {}, tokens.gudangSby);
+      assert.equal(preview.status, 200);
+      assert.equal(
+        preview.body.data.available_boxes.some((b) => b.box_code === 'BOX-SBY-01'),
+        false,
+        'Filled BOX-SBY-01 must be excluded from fefo-preview available_boxes'
+      );
+      assert.ok(
+        preview.body.data.available_boxes.some((b) => b.box_code === 'BOX-SBY-04'),
+        'Empty seeded BOX-SBY-04 must be available in fefo-preview'
+      );
+
+      // Direct attempt to dispatch using filled BOX-SBY-01 -> 422
+      const sbyBox1 = db.prepare("SELECT id FROM cold_boxes WHERE box_code = 'BOX-SBY-01'").get();
+      const bcgBatch = db.prepare("SELECT id FROM batches WHERE warehouse_id = 1 AND vaccine_id = 1 AND status = 'tersedia' AND available_quantity >= 50 ORDER BY expiry_date ASC, id ASC LIMIT 1").get();
+      const filledFail = await api('POST', `/requisitions/${ord.id}/pack-and-dispatch`, {
+        box_allocations: [{
+          box_id: sbyBox1.id,
+          items: [{ requisition_item_id: ord.items[0].id, batch_id: bcgBatch.id, quantity_doses: 50 }]
+        }],
+        courier_name: 'Pengantar',
+        vehicle_plate: 'L 9999 XX',
+        driver_phone: '08123456',
+        eta_date: '2026-12-22'
+      }, tokens.gudangSby);
+      assert.equal(filledFail.status, 422);
+
+      // Put BOX-SBY-04 into bahaya -> blocked from packColdBox & packAndDispatch
+      const sbyBox4 = db.prepare("SELECT id FROM cold_boxes WHERE box_code = 'BOX-SBY-04'").get();
+      await api('POST', `/simulator/boxes/${sbyBox4.id}/temperature`, { temperature_c: 13.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+
+      const bahayaPack = await api('POST', `/cold-boxes/${sbyBox4.id}/pack`, {
+        items: [{ batch_id: bcgBatch.id, quantity_doses: 50 }]
+      }, tokens.gudangSby);
+      assert.equal(bahayaPack.status, 422);
+
+      const bahayaDisp = await api('POST', `/requisitions/${ord.id}/pack-and-dispatch`, {
+        box_allocations: [{
+          box_id: sbyBox4.id,
+          items: [{ requisition_item_id: ord.items[0].id, batch_id: bcgBatch.id, quantity_doses: 50 }]
+        }],
+        courier_name: 'Pengantar',
+        vehicle_plate: 'L 9999 XX',
+        driver_phone: '08123456',
+        eta_date: '2026-12-22'
+      }, tokens.gudangSby);
+      assert.equal(bahayaDisp.status, 422);
+
+      // Restore BOX-SBY-04 temperature to safe -> becomes normal and dispatches cleanly
+      await api('POST', `/simulator/boxes/${sbyBox4.id}/temperature`, { temperature_c: 4.3 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      const okDisp = await api('POST', `/requisitions/${ord.id}/pack-and-dispatch`, {
+        box_allocations: [{
+          box_id: sbyBox4.id,
+          items: [{ requisition_item_id: ord.items[0].id, batch_id: bcgBatch.id, quantity_doses: 50 }]
+        }],
+        courier_name: 'Pengantar',
+        vehicle_plate: 'L 9999 XX',
+        driver_phone: '08123456',
+        eta_date: '2026-12-22'
+      }, tokens.gudangSby);
+      assert.equal(okDisp.status, 201);
+    });
+
+    // 16. Mid-Transit Multi-Box Quarantine Consistency & Quarantine Release Endpoints (Dinkes + Gudang)
+    await test('Mid-transit multi-box quarantine frees healthy siblings, updates PO status, and release-quarantine/resolve-quarantine enforce RBAC & scope', async () => {
+      // Ensure LOT-BCG-SBY-01 is available if still locked from earlier test, or pick any available Surabaya batch
+      const lotQuar = db.prepare("SELECT id, available_quantity FROM batches WHERE batch_code = 'LOT-QUAR-SBY-01'").get();
+      assert.ok(lotQuar);
+
+      // Puskesmas and Produsen cannot resolve batch quarantine -> 403
+      const pkmResolveBatch = await api('POST', `/batches/${lotQuar.id}/resolve-quarantine`, { action: 'restore' }, tokens.pkmWnk);
+      assert.equal(pkmResolveBatch.status, 403);
+      const prodResolveBatch = await api('POST', `/batches/${lotQuar.id}/resolve-quarantine`, { action: 'restore' }, tokens.prodBio);
+      assert.equal(prodResolveBatch.status, 403);
+      // Cross-warehouse Gudang Malang cannot resolve Surabaya batch -> 403
+      const mlgResolveSbyBatch = await api('POST', `/batches/${lotQuar.id}/resolve-quarantine`, { action: 'restore' }, tokens.gudangMlg);
+      assert.equal(mlgResolveSbyBatch.status, 403);
+
+      // Gudang Surabaya CAN restore LOT-QUAR-SBY-01 cleanly
+      const sbyRestoreBatch = await api('POST', `/batches/${lotQuar.id}/resolve-quarantine`, {
+        action: 'restore',
+        storage_location: 'Lemari Pendingin Utama 3',
+        notes: 'Lulus uji stabilitas'
+      }, tokens.gudangSby);
+      assert.equal(sbyRestoreBatch.status, 200);
+      assert.equal(sbyRestoreBatch.body.data.status, 'tersedia');
+      assert.equal(sbyRestoreBatch.body.data.storage_location, 'Lemari Pendingin Utama 3');
+
+      // Multi-box factory PO mid-transit quarantine
+      const poMid = (await api('POST', '/purchase-orders', {
+        manufacturer_id: 2,
+        target_warehouse_id: 1,
+        notes: 'Uji karantina tengah perjalanan multi-kotak',
+        items: [
+          { vaccine_id: 5, requested_doses: 200 },
+          { vaccine_id: 6, requested_doses: 120 }
+        ]
+      }, tokens.dinkes1)).body.data;
+      await api('PATCH', `/purchase-orders/${poMid.id}/validate`, {
+        decision: 'accept',
+        estimated_ready_date: '2026-12-20'
+      }, tokens.prodKf);
+
+      const mfgBoxA = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-MFG-MIDA-${Date.now().toString().slice(-3)}`,
+        label: 'Kotak Pabrik A',
+        box_category: 'transit_pabrik'
+      }, tokens.prodKf)).body.data;
+      const mfgBoxB = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-MFG-MIDB-${Date.now().toString().slice(-3)}`,
+        label: 'Kotak Pabrik B',
+        box_category: 'transit_pabrik'
+      }, tokens.prodKf)).body.data;
+
+      const poMidDisp = await api('POST', `/purchase-orders/${poMid.id}/dispatch`, {
+        box_id: mfgBoxA.id,
+        courier_name: 'Armada Mid',
+        vehicle_plate: 'B 4455 MD',
+        driver_phone: '08124455',
+        eta_date: '2026-12-25',
+        items: [
+          { vaccine_id: 5, batch_code: `KF-MID-COR-${Date.now()}`, expiry_date: '2027-08-01', quantity_doses: 200 },
+          { vaccine_id: 6, batch_code: `KF-MID-PFZ-${Date.now()}`, expiry_date: '2027-08-01', quantity_doses: 120, box_id: mfgBoxB.id }
+        ]
+      }, tokens.prodKf);
+      assert.equal(poMidDisp.status, 201);
+
+      // Breach ONLY mfgBoxB (frozen box) mid-transit and quarantine it
+      const midBreach = await api('POST', `/simulator/boxes/${mfgBoxB.id}/temperature`, { temperature_c: -2.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      assert.equal(midBreach.body.data.alarm_triggered, true);
+      const midQuar = await api('POST', `/alarms/${midBreach.body.data.alarm.id}/quarantine`, {
+        cause: 'Gangguan pendingin beku',
+        exposure_duration_text: '15 menit'
+      }, tokens.gudangSby);
+      assert.equal(midQuar.status, 200);
+
+      // PO status must now be 'terkarantina' (NOT stuck in 'dalam_perjalanan'), healthy sibling mfgBoxA must return to manufacturer normal
+      const poAfterMid = db.prepare('SELECT status FROM purchase_orders WHERE id = ?').get(poMid.id);
+      assert.equal(poAfterMid.status, 'terkarantina');
+      const sibMfgA = db.prepare('SELECT custody_type, health_status, active_shipment_id FROM cold_boxes WHERE id = ?').get(mfgBoxA.id);
+      assert.equal(sibMfgA.custody_type, 'manufacturer');
+      assert.equal(sibMfgA.health_status, 'normal');
+      assert.equal(sibMfgA.active_shipment_id, null);
+
+      // Produsen Kimia Farma must receive quarantine notification
+      const kfNotifs = await api('GET', '/notifications', null, tokens.prodKf);
+      assert.ok(kfNotifs.body.data.some((n) => n.reference_type === 'cold_box' && n.reference_id === mfgBoxB.id && n.title.includes('Dikarantina')));
+
+      // Release quarantined mfgBoxB via Dinkes: restore_items fails 422 while temp is -2.0°C (outside -25..-15), dispose_items succeeds 200
+      const restoreTooHot = await api('POST', `/cold-boxes/${mfgBoxB.id}/release-quarantine`, { action: 'restore_items' }, tokens.dinkes1);
+      assert.equal(restoreTooHot.status, 422);
+
+      const disposeMfgB = await api('POST', `/cold-boxes/${mfgBoxB.id}/release-quarantine`, {
+        action: 'dispose_items',
+        notes: 'Dimusnahkan setelah pemeriksaan'
+      }, tokens.dinkes1);
+      assert.equal(disposeMfgB.status, 200);
+      assert.equal(disposeMfgB.body.data.health_status, 'normal');
+      assert.equal(disposeMfgB.body.data.current_temp_c, 4.2);
+      assert.equal(disposeMfgB.body.data.custody_type, 'manufacturer');
+
+      // Also verify warehouse/in-transit box release-quarantine: BOX-MLG-01 (quarantined in Test 8? Let's ensure a Malang box is quarantined and test RBAC)
+      const mlgBox2 = db.prepare("SELECT id FROM cold_boxes WHERE box_code = 'BOX-MLG-02'").get();
+      const mlgBatch = db.prepare("SELECT id FROM batches WHERE warehouse_id = 2 AND status = 'tersedia' AND available_quantity >= 50 LIMIT 1").get();
+      await api('POST', `/cold-boxes/${mlgBox2.id}/pack`, { items: [{ batch_id: mlgBatch.id, quantity_doses: 50 }] }, tokens.gudangMlg);
+      const mlgSim = await api('POST', `/simulator/boxes/${mlgBox2.id}/temperature`, { temperature_c: 11.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      await api('POST', `/alarms/${mlgSim.body.data.alarm.id}/quarantine`, { cause: 'Uji rilis', exposure_duration_text: '5 menit' }, tokens.gudangMlg);
+
+      // Surabaya gudang CANNOT release Malang box -> 403
+      const sbyRelMlg = await api('POST', `/cold-boxes/${mlgBox2.id}/release-quarantine`, { action: 'dispose_items' }, tokens.gudangSby);
+      assert.equal(sbyRelMlg.status, 403);
+      // Puskesmas CANNOT release box -> 403
+      const pkmRelMlg = await api('POST', `/cold-boxes/${mlgBox2.id}/release-quarantine`, { action: 'dispose_items' }, tokens.pkmKpj);
+      assert.equal(pkmRelMlg.status, 403);
+
+      // Bring mlgBox2 temp back to 4.5°C and let gudangMlg restore_items -> succeeds 200!
+      await api('POST', `/simulator/boxes/${mlgBox2.id}/temperature`, { temperature_c: 4.5 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      const mlgRestore = await api('POST', `/cold-boxes/${mlgBox2.id}/release-quarantine`, {
+        action: 'restore_items',
+        notes: 'Suhu kembali aman dan lulus inspeksi fisik'
+      }, tokens.gudangMlg);
+      assert.equal(mlgRestore.status, 200);
+      assert.equal(mlgRestore.body.data.health_status, 'normal');
+      assert.equal(mlgRestore.body.data.items.length, 1);
+
+      // Dispose a quarantined batch via Dinkes -> status becomes 'rusak', available_quantity = 0
+      const targetBatch = db.prepare("SELECT id FROM batches WHERE warehouse_id = 1 AND status = 'tersedia' AND available_quantity >= 100 LIMIT 1").get();
+      const sbyBoxTest = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-SBY-DISPB-${Date.now().toString().slice(-3)}`,
+        label: 'Kotak Uji Musnah Batch',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby)).body.data;
+      await api('POST', `/cold-boxes/${sbyBoxTest.id}/pack`, { items: [{ batch_id: targetBatch.id, quantity_doses: 50 }] }, tokens.gudangSby);
+      const dispSim = await api('POST', `/simulator/boxes/${sbyBoxTest.id}/temperature`, { temperature_c: 14.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      await api('POST', `/alarms/${dispSim.body.data.alarm.id}/quarantine`, { cause: 'Uji musnah', exposure_duration_text: '30 menit' }, tokens.dinkes1);
+      await api('POST', `/cold-boxes/${sbyBoxTest.id}/release-quarantine`, { action: 'dispose_items' }, tokens.gudangSby);
+      const disposeBatch = await api('POST', `/batches/${targetBatch.id}/resolve-quarantine`, {
+        action: 'dispose',
+        notes: 'Batch rusak karena paparan suhu lama'
+      }, tokens.dinkes1);
+      assert.equal(disposeBatch.status, 200);
+      assert.equal(disposeBatch.body.data.status, 'rusak');
+      assert.equal(disposeBatch.body.data.available_quantity, 0);
+
+      // Multi-box gudang_ke_puskesmas mid-transit quarantine frees healthy sibling and restores its stock
+      const pkmMixOrd = (await api('POST', '/requisitions', {
+        urgency: 'mendesak',
+        items: [
+          { vaccine_id: 1, requested_doses: 80 },
+          { vaccine_id: 6, requested_doses: 60 }
+        ]
+      }, tokens.pkmWnk)).body.data;
+      await api('PATCH', `/requisitions/${pkmMixOrd.id}/review`, { decision: 'approve' }, tokens.dinkes1);
+      const pkmItemBcg = pkmMixOrd.items.find((i) => i.vaccine_id === 1);
+      const pkmItemPfz = pkmMixOrd.items.find((i) => i.vaccine_id === 6);
+
+      const sbyBoxHealthy = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-SBY-GKH-${Date.now().toString().slice(-3)}`,
+        label: 'Kotak Sehat Gudang->PKM',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby)).body.data;
+      const sbyBoxSpoiled = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-SBY-GKS-${Date.now().toString().slice(-3)}`,
+        label: 'Kotak Rusak Gudang->PKM',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby)).body.data;
+
+      // Ensure clean available BCG & Comirnaty batches exist for the multi-box gudang_ke_puskesmas test
+      const bcgInbound = await api('POST', '/batches/inbound', {
+        batch_code: `LOT-BCG-SIB-${Date.now()}`,
+        vaccine_id: 1,
+        quantity: 200,
+        expiry_date: new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10),
+        arrival_temp_c: 4.2,
+        storage_location: 'Lemari Sejuk Uji'
+      }, tokens.gudangSby);
+      assert.equal(bcgInbound.status, 201);
+
+      const pfzInbound = await api('POST', '/batches/inbound', {
+        batch_code: `LOT-PFZ-SIB-${Date.now()}`,
+        vaccine_id: 6,
+        quantity: 200,
+        expiry_date: '2027-10-01',
+        arrival_temp_c: -20.0,
+        storage_location: 'Lemari Beku Uji'
+      }, tokens.gudangSby);
+      assert.equal(pfzInbound.status, 201);
+
+      const bcgSibBatch = db.prepare("SELECT id, available_quantity FROM batches WHERE warehouse_id = 1 AND vaccine_id = 1 AND status = 'tersedia' AND available_quantity >= 80 ORDER BY expiry_date ASC, id ASC LIMIT 1").get();
+      const pfzSibBatch = db.prepare("SELECT id FROM batches WHERE warehouse_id = 1 AND vaccine_id = 6 AND status = 'tersedia' AND available_quantity >= 60 ORDER BY expiry_date ASC, id ASC LIMIT 1").get();
+      assert.ok(bcgSibBatch && pfzSibBatch);
+      const bcgQtyBefore = bcgSibBatch.available_quantity;
+
+      const gkDisp = await api('POST', `/requisitions/${pkmMixOrd.id}/pack-and-dispatch`, {
+        box_allocations: [
+          { box_id: sbyBoxHealthy.id, items: [{ requisition_item_id: pkmItemBcg.id, batch_id: bcgSibBatch.id, quantity_doses: 80 }] },
+          { box_id: sbyBoxSpoiled.id, items: [{ requisition_item_id: pkmItemPfz.id, batch_id: pfzSibBatch.id, quantity_doses: 60 }] }
+        ],
+        courier_name: 'Armada Multi PKM',
+        vehicle_plate: 'L 7788 MK',
+        driver_phone: '08127788',
+        eta_date: '2026-12-26'
+      }, tokens.gudangSby);
+      assert.equal(gkDisp.status, 201);
+
+      const gkBreach = await api('POST', `/simulator/boxes/${sbyBoxSpoiled.id}/temperature`, { temperature_c: -4.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      const gkQuar = await api('POST', `/alarms/${gkBreach.body.data.alarm.id}/quarantine`, {
+        cause: 'Suhu beku naik saat transit',
+        exposure_duration_text: '20 menit'
+      }, tokens.gudangSby);
+      assert.equal(gkQuar.status, 200);
+
+      // Healthy sibling sbyBoxHealthy must return to warehouse normal, and bcgSibBatch stock (+80) must be restored!
+      const healthyAfter = db.prepare('SELECT custody_type, health_status, facility_id, active_shipment_id FROM cold_boxes WHERE id = ?').get(sbyBoxHealthy.id);
+      assert.equal(healthyAfter.custody_type, 'warehouse');
+      assert.equal(healthyAfter.health_status, 'normal');
+      assert.equal(healthyAfter.facility_id, null);
+      assert.equal(healthyAfter.active_shipment_id, null);
+
+      const bcgQtyAfter = db.prepare('SELECT available_quantity FROM batches WHERE id = ?').get(bcgSibBatch.id).available_quantity;
+      assert.equal(bcgQtyAfter, bcgQtyBefore);
+    });
+
+    // 17. Deep Quarantine Release Edge Cases: In-Transit Puskesmas Restore Unpacks & Frees Box, Batch Dispose Guard While Box Quarantined, Sibling PoBatches Locked IDs, & Requisition BAST Arrival Temp
+    await test('In-transit Puskesmas restore_items returns doses & frees box, batch dispose blocked while box quarantined, and requisition preserves BAST arrival_temp_c', async () => {
+      // A. BOX-MLG-01 was put into bahaya in Test 8 -> quarantine it via Gudang Malang, then bring temp back to 4.5°C and call restore_items!
+      const mlgBox1Row = db.prepare("SELECT id, health_status FROM cold_boxes WHERE box_code = 'BOX-MLG-01'").get();
+      assert.equal(mlgBox1Row.health_status, 'bahaya');
+      const mlgAlarm = db.prepare("SELECT id FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui') ORDER BY id DESC LIMIT 1").get(mlgBox1Row.id);
+      assert.ok(mlgAlarm);
+      const quarMlg1 = await api('POST', `/alarms/${mlgAlarm.id}/quarantine`, {
+        cause: 'Suhu tinggi saat transit Malang',
+        exposure_duration_text: '10 menit'
+      }, tokens.gudangMlg);
+      assert.equal(quarMlg1.status, 200);
+      const mlgBox1 = db.prepare("SELECT id, health_status FROM cold_boxes WHERE box_code = 'BOX-MLG-01'").get();
+      assert.equal(mlgBox1.health_status, 'terkarantina');
+
+      const bcgMlgBefore = db.prepare("SELECT available_quantity FROM batches WHERE batch_code = 'LOT-BCG-MLG-01'").get().available_quantity;
+      const mrMlgBefore = db.prepare("SELECT available_quantity FROM batches WHERE batch_code = 'LOT-MR-MLG-01'").get().available_quantity;
+
+      // Bring BOX-MLG-01 back into safe range (+4.5°C)
+      const mlgSafe = await api('POST', `/simulator/boxes/${mlgBox1.id}/temperature`, { temperature_c: 4.5 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      assert.equal(mlgSafe.status, 200);
+      assert.equal(mlgSafe.body.data.box_quarantined, true);
+
+      // restore_items on in-transit gudang_ke_puskesmas box must return 500 BCG + 300 MR to warehouse batches & leave BOX-MLG-01 empty and reusable!
+      const mlgRestore = await api('POST', `/cold-boxes/${mlgBox1.id}/release-quarantine`, {
+        action: 'restore_items',
+        notes: 'Suhu kembali aman dan vaksin layak kembali ke stok gudang'
+      }, tokens.gudangMlg);
+      assert.equal(mlgRestore.status, 200);
+      assert.equal(mlgRestore.body.data.health_status, 'normal');
+      assert.equal(mlgRestore.body.data.custody_type, 'warehouse');
+      assert.equal(mlgRestore.body.data.active_shipment_id, null);
+      assert.equal(mlgRestore.body.data.items.length, 0, 'In-transit Puskesmas box must be unpacked back to warehouse stock so box is reusable');
+
+      const bcgMlgAfter = db.prepare("SELECT available_quantity FROM batches WHERE batch_code = 'LOT-BCG-MLG-01'").get().available_quantity;
+      const mrMlgAfter = db.prepare("SELECT available_quantity FROM batches WHERE batch_code = 'LOT-MR-MLG-01'").get().available_quantity;
+      assert.equal(bcgMlgAfter, bcgMlgBefore + 500);
+      assert.equal(mrMlgAfter, mrMlgBefore + 300);
+
+      // Verify BOX-MLG-01 is now immediately usable in fefo-preview & pack-and-dispatch for a replacement order!
+      const replOrd = (await api('POST', '/requisitions', {
+        urgency: 'mendesak',
+        notes: 'Pengganti setelah BOX-MLG-01 dipulihkan',
+        items: [{ vaccine_id: 1, requested_doses: 100 }]
+      }, tokens.pkmKpj)).body.data;
+      await api('PATCH', `/requisitions/${replOrd.id}/review`, { decision: 'approve' }, tokens.dinkes1);
+      const mlgPreview = await api('POST', `/requisitions/${replOrd.id}/fefo-preview`, {}, tokens.gudangMlg);
+      assert.equal(mlgPreview.status, 200);
+      assert.ok(mlgPreview.body.data.available_boxes.some((b) => b.box_code === 'BOX-MLG-01'));
+      const mlgReplDisp = await api('POST', `/requisitions/${replOrd.id}/pack-and-dispatch`, {
+        box_allocations: [{
+          box_id: mlgBox1.id,
+          items: [{ requisition_item_id: replOrd.items[0].id, batch_id: mlgPreview.body.data.plan_items[0].allocations[0].batch_id, quantity_doses: 100 }]
+        }],
+        courier_name: 'Kurir Malang',
+        vehicle_plate: 'N 1234 ML',
+        driver_phone: '0812341234',
+        eta_date: '2026-12-28'
+      }, tokens.gudangMlg);
+      assert.equal(mlgReplDisp.status, 201);
+
+      // Complete BAST for this order at +4.4°C and verify GET /api/requisitions exposes historical arrival_temp_c
+      const replBast = await api('POST', `/shipments/${mlgReplDisp.body.data.id}/bast`, {
+        receiver_name: 'Yuliati Ningsih',
+        condition_status: 'baik_lengkap',
+        arrival_temp_c: 4.4
+      }, tokens.pkmKpj);
+      assert.equal(replBast.status, 201);
+      // Change box temperature afterward (e.g. simulator to -20.0°C) -> requisition must STILL preserve 4.4°C!
+      await api('POST', `/simulator/boxes/${mlgBox1.id}/temperature`, { temperature_c: -20.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      const reqDetail = await api('GET', `/requisitions/${replOrd.id}`, null, tokens.pkmKpj);
+      assert.equal(reqDetail.body.data.shipment.bast_arrival_temp_c, 4.4);
+      assert.equal(reqDetail.body.data.shipment.boxes[0].arrival_temp_c, 4.4);
+
+      // B. Batch dispose MUST be rejected (422) while still bound inside a quarantined cold box
+      const guardBatch = (await api('POST', '/batches/inbound', {
+        batch_code: `LOT-GUARD-${Date.now()}`,
+        vaccine_id: 1,
+        quantity: 200,
+        expiry_date: '2027-11-01',
+        arrival_temp_c: 4.0,
+        storage_location: 'Lemari Uji Guard'
+      }, tokens.gudangSby)).body.data;
+      const guardBox = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-GUARD-${Date.now().toString().slice(-4)}`,
+        label: 'Kotak Uji Guard',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby)).body.data;
+      await api('POST', `/cold-boxes/${guardBox.id}/pack`, { items: [{ batch_id: guardBatch.id, quantity_doses: 100 }] }, tokens.gudangSby);
+      const guardSim = await api('POST', `/simulator/boxes/${guardBox.id}/temperature`, { temperature_c: 13.5 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      await api('POST', `/alarms/${guardSim.body.data.alarm.id}/quarantine`, { cause: 'Uji guard dispose', exposure_duration_text: '10 menit' }, tokens.gudangSby);
+
+      const disposeBlocked = await api('POST', `/batches/${guardBatch.id}/resolve-quarantine`, { action: 'dispose' }, tokens.dinkes1);
+      assert.equal(disposeBlocked.status, 422, 'Disposing batch while still inside quarantined cold box must return 422');
+
+      // Release box via dispose_items -> then batch resolve-quarantine succeeds
+      await api('POST', `/cold-boxes/${guardBox.id}/release-quarantine`, { action: 'dispose_items' }, tokens.gudangSby);
+      const batchRestored = await api('POST', `/batches/${guardBatch.id}/resolve-quarantine`, { action: 'restore', storage_location: 'Lemari Pulih' }, tokens.gudangSby);
+      assert.equal(batchRestored.status, 200);
+      assert.equal(batchRestored.body.data.status, 'tersedia');
+
+      // C. Multi-box pabrik_ke_gudang quarantine where BOTH boxes breached includes ALL sibling batch IDs in locked_batch_ids
+      const poBoth = (await api('POST', '/purchase-orders', {
+        manufacturer_id: 2,
+        target_warehouse_id: 1,
+        items: [
+          { vaccine_id: 5, requested_doses: 100 },
+          { vaccine_id: 6, requested_doses: 60 }
+        ]
+      }, tokens.dinkes1)).body.data;
+      await api('PATCH', `/purchase-orders/${poBoth.id}/validate`, { decision: 'accept', estimated_ready_date: '2026-12-22' }, tokens.prodKf);
+      const bothBoxA = (await api('POST', '/cold-boxes', { box_code: `BOX-MFG-BA-${Date.now().toString().slice(-3)}`, label: 'Pabrik A', box_category: 'transit_pabrik', manufacturer_id: 2 }, tokens.dinkes1)).body.data;
+      const bothBoxB = (await api('POST', '/cold-boxes', { box_code: `BOX-MFG-BB-${Date.now().toString().slice(-3)}`, label: 'Pabrik B', box_category: 'transit_pabrik', manufacturer_id: 2 }, tokens.dinkes1)).body.data;
+      await api('POST', `/purchase-orders/${poBoth.id}/dispatch`, {
+        box_id: bothBoxA.id,
+        courier_name: 'Armada Both',
+        vehicle_plate: 'B 9988 XY',
+        driver_phone: '08119988',
+        eta_date: '2026-12-29',
+        items: [
+          { vaccine_id: 5, batch_code: `KF-BA-${Date.now()}`, expiry_date: '2027-09-01', quantity_doses: 100 },
+          { vaccine_id: 6, batch_code: `KF-BB-${Date.now()}`, expiry_date: '2027-09-01', quantity_doses: 60, box_id: bothBoxB.id }
+        ]
+      }, tokens.prodKf);
+      const brA = await api('POST', `/simulator/boxes/${bothBoxA.id}/temperature`, { temperature_c: 12.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      await api('POST', `/simulator/boxes/${bothBoxB.id}/temperature`, { temperature_c: -2.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      const quarBoth = await api('POST', `/alarms/${brA.body.data.alarm.id}/quarantine`, { cause: 'Kedua kotak gagal pendingin', exposure_duration_text: '20 menit' }, tokens.dinkes1);
+      assert.equal(quarBoth.status, 200);
+      assert.equal(quarBoth.body.data.locked_batch_ids.length, 2, 'Both sibling PO batches must appear in locked_batch_ids');
+    });
+
+    // 18. Multi-Box Mixed-Temperature Factory PO Partial vs Full Quarantine on Receive & BAST
+    await test('Multi-box PO suhu_bermasalah quarantines ONLY breached boxes/batches and activates safe sibling boxes', async () => {
+      // Case A: receivePurchaseOrder with 1 safe box (+4.3°C, even with a prior open alarm) and 1 breached frozen box (-5.0°C)
+      const poMixPartial = (await api('POST', '/purchase-orders', {
+        manufacturer_id: 2,
+        target_warehouse_id: 1,
+        notes: 'Uji terima PO multi-kotak sebagian bermasalah',
+        items: [
+          { vaccine_id: 5, requested_doses: 400 },
+          { vaccine_id: 6, requested_doses: 200 }
+        ]
+      }, tokens.dinkes1)).body.data;
+      await api('PATCH', `/purchase-orders/${poMixPartial.id}/validate`, {
+        decision: 'accept',
+        estimated_ready_date: '2026-12-23'
+      }, tokens.prodKf);
+
+      const boxSafe = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-MFG-SAFE-${Date.now().toString().slice(-3)}`,
+        label: 'Kotak Pabrik Aman',
+        box_category: 'transit_pabrik'
+      }, tokens.prodKf)).body.data;
+      const boxBad = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-MFG-BAD-${Date.now().toString().slice(-3)}`,
+        label: 'Kotak Pabrik Bermasalah',
+        box_category: 'transit_pabrik'
+      }, tokens.prodKf)).body.data;
+
+      const dispPartial = await api('POST', `/purchase-orders/${poMixPartial.id}/dispatch`, {
+        box_id: boxSafe.id,
+        courier_name: 'Armada Partial',
+        vehicle_plate: 'B 1020 PR',
+        driver_phone: '0812102030',
+        eta_date: '2026-12-26',
+        items: [
+          { vaccine_id: 5, batch_code: `KF-PART-COR-${Date.now()}`, expiry_date: '2027-09-15', quantity_doses: 400 },
+          { vaccine_id: 6, batch_code: `KF-PART-PFZ-${Date.now()}`, expiry_date: '2027-09-15', quantity_doses: 200, box_id: boxBad.id }
+        ]
+      }, tokens.prodKf);
+      assert.equal(dispPartial.status, 201);
+      const partialShipId = dispPartial.body.data.shipment.id;
+
+      // Trigger an earlier in-transit alarm on boxSafe so we verify it resolves to selesai_normal upon safe arrival
+      const safePriorAlarm = await api('POST', `/simulator/boxes/${boxSafe.id}/temperature`, { temperature_c: 11.0 }, null, { 'X-Simulator-Key': SIMULATOR_API_KEY });
+      assert.equal(safePriorAlarm.body.data.alarm_triggered, true);
+      const safePriorAlarmId = safePriorAlarm.body.data.alarm.id;
+
+      const partialRecv = await api('POST', `/purchase-orders/${poMixPartial.id}/receive`, {
+        condition_status: 'suhu_bermasalah',
+        storage_location: 'Lemari Campur Sebagian',
+        box_temps: [
+          { box_id: boxSafe.id, arrival_temp_c: 4.3 },
+          { box_id: boxBad.id, arrival_temp_c: -5.0 }
+        ],
+        notes: 'Kotak CoronaVac aman 4.3C, kotak beku Comirnaty naik ke -5.0C'
+      }, tokens.gudangSby);
+      assert.equal(partialRecv.status, 201);
+      assert.equal(partialRecv.body.data.quarantined, true);
+      assert.equal(partialRecv.body.data.quarantined_batch_count, 1);
+      assert.equal(partialRecv.body.data.accepted_batch_count, 1);
+      assert.equal(partialRecv.body.message.includes('seluruh batch'), false);
+
+      const batchesA = db.prepare('SELECT vaccine_id, status, available_quantity, arrival_temp_c, storage_location FROM batches WHERE source_po_id = ?').all(poMixPartial.id);
+      const corA = batchesA.find((b) => b.vaccine_id === 5);
+      const pfzA = batchesA.find((b) => b.vaccine_id === 6);
+      assert.equal(corA.status, 'tersedia', 'Safe sibling CoronaVac batch must be activated to tersedia');
+      assert.equal(corA.available_quantity, 400);
+      assert.equal(corA.arrival_temp_c, 4.3);
+      assert.equal(corA.storage_location, 'Lemari Campur Sebagian');
+
+      assert.equal(pfzA.status, 'terkarantina', 'Breached Comirnaty batch must be quarantined');
+      assert.equal(pfzA.available_quantity, 200);
+      assert.equal(pfzA.arrival_temp_c, -5.0);
+      assert.equal(pfzA.storage_location, 'Area Karantina — Lemari Campur Sebagian');
+
+      const boxItemSafe = db.prepare('SELECT status FROM box_items WHERE box_id = ? ORDER BY id DESC LIMIT 1').get(boxSafe.id);
+      const boxItemBad = db.prepare('SELECT status FROM box_items WHERE box_id = ? ORDER BY id DESC LIMIT 1').get(boxBad.id);
+      assert.equal(boxItemSafe.status, 'diterima');
+      assert.equal(boxItemBad.status, 'dikarantina_gudang');
+
+      const safeAlarmAfter = db.prepare('SELECT status FROM temperature_alarms WHERE id = ?').get(safePriorAlarmId);
+      assert.equal(safeAlarmAfter.status, 'selesai_normal', 'Prior open alarm on safe sibling box must resolve to selesai_normal');
+      const safeQuarAlarms = db.prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND shipment_id = ? AND status = 'dikarantina'").all(boxSafe.id, partialShipId);
+      assert.equal(safeQuarAlarms.length, 0, 'Safe sibling box must NOT get a quarantined alarm');
+      const badQuarAlarm = db.prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND shipment_id = ? AND status = 'dikarantina'").get(boxBad.id, partialShipId);
+      assert.ok(badQuarAlarm && badQuarAlarm.trigger_temp_c === -5.0);
+
+      for (const bId of [boxSafe.id, boxBad.id]) {
+        const bRow = db.prepare('SELECT custody_type, health_status, current_temp_c, active_shipment_id FROM cold_boxes WHERE id = ?').get(bId);
+        assert.equal(bRow.custody_type, 'manufacturer');
+        assert.equal(bRow.health_status, 'normal');
+        assert.equal(bRow.current_temp_c, 4.2);
+        assert.equal(bRow.active_shipment_id, null);
+      }
+
+      // Case B: When BOTH boxes are within safe temperature yet warehouse marks condition_status='suhu_bermasalah' (e.g. broken seal), ALL batches must quarantine
+      const poManualAll = (await api('POST', '/purchase-orders', {
+        manufacturer_id: 2,
+        target_warehouse_id: 1,
+        items: [
+          { vaccine_id: 5, requested_doses: 150 },
+          { vaccine_id: 6, requested_doses: 90 }
+        ]
+      }, tokens.dinkes1)).body.data;
+      await api('PATCH', `/purchase-orders/${poManualAll.id}/validate`, { decision: 'accept', estimated_ready_date: '2026-12-24' }, tokens.prodKf);
+      await api('POST', `/purchase-orders/${poManualAll.id}/dispatch`, {
+        box_id: boxSafe.id,
+        courier_name: 'Armada Seal',
+        vehicle_plate: 'B 3040 SL',
+        driver_phone: '08123040',
+        eta_date: '2026-12-27',
+        items: [
+          { vaccine_id: 5, batch_code: `KF-SEAL-COR-${Date.now()}`, expiry_date: '2027-09-20', quantity_doses: 150 },
+          { vaccine_id: 6, batch_code: `KF-SEAL-PFZ-${Date.now()}`, expiry_date: '2027-09-20', quantity_doses: 90, box_id: boxBad.id }
+        ]
+      }, tokens.prodKf);
+      const manualAllRecv = await api('POST', `/purchase-orders/${poManualAll.id}/receive`, {
+        condition_status: 'suhu_bermasalah',
+        storage_location: 'Lemari Segel Rusak',
+        box_temps: [
+          { box_id: boxSafe.id, arrival_temp_c: 4.4 },
+          { box_id: boxBad.id, arrival_temp_c: -20.1 }
+        ],
+        notes: 'Segel kedua kotak rusak saat tiba'
+      }, tokens.gudangSby);
+      assert.equal(manualAllRecv.status, 201);
+      assert.equal(manualAllRecv.body.data.quarantined, true);
+      assert.equal(manualAllRecv.body.data.quarantined_batch_count, 2);
+      assert.equal(manualAllRecv.body.data.accepted_batch_count, 0);
+      const batchesB = db.prepare('SELECT status FROM batches WHERE source_po_id = ?').all(poManualAll.id);
+      assert.ok(batchesB.length === 2 && batchesB.every((b) => b.status === 'terkarantina'));
+
+      // Case C: Verify createBast (/api/shipments/:id/bast) on pabrik_ke_gudang also selectively activates safe sibling & quarantines breached box
+      const poBastPartial = (await api('POST', '/purchase-orders', {
+        manufacturer_id: 2,
+        target_warehouse_id: 1,
+        items: [
+          { vaccine_id: 5, requested_doses: 220 },
+          { vaccine_id: 6, requested_doses: 110 }
+        ]
+      }, tokens.dinkes1)).body.data;
+      await api('PATCH', `/purchase-orders/${poBastPartial.id}/validate`, { decision: 'accept', estimated_ready_date: '2026-12-25' }, tokens.prodKf);
+      const dispBastPartial = await api('POST', `/purchase-orders/${poBastPartial.id}/dispatch`, {
+        box_id: boxSafe.id,
+        courier_name: 'Armada BAST Partial',
+        vehicle_plate: 'B 5060 BP',
+        driver_phone: '08125060',
+        eta_date: '2026-12-28',
+        items: [
+          { vaccine_id: 5, batch_code: `KF-BAST-COR-${Date.now()}`, expiry_date: '2027-09-25', quantity_doses: 220 },
+          { vaccine_id: 6, batch_code: `KF-BAST-PFZ-${Date.now()}`, expiry_date: '2027-09-25', quantity_doses: 110, box_id: boxBad.id }
+        ]
+      }, tokens.prodKf);
+      const bastShipId = dispBastPartial.body.data.shipment.id;
+      const bastPartialRes = await api('POST', `/shipments/${bastShipId}/bast`, {
+        receiver_name: 'Ahmad Fauzi',
+        condition_status: 'suhu_bermasalah',
+        storage_location: 'Lemari BAST Sebagian',
+        box_temps: [
+          { box_id: boxSafe.id, arrival_temp_c: 4.5 },
+          { box_id: boxBad.id, arrival_temp_c: -4.0 }
+        ],
+        notes: 'Hanya kotak beku yang bermasalah'
+      }, tokens.gudangSby);
+      assert.equal(bastPartialRes.status, 201);
+      const batchesC = db.prepare('SELECT vaccine_id, status, arrival_temp_c FROM batches WHERE source_po_id = ?').all(poBastPartial.id);
+      assert.equal(batchesC.find((b) => b.vaccine_id === 5).status, 'tersedia');
+      assert.equal(batchesC.find((b) => b.vaccine_id === 6).status, 'terkarantina');
+    });
+
+    // 19. PBI 1 & PBI 4 Hardening Regressions (Province guard, expired-by-date block, same-date FEFO tie-breaker, null-element 400)
+    await test('PBI 1/4 Hardening: register province guard, expired-by-date block, FEFO same-date id ASC tie-breaker, and null payload 400', async () => {
+      // 1) Register rejects JTM-PROV (id=1) for puskesmas/gudang, allows for produsen
+      const regPkmProv = await api('POST', '/auth/register', {
+        name: 'Tes Pkm Prov',
+        email: `pkm.prov.${Date.now()}@test.id`,
+        role: 'puskesmas',
+        region_id: 1,
+        password: 'Password123!',
+        confirmPassword: 'Password123!'
+      });
+      assert.equal(regPkmProv.status, 400);
+
+      const regProdProv = await api('POST', '/auth/register', {
+        name: 'Tes Prod Prov',
+        email: `prod.prov.${Date.now()}@test.id`,
+        role: 'produsen',
+        region_id: 1,
+        password: 'Password123!',
+        confirmPassword: 'Password123!'
+      });
+      assert.equal(regProdProv.status, 201);
+
+      // 2) Insert an expired-by-date batch with status 'tersedia' in Jember (warehouse 3, vaccine 2 Polio which has 0 stock in Jember)
+      const expBatchInfo = db.prepare(`
+        INSERT INTO batches (
+          batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
+          initial_quantity, available_quantity, reserved_quantity,
+          expiry_date, arrival_temp_c, storage_location, status
+        ) VALUES (?, 2, 1, 3, 4, 500, 500, 0, '2020-01-01', 4.0, 'Lemari Lama Jember', 'tersedia')
+      `).run(`LOT-EXP-JBR-${Date.now()}`);
+      const expBatchId = Number(expBatchInfo.lastInsertRowid);
+
+      const jbrBox = (await api('POST', '/cold-boxes', {
+        box_code: `BOX-JBR-EXP-${Date.now().toString().slice(-4)}`,
+        label: 'Kotak Uji Kedaluwarsa Jember',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangJbr)).body.data;
+
+      // Direct pack of expired-by-date batch -> 422
+      const packExp = await api('POST', `/cold-boxes/${jbrBox.id}/pack`, {
+        items: [{ batch_id: expBatchId, quantity_doses: 100 }]
+      }, tokens.gudangJbr);
+      assert.equal(packExp.status, 422);
+
+      // Null element in packColdBox -> 400 (never 500)
+      const nullDirectPack = await api('POST', `/cold-boxes/${jbrBox.id}/pack`, {
+        items: [null]
+      }, tokens.gudangJbr);
+      assert.equal(nullDirectPack.status, 400);
+
+      // Requisition for Polio in Jember: fefo-preview must skip expired batch -> 422 ERR_INSUFFICIENT_STOCK
+      const jbrOrd = (await api('POST', '/requisitions', {
+        urgency: 'biasa',
+        items: [{ vaccine_id: 2, requested_doses: 100 }]
+      }, tokens.pkmAmb)).body.data;
+      await api('PATCH', `/requisitions/${jbrOrd.id}/review`, { decision: 'approve' }, tokens.dinkes1);
+      const jbrPreview = await api('POST', `/requisitions/${jbrOrd.id}/fefo-preview`, {}, tokens.gudangJbr);
+      assert.equal(jbrPreview.status, 422);
+      assert.equal(jbrPreview.body.error_code, 'ERR_INSUFFICIENT_STOCK');
+      assert.ok(jbrPreview.body.data.plan_items[0].expired_skipped.some((e) => e.batch_id === expBatchId));
+
+      // Null element in box_allocations -> 400 (never 500)
+      const nullBoxAlloc = await api('POST', `/requisitions/${jbrOrd.id}/pack-and-dispatch`, {
+        box_allocations: [null],
+        courier_name: 'Kurir Uji',
+        vehicle_plate: 'P 1111 XX',
+        driver_phone: '0812345',
+        eta_date: '2027-01-10'
+      }, tokens.gudangJbr);
+      assert.equal(nullBoxAlloc.status, 400);
+
+      // Manual pack-and-dispatch picking expired batch -> 422
+      const jbrItemId = jbrOrd.body ? jbrOrd.body.data.items[0].id : jbrOrd.items[0].id;
+      const dispExp = await api('POST', `/requisitions/${jbrOrd.id}/pack-and-dispatch`, {
+        box_allocations: [{ box_id: jbrBox.id, items: [{ requisition_item_id: jbrItemId, batch_id: expBatchId, quantity_doses: 100 }] }],
+        courier_name: 'Kurir Uji',
+        vehicle_plate: 'P 1111 XX',
+        driver_phone: '0812345',
+        eta_date: '2027-01-10'
+      }, tokens.gudangJbr);
+      assert.equal(dispExp.status, 422);
+
+      // 3) Same expiry_date FEFO tie-breaker (id ASC) on Jember Polio
+      const tieDate = '2028-06-15';
+      const tie1 = Number(db.prepare(`
+        INSERT INTO batches (
+          batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
+          initial_quantity, available_quantity, reserved_quantity,
+          expiry_date, arrival_temp_c, storage_location, status
+        ) VALUES (?, 2, 1, 3, 4, 300, 300, 0, ?, 4.0, 'Lemari Tie 1', 'tersedia')
+      `).run(`LOT-TIE1-${Date.now()}`, tieDate).lastInsertRowid);
+      const tie2 = Number(db.prepare(`
+        INSERT INTO batches (
+          batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
+          initial_quantity, available_quantity, reserved_quantity,
+          expiry_date, arrival_temp_c, storage_location, status
+        ) VALUES (?, 2, 1, 3, 4, 300, 300, 0, ?, 4.0, 'Lemari Tie 2', 'tersedia')
+      `).run(`LOT-TIE2-${Date.now()}`, tieDate).lastInsertRowid);
+
+      // Picking tie2 while tie1 still has doses -> 422 ERR_FEFO_VIOLATION
+      const tieViolation = await api('POST', `/requisitions/${jbrOrd.id}/pack-and-dispatch`, {
+        box_allocations: [{ box_id: jbrBox.id, items: [{ requisition_item_id: jbrItemId, batch_id: tie2, quantity_doses: 100 }] }],
+        courier_name: 'Kurir Tie',
+        vehicle_plate: 'P 2222 XX',
+        driver_phone: '0812345',
+        eta_date: '2027-01-10'
+      }, tokens.gudangJbr);
+      assert.equal(tieViolation.status, 422);
+      assert.equal(tieViolation.body.error_code, 'ERR_FEFO_VIOLATION');
+
+      // Picking tie1 succeeds -> 201
+      const tieValid = await api('POST', `/requisitions/${jbrOrd.id}/pack-and-dispatch`, {
+        box_allocations: [{ box_id: jbrBox.id, items: [{ requisition_item_id: jbrItemId, batch_id: tie1, quantity_doses: 100 }] }],
+        courier_name: 'Kurir Tie',
+        vehicle_plate: 'P 2222 XX',
+        driver_phone: '0812345',
+        eta_date: '2027-01-10'
+      }, tokens.gudangJbr);
+      assert.equal(tieValid.status, 201);
     });
   } finally {
-    server.close();
+    if (server) {
+      try {
+        server.closeAllConnections?.();
+      } catch (_) {}
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
     try {
       db.close();
     } catch (_) {}

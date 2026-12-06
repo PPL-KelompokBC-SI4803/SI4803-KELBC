@@ -101,21 +101,29 @@ function getFilteredBoxes() {
     if (state.regionFilter && String(box.region_id) !== state.regionFilter) {
       return false;
     }
+    const isQuarantined = box.health_status === 'terkarantina';
     const isDanger =
       box.health_status === 'bahaya' ||
-      (box.health_status !== 'terkarantina' &&
+      (!isQuarantined &&
         (box.current_temp_c > box.max_safe_temp_c || box.current_temp_c < box.min_safe_temp_c));
-    if (state.filterType === 'normal' && isDanger) return false;
+    const isSafeNormal =
+      box.health_status === 'normal' &&
+      box.current_temp_c >= box.min_safe_temp_c &&
+      box.current_temp_c <= box.max_safe_temp_c;
+
+    if (state.filterType === 'normal' && !isSafeNormal) return false;
     if (state.filterType === 'bahaya' && !isDanger) return false;
+    if (state.filterType === 'terkarantina' && !isQuarantined) return false;
     if (state.filterType === 'in_transit' && box.custody_type !== 'in_transit') return false;
 
     if (q) {
+      const searchableItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
       const hay = [
         box.box_code,
         box.label,
         box.route_label,
         box.region_name,
-        ...(box.items || []).map((i) => `${i.vaccine_name} ${i.batch_code}`)
+        ...searchableItems.map((i) => `${i.vaccine_name} ${i.batch_code}`)
       ]
         .join(' ')
         .toLowerCase();
@@ -138,17 +146,22 @@ function renderBoxList() {
   for (const box of filtered) {
     const badge = getBoxHealthLabel(box);
     const isDanger = badge.cls === 'badge-danger';
+    const isQuarantined = box.health_status === 'terkarantina';
     const isSelected = box.id === state.selectedBoxId;
+    const displayItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
 
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = `box-card${isSelected ? ' selected' : ''}${isDanger ? ' danger' : ''}`;
+    card.className = `box-card${isSelected ? ' selected' : ''}${isDanger ? ' danger' : isQuarantined ? ' quarantined' : ''}`;
     card.dataset.boxId = String(box.id);
 
     const vaccinesHtml =
-      box.items && box.items.length > 0
-        ? box.items
-            .map((i) => `<span class="vax-tag">${escapeHtml(i.vaccine_name)} (${i.quantity_doses} dosis)</span>`)
+      displayItems.length > 0
+        ? displayItems
+            .map((i) => {
+              const qSuffix = i.status === 'terkarantina' ? ' (Terkarantina)' : '';
+              return `<span class="vax-tag">${escapeHtml(i.vaccine_name)} (${i.quantity_doses} dosis)${qSuffix}</span>`;
+            })
             .join('')
         : '<span class="vax-tag">Kotak kosong</span>';
 
@@ -182,16 +195,25 @@ function updatePreviewReadout() {
   els.tempSlider.value = String(Math.max(-30, Math.min(25, val)));
   els.tempInput.value = val.toFixed(1);
 
+  const isQuar = box.health_status === 'terkarantina';
   const isHot = val > box.max_safe_temp_c;
   const isCold = val < box.min_safe_temp_c;
   if (isHot) {
     els.targetTempDisplay.classList.add('danger');
     els.previewSafetyBadge.className = 'badge badge-danger';
-    els.previewSafetyBadge.textContent = 'Bahaya: Suhu Terlalu Panas';
+    els.previewSafetyBadge.textContent = isQuar
+      ? 'Di Luar Batas Aman: Terlalu Panas (Kotak Terkarantina)'
+      : 'Bahaya: Suhu Terlalu Panas';
   } else if (isCold) {
     els.targetTempDisplay.classList.add('danger');
     els.previewSafetyBadge.className = 'badge badge-danger';
-    els.previewSafetyBadge.textContent = 'Bahaya: Suhu Terlalu Dingin';
+    els.previewSafetyBadge.textContent = isQuar
+      ? 'Di Luar Batas Aman: Terlalu Dingin (Kotak Terkarantina)'
+      : 'Bahaya: Suhu Terlalu Dingin';
+  } else if (isQuar) {
+    els.targetTempDisplay.classList.remove('danger');
+    els.previewSafetyBadge.className = 'badge badge-warn';
+    els.previewSafetyBadge.textContent = 'Dalam Rentang Aman (Kotak Terkarantina)';
   } else {
     els.targetTempDisplay.classList.remove('danger');
     els.previewSafetyBadge.className = 'badge badge-safe';
@@ -220,13 +242,16 @@ function renderControlPanel() {
   els.selBoxRoute.textContent = `${box.route_label || ''} (${box.region_name || ''})`;
   els.selSafeRange.textContent = `${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}`;
 
-  if (box.items && box.items.length > 0) {
-    els.selVaccinesList.innerHTML = box.items
+  const displayItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
+  if (displayItems.length > 0) {
+    els.selVaccinesList.innerHTML = displayItems
       .map(
         (i) =>
-          `<li><strong>${escapeHtml(i.vaccine_name)}</strong>: ${i.quantity_doses.toLocaleString('id-ID')} dosis (Batch ${escapeHtml(i.batch_code)})</li>`
+          `<li><strong>${escapeHtml(i.vaccine_name)}</strong>: ${i.quantity_doses.toLocaleString('id-ID')} dosis (Batch ${escapeHtml(i.batch_code)})${i.status === 'terkarantina' ? ' <strong>(Terkarantina)</strong>' : ''}</li>`
       )
       .join('');
+  } else if (box.health_status === 'terkarantina') {
+    els.selVaccinesList.innerHTML = `<li>Kotak ini sedang dikarantina tanpa isi aktif (batas aman ${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}).</li>`;
   } else {
     els.selVaccinesList.innerHTML = '<li>Kotak ini sedang kosong (menggunakan batas aman standar +2.0°C s.d. +8.0°C).</li>';
   }
@@ -276,8 +301,9 @@ async function loadBoxes() {
     els.connectionStatus.className = 'status-pill status-connected';
 
     populateRegionFilter();
-    if (!state.selectedBoxId && state.boxes.length > 0) {
-      const firstBox = state.boxes.find((b) => b.items && b.items.length > 0) || state.boxes[0];
+    const stillExists = state.boxes.some((b) => b.id === state.selectedBoxId);
+    if ((!state.selectedBoxId || !stillExists) && state.boxes.length > 0) {
+      const firstBox = state.boxes.find((b) => (b.items && b.items.length > 0) || (b.all_items && b.all_items.length > 0)) || state.boxes[0];
       state.selectedBoxId = firstBox.id;
       state.targetTemp = Number(firstBox.current_temp_c);
     }
@@ -315,16 +341,35 @@ async function sendTemperatureReading(overrideTemp = null, overrideNote = null) 
       state.boxes[idx] = payload.box;
     }
 
-    const recipientsSummary =
-      payload.notified_recipients && payload.notified_recipients.length > 0
-        ? `Pemberitahuan dikirim ke ${payload.notified_recipients.map((r) => r.email).join(', ')}`
-        : 'Tercatat sebagai suhu aman tanpa peringatan bahaya.';
+    const isQuar = payload.box?.health_status === 'terkarantina';
+    const isLogBreach = Boolean(payload.is_breach || payload.log?.is_breach === 1);
+    let statusText;
+    if (payload.alarm_triggered) {
+      statusText = 'Peringatan Suhu Berbahaya Terpicu!';
+    } else if (isLogBreach) {
+      statusText = 'Suhu Di Luar Batas Aman (Kotak Terkarantina)';
+    } else if (isQuar) {
+      statusText = 'Tercatat (Kotak Terkarantina)';
+    } else {
+      statusText = 'Tersimpan Normal';
+    }
+
+    let recipientsSummary;
+    if (payload.alarm_triggered && payload.notified_recipients && payload.notified_recipients.length > 0) {
+      recipientsSummary = `Pemberitahuan dikirim ke ${payload.notified_recipients.map((r) => r.email).join(', ')}`;
+    } else if (payload.alarm_triggered) {
+      recipientsSummary = res.message || 'Peringatan suhu berbahaya dipicu.';
+    } else if (isQuar) {
+      recipientsSummary = res.message || 'Suhu dicatat untuk kotak terkarantina tanpa memicu peringatan baru.';
+    } else {
+      recipientsSummary = 'Tercatat sebagai suhu aman tanpa peringatan bahaya.';
+    }
 
     appendTransmissionLog({
       boxCode: box.box_code,
       tempText: formatTemp(tempToSend),
-      statusText: payload.alarm_triggered ? 'Peringatan Suhu Berbahaya Terpicu!' : 'Tersimpan Normal',
-      isBreach: Boolean(payload.alarm_triggered),
+      statusText,
+      isBreach: Boolean(payload.alarm_triggered || isLogBreach),
       time: new Date().toLocaleTimeString('id-ID'),
       detail: recipientsSummary
     });
