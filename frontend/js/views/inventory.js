@@ -269,10 +269,19 @@ function renderStockTab(host, batches, refreshFn) {
 
 function renderBoxesTab(host, boxes, batches, refreshFn) {
   const warehouseBoxes = boxes.filter((b) => b.custody_type === 'warehouse');
+  const pairableBoxes = warehouseBoxes.filter(
+    (box) => box.health_status === 'normal' && (box.items || []).length > 0 && !box.sensor_id
+  );
 
   host.innerHTML = `
     <div class="card">
-      <h3 class="card-title">Kotak Pendingin Milik Gudang</h3>
+      <div class="inventory-boxes-header">
+        <h3 class="card-title">Kotak Pendingin Milik Gudang</h3>
+        ${state.user?.role === 'gudang' && pairableBoxes.length > 0
+          ? '<button type="button" class="btn btn-primary btn-pairing-primary" id="pairWarehouseSensorBtn">Hubungkan Sensor IoT</button>'
+          : ''
+        }
+      </div>
       <p class="section-subtitle" style="margin-bottom:14px;">
         Anda dapat memasukkan lebih dari satu jenis vaksin ke dalam satu kotak pendingin selama suhu aman penyimpanannya sama.
       </p>
@@ -296,6 +305,12 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
                   box.custody_type === 'warehouse' &&
                   box.health_status === 'normal' &&
                   !isDanger;
+                const canPairSensor =
+                  state.user?.role === 'gudang' &&
+                  box.custody_type === 'warehouse' &&
+                  box.health_status === 'normal' &&
+                  displayItems.length > 0 &&
+                  !box.sensor_id;
                 const canReleaseQuar =
                   isQuar &&
                   ['dinkes', 'gudang'].includes(state.user?.role) &&
@@ -312,6 +327,10 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
                     </div>
                     <div class="stat-hint">${escapeHtml(box.route_label)}</div>
                     <div class="stat-hint">Batas aman: ${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}</div>
+                    ${box.sensor_id
+                      ? `<div class="sensor-paired-summary"><span class="badge badge-teal">${escapeHtml(box.sensor_status || 'Active Tracking')}</span><span>${escapeHtml(box.sensor_id)}</span><span>Baterai ${Number(box.battery_pct || 0)}%</span></div>`
+                      : ''
+                    }
                     <ul style="padding-left:18px;font-size:14px;">
                       ${itemsList || '<li>Kotak belum berisi vaksin</li>'}
                     </ul>
@@ -326,6 +345,10 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
                           ? `<button type="button" class="btn btn-secondary btn-pack-box-direct" data-box-id="${box.id}">Isi Vaksin ke Kotak</button>`
                           : ''
                         }
+                        ${canPairSensor
+                          ? `<button type="button" class="btn btn-primary btn-pairing-primary btn-pair-box-sensor" data-box-id="${box.id}">Hubungkan Sensor IoT</button>`
+                          : ''
+                        }
                       </div>
                     </div>
                   </div>
@@ -337,6 +360,10 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
       }
     </div>
   `;
+
+  host.querySelector('#pairWarehouseSensorBtn')?.addEventListener('click', () => {
+    openSensorPairingModal(pairableBoxes, refreshFn);
+  });
 
   host.querySelectorAll('.btn-pack-box-direct').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -351,6 +378,168 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
       if (box) openReleaseBoxQuarantineModal(box, refreshFn);
     });
   });
+
+  host.querySelectorAll('.btn-pair-box-sensor').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const box = warehouseBoxes.find((b) => b.id === Number(btn.dataset.boxId));
+      if (box) openSensorPairingModal([box], refreshFn);
+    });
+  });
+}
+
+async function openSensorPairingModal(boxes, refreshFn) {
+  const eligibleBoxes = boxes.filter(
+    (box) =>
+      box.custody_type === 'warehouse' &&
+      box.health_status === 'normal' &&
+      (box.items || []).length > 0 &&
+      !box.sensor_id
+  );
+  if (eligibleBoxes.length === 0) {
+    showToast('Kotak Belum Siap', 'Pilih Thermo-Box normal yang sudah berisi batch vaksin.', 'peringatan');
+    return;
+  }
+
+  let sensors;
+  try {
+    const response = await apiRequest('/cold-boxes/sensors/available');
+    sensors = response.data || [];
+  } catch (err) {
+    showToast('Sensor Tidak Dapat Dimuat', err.message, 'bahaya');
+    return;
+  }
+
+  const firstSensorId = sensors[0]?.sensor_id || '';
+  openModal({
+    title: 'Hubungkan (Pairing) Sensor IoT Thermo-Box',
+    bodyHtml: `
+      <div class="sensor-pairing">
+        <p class="section-subtitle">Kunci sensor aktif pada kotak bermuatan vaksin untuk memulai pencatatan suhu.</p>
+        <div class="form-group">
+          <label for="pairingBoxSelect" class="form-label">Thermo-Box tujuan</label>
+          <select id="pairingBoxSelect" class="form-control">
+            ${eligibleBoxes
+              .map((box) => `<option value="${box.id}">${escapeHtml(box.box_code)} — ${escapeHtml(box.label)}</option>`)
+              .join('')}
+          </select>
+        </div>
+        <div class="sensor-pairing-batches" id="pairingBatchList" aria-live="polite"></div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="pairingSensorSelect" class="form-label">Pilih Sensor IoT aktif</label>
+            <select id="pairingSensorSelect" class="form-control" ${sensors.length === 0 ? 'disabled' : ''}>
+              ${sensors.length > 0
+                ? sensors.map((sensor) => `<option value="${escapeHtml(sensor.sensor_id)}">${escapeHtml(sensor.sensor_id)}</option>`).join('')
+                : '<option value="">Tidak ada sensor aktif tersedia</option>'
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="pairingSensorScan" class="form-label">Atau scan / masukkan ID sensor</label>
+            <input id="pairingSensorScan" class="form-control" type="text" list="pairingSensorIds" value="${escapeHtml(firstSensorId)}" placeholder="Contoh: SENS-IOT-092" autocomplete="off" ${sensors.length === 0 ? 'disabled' : ''} />
+            <datalist id="pairingSensorIds">
+              ${sensors.map((sensor) => `<option value="${escapeHtml(sensor.sensor_id)}"></option>`).join('')}
+            </datalist>
+          </div>
+        </div>
+        <div class="sensor-pairing-details" id="pairingSensorDetails" aria-live="polite"></div>
+        ${sensors.length === 0
+          ? '<div class="inline-alert info">Semua sensor aktif sedang digunakan. Lepaskan sensor dari sistem perangkat sebelum pairing ulang.</div>'
+          : ''
+        }
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" id="pairingCancelBtn" class="btn btn-secondary">Batal</button>
+      <button type="button" id="pairingSubmitBtn" class="btn btn-primary btn-pairing-primary" ${sensors.length === 0 ? 'disabled' : ''}>Kunci &amp; Aktifkan Monitoring Rute</button>
+    `,
+    onMount: () => {
+      const boxSelect = document.getElementById('pairingBoxSelect');
+      const sensorSelect = document.getElementById('pairingSensorSelect');
+      const sensorScan = document.getElementById('pairingSensorScan');
+      const sensorDetails = document.getElementById('pairingSensorDetails');
+      const submitBtn = document.getElementById('pairingSubmitBtn');
+      const sensorById = new Map(sensors.map((sensor) => [sensor.sensor_id, sensor]));
+
+      function updateSelectedBox() {
+        const selectedBox = eligibleBoxes.find((box) => box.id === Number(boxSelect.value));
+        const items = selectedBox?.items || [];
+        document.getElementById('pairingBatchList').innerHTML = `
+          <strong>Batch muatan terikat</strong>
+          ${items.length > 0
+            ? `<ul>${items.map((item) => `<li><span class="batch-code">${escapeHtml(item.batch_code)}</span> — ${escapeHtml(item.vaccine_name)} (${formatDoses(item.quantity_doses)})</li>`).join('')}</ul>`
+            : '<p class="stat-hint">Kotak ini tidak memiliki batch aktif.</p>'
+          }
+        `;
+      }
+
+      function updateSelectedSensor(sensorId) {
+        const normalizedId = String(sensorId || '').trim().toUpperCase();
+        const sensor = sensorById.get(normalizedId);
+        if (sensor) {
+          sensorSelect.value = sensor.sensor_id;
+          sensorScan.value = sensor.sensor_id;
+          const signalLevel = sensor.signal_dbm >= -60 ? 'Sangat kuat' : sensor.signal_dbm >= -70 ? 'Kuat' : sensor.signal_dbm >= -80 ? 'Cukup' : 'Lemah';
+          sensorDetails.innerHTML = `
+            <div class="sensor-detail-row">
+              <strong>${escapeHtml(sensor.sensor_id)}</strong>
+              <span class="badge badge-safe">${escapeHtml(sensor.status)}</span>
+            </div>
+            <div class="sensor-detail-metrics">
+              <span class="sensor-battery">Daya baterai <strong>${Number(sensor.battery_pct)}%</strong></span>
+              <span class="sensor-signal">${renderSignalBars(sensor.signal_dbm)} <span>${signalLevel} (${Number(sensor.signal_dbm)} dBm)</span></span>
+              <span>Kalibrasi <strong>${escapeHtml(sensor.calibration_status)}</strong></span>
+            </div>
+          `;
+          submitBtn.disabled = false;
+        } else {
+          sensorDetails.innerHTML = '<div class="inline-alert danger">ID sensor tidak tersedia atau sudah terhubung ke Thermo-Box lain.</div>';
+          submitBtn.disabled = true;
+        }
+      }
+
+      updateSelectedBox();
+      updateSelectedSensor(firstSensorId);
+      boxSelect.addEventListener('change', updateSelectedBox);
+      sensorSelect.addEventListener('change', () => updateSelectedSensor(sensorSelect.value));
+      sensorScan.addEventListener('input', () => updateSelectedSensor(sensorScan.value));
+
+      document.getElementById('pairingCancelBtn')?.addEventListener('click', closeModal);
+      submitBtn.addEventListener('click', async () => {
+        const selectedBox = eligibleBoxes.find((box) => box.id === Number(boxSelect.value));
+        const sensor = sensorById.get(String(sensorScan.value || '').trim().toUpperCase());
+        if (!selectedBox || !sensor) {
+          showToast('Pilihan Belum Lengkap', 'Pilih kotak dan sensor IoT yang aktif.', 'peringatan');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Mengaktifkan Monitoring...';
+        try {
+          const result = await apiRequest(`/cold-boxes/${selectedBox.id}/pair-sensor`, {
+            method: 'POST',
+            body: JSON.stringify({ sensor_id: sensor.sensor_id })
+          });
+          closeModal();
+          showToast('Monitoring Rute Aktif', result.message, 'sukses');
+          refreshFn();
+        } catch (err) {
+          showToast('Gagal Menghubungkan Sensor', err.message, 'bahaya');
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Kunci & Aktifkan Monitoring Rute';
+        }
+      });
+    }
+  });
+}
+
+function renderSignalBars(signalDbm) {
+  const bars = Number(signalDbm) >= -60 ? 4 : Number(signalDbm) >= -70 ? 3 : Number(signalDbm) >= -80 ? 2 : 1;
+  return `
+    <svg class="sensor-signal-bars" viewBox="0 0 32 20" role="img" aria-label="Kekuatan sinyal ${bars} dari 4">
+      ${[0, 1, 2, 3].map((index) => `<rect x="${index * 8}" y="${16 - (index + 1) * 4}" width="5" height="${(index + 1) * 4}" rx="1" class="${index < bars ? 'is-active' : ''}"></rect>`).join('')}
+    </svg>
+  `;
 }
 
 async function openPackDispatchWizard(orderId, refreshFn) {

@@ -418,12 +418,30 @@ function createSchema() {
   `);
 }
 
+function addColdBoxSensorColumns() {
+  const columns = new Set(db.prepare('PRAGMA table_info(cold_boxes)').all().map((column) => column.name));
+  const additions = [
+    ['sensor_id', 'TEXT'],
+    ['sensor_status', "TEXT NOT NULL DEFAULT 'Not Paired'"],
+    ['battery_pct', 'INTEGER'],
+    ['signal_dbm', 'INTEGER'],
+    ['paired_at', 'DATETIME']
+  ];
+
+  for (const [name, definition] of additions) {
+    if (!columns.has(name)) {
+      db.exec(`ALTER TABLE cold_boxes ADD COLUMN ${name} ${definition}`);
+    }
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 21-table production schema...');
     dropAllTables();
   }
   createSchema();
+  addColdBoxSensorColumns();
 }
 
 module.exports = {

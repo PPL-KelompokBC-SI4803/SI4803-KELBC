@@ -104,6 +104,7 @@ export async function renderTemperatureMonitorView(container) {
               </div>
               <span class="badge ${getBoxHealthBadge(telemetryBox).badge}">${escapeHtml(getBoxHealthBadge(telemetryBox).label)}</span>
             </div>
+            ${renderSensorTelemetryStatus(telemetryBox)}
             <div class="telemetry-chart-wrap" id="temperatureTelemetryChart">
               ${buildTemperatureChartSvg(telemetryLogs, telemetryBox.min_safe_temp_c, telemetryBox.max_safe_temp_c)}
             </div>
@@ -153,6 +154,7 @@ export async function renderTemperatureMonitorView(container) {
 
                     <div class="stat-hint" style="color:#1e293b;">${escapeHtml(box.route_label || box.region_name || '')}</div>
                     <div class="stat-hint">Batas aman: <strong>${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}</strong></div>
+                    ${renderSensorTelemetryStatus(box)}
 
                     <div>
                       <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Vaksin di Dalam Kotak:</div>
@@ -289,6 +291,32 @@ export async function renderTemperatureMonitorView(container) {
     if (currentRender !== renderSequence) return;
     container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
   }
+}
+
+function renderSensorTelemetryStatus(box) {
+  if (!box.sensor_id) {
+    return '<div class="telemetry-sensor-status is-unpaired"><span class="telemetry-sensor-dot"></span>Belum terhubung ke sensor IoT</div>';
+  }
+
+  const signalDbm = Number(box.signal_dbm);
+  const signalBars = Number.isFinite(signalDbm)
+    ? signalDbm >= -60 ? 4 : signalDbm >= -70 ? 3 : signalDbm >= -80 ? 2 : 1
+    : 0;
+  const barsSvg = `
+    <svg class="sensor-signal-bars" viewBox="0 0 32 20" role="img" aria-label="Kekuatan sinyal ${signalBars} dari 4">
+      ${[0, 1, 2, 3].map((index) => `<rect x="${index * 8}" y="${16 - (index + 1) * 4}" width="5" height="${(index + 1) * 4}" rx="1" class="${index < signalBars ? 'is-active' : ''}"></rect>`).join('')}
+    </svg>
+  `;
+
+  return `
+    <div class="telemetry-sensor-status is-active">
+      <span class="telemetry-sensor-dot"></span>
+      <strong>${escapeHtml(box.sensor_status || 'Active Tracking')}</strong>
+      <span class="batch-code">${escapeHtml(box.sensor_id)}</span>
+      <span>Baterai ${Number(box.battery_pct || 0)}%</span>
+      <span class="sensor-signal">${barsSvg}<span>${Number.isFinite(signalDbm) ? `${signalDbm} dBm` : 'Sinyal tidak diketahui'}</span></span>
+    </div>
+  `;
 }
 
 async function openBoxHistoryModal(boxId) {
