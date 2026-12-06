@@ -716,30 +716,34 @@ async function openPackDispatchWizard(orderId, refreshFn) {
 
         <div class="inline-alert info" style="margin-bottom:4px;">
           <strong>Langkah 3: Data Pengantar &amp; Pengiriman</strong>
+          ${plan.scheduled_shipment
+            ? `<div style="margin-top:4px;">Menggunakan jadwal armada dari Dinas Kesehatan (<strong>${escapeHtml(plan.scheduled_shipment.fleet_name || 'Armada Terjadwal')}</strong> &bull; ${escapeHtml(plan.scheduled_shipment.shipment_code)}).</div>`
+            : ''
+          }
         </div>
         <div class="form-row-2">
           <div class="form-group">
             <label for="packCourierName" class="form-label">Nama Pengantar</label>
-            <input type="text" id="packCourierName" class="form-control" value="Agus Setiawan" required />
+            <input type="text" id="packCourierName" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.courier_name || 'Agus Setiawan')}" required />
           </div>
           <div class="form-group">
             <label for="packVehiclePlate" class="form-label">Pelat Nomor Kendaraan</label>
-            <input type="text" id="packVehiclePlate" class="form-control" value="L 8821 AB" required />
+            <input type="text" id="packVehiclePlate" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.vehicle_plate || 'L 8821 AB')}" required />
           </div>
         </div>
         <div class="form-row-2">
           <div class="form-group">
             <label for="packDriverPhone" class="form-label">Nomor Telepon Pengantar</label>
-            <input type="text" id="packDriverPhone" class="form-control" value="081234560099" required />
+            <input type="text" id="packDriverPhone" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.driver_phone || '081234560099')}" required />
           </div>
           <div class="form-group">
             <label for="packEtaDate" class="form-label">Perkiraan Tanggal Tiba</label>
-            <input type="date" id="packEtaDate" class="form-control" value="${todayPlus1}" required />
+            <input type="date" id="packEtaDate" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.eta_date || todayPlus1)}" required />
           </div>
         </div>
         <div class="form-group">
           <label for="packDeliveryNote" class="form-label">Nomor Surat Jalan (Opsional — otomatis jika dikosongkan)</label>
-          <input type="text" id="packDeliveryNote" class="form-control" placeholder="Contoh: SJ-2026-0099" />
+          <input type="text" id="packDeliveryNote" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.delivery_note_number || '')}" placeholder="Contoh: SJ-2026-0099" />
         </div>
       `,
       footerHtml: `

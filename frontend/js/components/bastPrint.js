@@ -1,4 +1,4 @@
-import { escapeHtml, formatTemp, formatDateTimeId } from '../copy.js';
+import { escapeHtml, formatTemp, formatDateTimeId, formatDurationMinutes } from '../copy.js';
 import { openModal, closeModal } from './modal.js';
 
 export function signatureFieldHtml({ id, label, name }) {
@@ -210,6 +210,110 @@ export function openBastPreviewModal(shipment, bast, boxTemps = null) {
       document.getElementById('bastPrevCloseBtn')?.addEventListener('click', closeModal);
       document.getElementById('bastPrevPrintBtn')?.addEventListener('click', () => {
         printBastDocument(shipment, bast, boxTemps);
+      });
+    }
+  });
+}
+
+export function buildDispatchOrderHtml(shipment) {
+  const stops = Array.isArray(shipment.route_stops) ? shipment.route_stops : [];
+  const stopsRows =
+    stops.length > 0
+      ? stops
+          .map(
+            (st) => `
+            <tr>
+              <td style="border:1px solid #333;padding:8px;">Titik ${Number(st.stop_order)}</td>
+              <td style="border:1px solid #333;padding:8px;"><strong>${escapeHtml(st.stop_name)}</strong>${st.stop_address ? `<br/><small>${escapeHtml(st.stop_address)}</small>` : ''}</td>
+              <td style="border:1px solid #333;padding:8px;">${Number(st.distance_km || 0).toFixed(1)} km</td>
+              <td style="border:1px solid #333;padding:8px;">${st.estimated_arrival_at ? formatDateTimeId(st.estimated_arrival_at) : '-'}</td>
+            </tr>
+          `
+          )
+          .join('')
+      : `
+        <tr>
+          <td style="border:1px solid #333;padding:8px;">Titik 1</td>
+          <td style="border:1px solid #333;padding:8px;"><strong>${escapeHtml(shipment.facility_name || shipment.warehouse_name)}</strong></td>
+          <td style="border:1px solid #333;padding:8px;">${Number(shipment.route_distance_km || 0).toFixed(1)} km</td>
+          <td style="border:1px solid #333;padding:8px;">${shipment.target_arrival_at ? formatDateTimeId(shipment.target_arrival_at) : '-'}</td>
+        </tr>
+      `;
+
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:760px;margin:0 auto;">
+      <h2 style="margin-bottom:4px;">SURAT TUGAS PENGIRIMAN &amp; JADWAL RUTE ARMADA</h2>
+      <p style="margin-bottom:16px;color:#333;">Kode Pengiriman: <strong>${escapeHtml(shipment.shipment_code)}</strong> &bull; Surat Jalan: <strong>${escapeHtml(shipment.delivery_note_number)}</strong></p>
+      <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
+        <tr><td style="padding:5px 0;width:230px;">Asal Gudang Pengirim</td><td>: ${escapeHtml(shipment.warehouse_name)}</td></tr>
+        <tr><td style="padding:5px 0;">Armada Kendaraan</td><td>: ${escapeHtml(shipment.fleet_name || 'Armada Distribusi')} (${escapeHtml(shipment.vehicle_plate)})</td></tr>
+        <tr><td style="padding:5px 0;">Nama &amp; Kontak Pengemudi</td><td>: ${escapeHtml(shipment.courier_name)} (${escapeHtml(shipment.driver_phone)})</td></tr>
+        <tr><td style="padding:5px 0;">Jadwal Keberangkatan</td><td>: ${shipment.departure_at ? formatDateTimeId(shipment.departure_at) : '-'}</td></tr>
+        <tr><td style="padding:5px 0;">Target Waktu Tiba</td><td>: ${shipment.target_arrival_at ? formatDateTimeId(shipment.target_arrival_at) : '-'}</td></tr>
+        <tr><td style="padding:5px 0;">Estimasi Waktu Tempuh</td><td>: ${shipment.travel_duration_minutes ? formatDurationMinutes(shipment.travel_duration_minutes) : '-'} (${Number(shipment.route_distance_km || 0).toFixed(1)} km)</td></tr>
+        <tr><td style="padding:5px 0;">Jenis &amp; Batas Ketahanan Pendingin</td><td>: ${escapeHtml(shipment.cooling_type || '-')} (Maksimal ${shipment.cooling_durability_hours ? `${shipment.cooling_durability_hours} jam` : '-'})</td></tr>
+      </table>
+
+      <h3 style="margin-bottom:8px;">Urutan Rute &amp; Titik Pemberhentian Tujuan</h3>
+      <table style="width:100%;border-collapse:collapse;margin-bottom:18px;">
+        <thead>
+          <tr>
+            <th style="border:1px solid #333;padding:8px;text-align:left;">Urutan</th>
+            <th style="border:1px solid #333;padding:8px;text-align:left;">Puskesmas / Lokasi Tujuan</th>
+            <th style="border:1px solid #333;padding:8px;text-align:left;">Jarak</th>
+            <th style="border:1px solid #333;padding:8px;text-align:left;">Perkiraan Tiba</th>
+          </tr>
+        </thead>
+        <tbody>${stopsRows}</tbody>
+      </table>
+
+      <p style="margin-bottom:32px;">Catatan Jadwal: ${escapeHtml(shipment.schedule_notes || '-')}</p>
+      <div style="display:flex;justify-content:space-between;margin-top:36px;">
+        <div>
+          <p>Dinas Kesehatan Provinsi</p>
+          <br/><br/>
+          <p><strong>${escapeHtml(shipment.created_by_name || 'Admin Dinas Kesehatan')}</strong></p>
+        </div>
+        <div>
+          <p>Pengemudi Armada Bertugas</p>
+          <br/><br/>
+          <p><strong>${escapeHtml(shipment.courier_name)}</strong></p>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function printDispatchOrderDocument(shipment) {
+  const container = document.getElementById('printBastContainer');
+  if (!container) return;
+
+  document.getElementById('printDocumentContainer')?.classList.remove('print-active');
+  container.classList.add('print-active');
+  container.innerHTML = buildDispatchOrderHtml(shipment);
+  try {
+    window.__lastPrintedDispatch = shipment.shipment_code;
+    window.print();
+  } catch (_) {}
+}
+
+export function openDispatchOrderPreviewModal(shipment) {
+  const html = buildDispatchOrderHtml(shipment);
+  openModal({
+    title: `Surat Tugas Pengiriman (${shipment.shipment_code})`,
+    bodyHtml: `
+      <div id="dispatchPreviewContent" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:16px;">
+        ${html}
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" id="dispPrevCloseBtn" class="btn btn-secondary">Tutup</button>
+      <button type="button" id="dispPrevPrintBtn" class="btn btn-primary">Cetak Surat Tugas</button>
+    `,
+    onMount: () => {
+      document.getElementById('dispPrevCloseBtn')?.addEventListener('click', closeModal);
+      document.getElementById('dispPrevPrintBtn')?.addEventListener('click', () => {
+        printDispatchOrderDocument(shipment);
       });
     }
   });
