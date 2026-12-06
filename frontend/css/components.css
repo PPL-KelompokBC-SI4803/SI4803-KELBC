@@ -392,6 +392,49 @@ textarea.form-control {
   margin-bottom: 20px;
 }
 
+.barcode-scan-trigger {
+  margin-top: 8px;
+}
+
+.barcode-scan-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #99f6e4;
+  border-radius: var(--radius-md);
+  background: #f0fdfa;
+}
+
+.barcode-scan-video {
+  width: 100%;
+  max-height: 260px;
+  border-radius: var(--radius-sm);
+  background: #0f172a;
+  object-fit: cover;
+}
+
+.barcode-scan-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.barcode-scan-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.barcode-scan-input-row .form-control {
+  min-width: 0;
+  flex: 1;
+}
+
+.barcode-scan-input-row .btn {
+  flex-shrink: 0;
+}
+
 .stat-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
@@ -830,6 +873,10 @@ textarea.form-control {
 }
 
 @media (max-width: 768px) {
+  .barcode-scan-input-row {
+    flex-direction: column;
+  }
+
   .telemetry-chart-header {
     align-items: flex-start;
     flex-direction: column;

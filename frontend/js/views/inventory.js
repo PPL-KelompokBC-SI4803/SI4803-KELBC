@@ -15,6 +15,84 @@ import { openReleaseBoxQuarantineModal, openResolveBatchQuarantineModal } from '
 
 let activeInventoryTab = 'queue';
 let inventoryRenderSeq = 0;
+const GS1_GROUP_SEPARATOR = '\u001d';
+
+function isValidGs1Gtin(gtin) {
+  if (!/^\d{14}$/.test(gtin)) return false;
+  let sum = 0;
+  let weight = 3;
+  for (let i = gtin.length - 2; i >= 0; i -= 1) {
+    sum += Number(gtin[i]) * weight;
+    weight = weight === 3 ? 1 : 3;
+  }
+  return (10 - (sum % 10)) % 10 === Number(gtin[gtin.length - 1]);
+}
+
+function parseGs1Expiry(value) {
+  if (!/^\d{6}$/.test(value)) throw new Error('Format tanggal kedaluwarsa pada barcode tidak valid.');
+  const shortYear = Number(value.slice(0, 2));
+  const year = shortYear >= 50 ? 1900 + shortYear : 2000 + shortYear;
+  const month = Number(value.slice(2, 4));
+  const encodedDay = Number(value.slice(4, 6));
+  if (month < 1 || month > 12 || encodedDay > 31) {
+    throw new Error('Format tanggal kedaluwarsa pada barcode tidak valid.');
+  }
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const day = encodedDay === 0 ? lastDay : encodedDay;
+  if (day < 1 || day > lastDay) {
+    throw new Error('Format tanggal kedaluwarsa pada barcode tidak valid.');
+  }
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function parseGs1VaccineBarcode(rawValue) {
+  const raw = String(rawValue || '')
+    .trim()
+    .replace(/^\](?:C1|d2)/i, '')
+    .replace(/[\r\n]/g, '');
+  if (!raw) throw new Error('Barcode kosong. Pindai atau tempel kode kemasan.');
+
+  let gtin = '';
+  let lot = '';
+  let expiry = '';
+  const parenthesizedFields = [...raw.matchAll(/\((\d{2})\)([^()]*)/g)];
+
+  if (parenthesizedFields.length > 0) {
+    for (const [, ai, fieldValue] of parenthesizedFields) {
+      const value = fieldValue.split(GS1_GROUP_SEPARATOR)[0].trim();
+      if (ai === '01') gtin = value.slice(0, 14);
+      if (ai === '17') expiry = value.slice(0, 6);
+      if (ai === '10') lot = value;
+    }
+  } else {
+    for (const segment of raw.split(GS1_GROUP_SEPARATOR)) {
+      let cursor = 0;
+      while (cursor < segment.length) {
+        const ai = segment.slice(cursor, cursor + 2);
+        if (ai === '01') {
+          gtin = segment.slice(cursor + 2, cursor + 16);
+          cursor += 16;
+        } else if (ai === '17') {
+          expiry = segment.slice(cursor + 2, cursor + 8);
+          cursor += 8;
+        } else if (ai === '10') {
+          lot = segment.slice(cursor + 2).trim();
+          break;
+        } else {
+          break;
+        }
+      }
+    }
+  }
+
+  if (!gtin || !isValidGs1Gtin(gtin)) {
+    throw new Error('Kode produk pada barcode tidak ditemukan atau tidak valid.');
+  }
+  if (!lot) throw new Error('Nomor lot tidak ditemukan pada barcode.');
+  if (!expiry) throw new Error('Tanggal kedaluwarsa tidak ditemukan pada barcode.');
+
+  return { gtin, lot, expiryDate: parseGs1Expiry(expiry) };
+}
 
 export function getActiveInventoryTab() {
   return activeInventoryTab;
@@ -698,6 +776,27 @@ function openInboundBatchModal(refreshFn) {
         <div class="form-group">
           <label for="inbBatchCode" class="form-label">Nomor Batch</label>
           <input type="text" id="inbBatchCode" class="form-control" placeholder="Contoh: LOT-BCG-2026-01" required />
+          <button type="button" id="inbScanBarcodeBtn" class="btn btn-secondary barcode-scan-trigger">
+            Scan Barcode / QR
+          </button>
+          <div id="inbBarcodeScanPanel" class="barcode-scan-panel hidden">
+            <video id="inbBarcodeVideo" class="barcode-scan-video hidden" playsinline muted></video>
+            <p id="inbBarcodeScanStatus" class="barcode-scan-status" role="status">
+              Kamera akan digunakan bila didukung. Kamu juga dapat menempel kode kemasan di bawah.
+            </p>
+            <label for="inbBarcodeInput" class="form-label">Scanner USB atau tempel kode kemasan</label>
+            <div class="barcode-scan-input-row">
+              <input
+                type="text"
+                id="inbBarcodeInput"
+                class="form-control"
+                placeholder="Pindai atau tempel barcode di sini"
+                autocomplete="off"
+              />
+              <button type="button" id="inbApplyBarcodeBtn" class="btn btn-secondary">Gunakan Barcode</button>
+            </div>
+            <button type="button" id="inbStopBarcodeBtn" class="btn-link">Tutup pemindai</button>
+          </div>
         </div>
         <div class="form-group">
           <label for="inbVaccine" class="form-label">Jenis Vaksin</label>
@@ -745,6 +844,161 @@ function openInboundBatchModal(refreshFn) {
       <button type="button" id="inbSubmitBtn" class="btn btn-primary">Simpan Vaksin Masuk</button>
     `,
     onMount: () => {
+      const modalHost = document.getElementById('modalHost');
+      const scanPanel = document.getElementById('inbBarcodeScanPanel');
+      const scanStatus = document.getElementById('inbBarcodeScanStatus');
+      const scanVideo = document.getElementById('inbBarcodeVideo');
+      const barcodeInput = document.getElementById('inbBarcodeInput');
+      const batchInput = document.getElementById('inbBatchCode');
+      const expiryInput = document.getElementById('inbExpiry');
+      let scannerStream = null;
+      let scannerTimer = null;
+      let scannerActive = false;
+      let barcodeDetector = null;
+      const previousOverlayClick = modalHost?.onclick;
+      let scannerOverlayClick = null;
+
+      const setScanStatus = (message) => {
+        if (scanStatus) scanStatus.textContent = message;
+      };
+
+      const stopCamera = () => {
+        scannerActive = false;
+        if (scannerTimer !== null) {
+          window.clearTimeout(scannerTimer);
+          scannerTimer = null;
+        }
+        scannerStream?.getTracks().forEach((track) => track.stop());
+        scannerStream = null;
+        if (scanVideo) {
+          scanVideo.pause();
+          scanVideo.srcObject = null;
+          scanVideo.classList.add('hidden');
+        }
+        if (modalHost && modalHost.onclick === scannerOverlayClick) {
+          modalHost.onclick = previousOverlayClick;
+        }
+      };
+
+      const applyBarcode = (rawValue) => {
+        try {
+          const parsed = parseGs1VaccineBarcode(rawValue);
+          if (batchInput) batchInput.value = parsed.lot;
+          if (expiryInput) expiryInput.value = parsed.expiryDate;
+          if (barcodeInput) barcodeInput.value = '';
+          stopCamera();
+          scanPanel?.classList.add('hidden');
+          showToast('Barcode Berhasil Dipindai', `Lot ${parsed.lot} dan tanggal kedaluwarsa berhasil diisi.`, 'sukses');
+        } catch (err) {
+          stopCamera();
+          setScanStatus(err.message);
+          showToast('Barcode Tidak Valid', err.message, 'bahaya');
+        }
+      };
+
+      const startCamera = async () => {
+        const Detector = window.BarcodeDetector;
+        if (
+          !window.isSecureContext ||
+          !navigator.mediaDevices?.getUserMedia ||
+          typeof Detector !== 'function'
+        ) {
+          setScanStatus('Kamera tidak tersedia. Gunakan scanner USB atau tempel kode kemasan.');
+          barcodeInput?.focus();
+          return;
+        }
+
+        try {
+          const availableFormats =
+            typeof Detector.getSupportedFormats === 'function'
+              ? await Detector.getSupportedFormats()
+              : ['code_128', 'data_matrix', 'qr_code'];
+          const formats = availableFormats.filter((format) =>
+            ['code_128', 'data_matrix', 'qr_code', 'ean_13', 'ean_8'].includes(format)
+          );
+          if (formats.length === 0) {
+            setScanStatus('Format barcode kamera tidak didukung. Gunakan scanner USB atau tempel kode kemasan.');
+            barcodeInput?.focus();
+            return;
+          }
+
+          barcodeDetector = new Detector({ formats });
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+          });
+          if (!scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+          }
+
+          scannerStream = stream;
+          scanVideo.srcObject = stream;
+          await scanVideo.play();
+          scanVideo.classList.remove('hidden');
+          scannerActive = true;
+          setScanStatus('Arahkan kamera ke barcode kemasan.');
+          scanCameraFrame();
+        } catch (err) {
+          stopCamera();
+          const reason =
+            err.name === 'NotAllowedError'
+              ? 'Izin kamera ditolak.'
+              : 'Kamera tidak dapat digunakan pada perangkat ini.';
+          setScanStatus(`${reason} Gunakan scanner USB atau tempel kode kemasan.`);
+          barcodeInput?.focus();
+        }
+      };
+
+      const scanCameraFrame = async () => {
+        if (!scannerActive || !barcodeDetector || !scanVideo) return;
+        try {
+          const detections = await barcodeDetector.detect(scanVideo);
+          const value = detections.find((result) => result.rawValue)?.rawValue;
+          if (value) {
+            applyBarcode(value);
+            return;
+          }
+        } catch (err) {
+          stopCamera();
+          setScanStatus('Pemindaian kamera gagal. Gunakan scanner USB atau tempel kode kemasan.');
+          return;
+        }
+        if (scannerActive) scannerTimer = window.setTimeout(scanCameraFrame, 200);
+      };
+
+      document.getElementById('inbScanBarcodeBtn')?.addEventListener('click', () => {
+        if (!scanPanel) return;
+        if (!scanPanel.classList.contains('hidden')) {
+          stopCamera();
+          scanPanel.classList.add('hidden');
+          return;
+        }
+        scanPanel.classList.remove('hidden');
+        startCamera();
+      });
+      document.getElementById('inbApplyBarcodeBtn')?.addEventListener('click', () => {
+        applyBarcode(barcodeInput?.value || '');
+      });
+      barcodeInput?.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          applyBarcode(barcodeInput.value);
+        }
+      });
+      document.getElementById('inbStopBarcodeBtn')?.addEventListener('click', () => {
+        stopCamera();
+        scanPanel?.classList.add('hidden');
+      });
+      document.getElementById('modalCloseBtn')?.addEventListener('click', stopCamera);
+      if (modalHost) {
+        scannerOverlayClick = (event) => {
+          if (event.target === modalHost) stopCamera();
+          if (typeof previousOverlayClick === 'function') previousOverlayClick.call(modalHost, event);
+        };
+        modalHost.onclick = scannerOverlayClick;
+      }
+
       const inbVaccineEl = document.getElementById('inbVaccine');
       const inbTempEl = document.getElementById('inbTemp');
       inbVaccineEl?.addEventListener('change', () => {
@@ -755,8 +1009,12 @@ function openInboundBatchModal(refreshFn) {
         }
       });
 
-      document.getElementById('inbCancelBtn')?.addEventListener('click', closeModal);
+      document.getElementById('inbCancelBtn')?.addEventListener('click', () => {
+        stopCamera();
+        closeModal();
+      });
       document.getElementById('inbSubmitBtn')?.addEventListener('click', async () => {
+        stopCamera();
         const payload = {
           batch_code: document.getElementById('inbBatchCode').value.trim(),
           vaccine_id: Number(document.getElementById('inbVaccine').value),

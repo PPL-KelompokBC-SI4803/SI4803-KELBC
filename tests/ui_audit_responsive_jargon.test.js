@@ -337,6 +337,53 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
     await page.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="' + ${JSON.stringify(viewId)} + '"]').click()`);
     await sleep(500);
 
+    if (role === 'gudang' && viewId === 'inventory') {
+      await page.evalJs(`(function() {
+        const devices = navigator.mediaDevices;
+        if (devices && devices.getUserMedia) {
+          Object.defineProperty(devices, 'getUserMedia', {
+            configurable: true,
+            value: () => Promise.reject(Object.assign(new Error('No camera'), { name: 'NotFoundError' }))
+          });
+        }
+        document.getElementById('openInboundModalBtn').click();
+      })()`);
+      await waitForSelector(page, '#inbScanBarcodeBtn');
+      await page.evalJs(`document.getElementById('inbScanBarcodeBtn').click()`);
+      await waitForSelector(page, '#inbBarcodeScanPanel:not(.hidden)');
+
+      await page.evalJs(`(function() {
+        document.getElementById('inbBarcodeInput').value = 'not-a-valid-gs1-code';
+        document.getElementById('inbApplyBarcodeBtn').click();
+      })()`);
+      await waitForSelector(page, '#toastContainer .toast.bahaya');
+      const invalidBarcodeMessage = await page.evalJs(`document.querySelector('#toastContainer .toast.bahaya .toast-title')?.innerText`);
+      assert.equal(invalidBarcodeMessage, 'Barcode Tidak Valid', 'Invalid GS1 input must show an error notification');
+
+      await page.evalJs(`(function() {
+        document.getElementById('inbBarcodeInput').value = ']C101095060001343521727063010LOT-BCG-2401-A';
+        document.getElementById('inbApplyBarcodeBtn').click();
+      })()`);
+      const parsedBarcodeFields = await page.evalJs(`({
+        lot: document.getElementById('inbBatchCode').value,
+        expiry: document.getElementById('inbExpiry').value
+      })`);
+      assert.equal(parsedBarcodeFields.lot, 'LOT-BCG-2401-A', 'GS1 AI 10 must fill the batch number');
+      assert.equal(parsedBarcodeFields.expiry, '2027-06-30', 'GS1 AI 17 must fill the expiry date');
+
+      await page.evalJs(`(function() {
+        document.getElementById('inbBarcodeInput').value = '(01)09506000134352(17)270630(10)LOT-POL-2403-B';
+        document.getElementById('inbApplyBarcodeBtn').click();
+      })()`);
+      const humanReadableBarcodeFields = await page.evalJs(`({
+        lot: document.getElementById('inbBatchCode').value,
+        expiry: document.getElementById('inbExpiry').value
+      })`);
+      assert.equal(humanReadableBarcodeFields.lot, 'LOT-POL-2403-B', 'Parenthesized AI 10 must fill the batch number');
+      assert.equal(humanReadableBarcodeFields.expiry, '2027-06-30', 'Parenthesized AI 17 must fill the expiry date');
+      await page.evalJs(`document.getElementById('inbCancelBtn').click()`);
+    }
+
     if (role === 'dinkes' && viewId === 'temperature') {
       await waitForSelector(page, '#temperatureTelemetryChart .telemetry-chart-svg');
       const telemetryCheck = await page.evalJs(`(function() {
