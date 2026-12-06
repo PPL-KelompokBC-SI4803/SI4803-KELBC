@@ -179,6 +179,20 @@ function getRequisitionById(req, res) {
   return sendSuccess(res, 200, 'Rincian pesanan vaksin berhasil dimuat.', hydrated);
 }
 
+function parseOptionalStrictInt(rawVal, fallbackVal) {
+  if (rawVal === undefined) return fallbackVal;
+  if (rawVal === null || (typeof rawVal !== 'number' && typeof rawVal !== 'string') || String(rawVal).trim() === '') {
+    return NaN;
+  }
+  const parsed = Number(rawVal);
+  return Number.isInteger(parsed) ? parsed : NaN;
+}
+
+function parseOptionalStrictString(rawVal, fallbackVal) {
+  if (rawVal === undefined) return fallbackVal;
+  return typeof rawVal === 'string' ? rawVal.trim() : '';
+}
+
 function createRequisition(req, res) {
   const user = req.user;
   const body = req.body || {};
@@ -193,7 +207,7 @@ function createRequisition(req, res) {
     return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda hanya dapat membuat pesanan untuk Puskesmas Anda sendiri.');
   }
 
-  const facilityId = user.role === 'puskesmas' ? user.facility_id : Number(body.facility_id);
+  const facilityId = user.role === 'puskesmas' ? user.facility_id : parseOptionalStrictInt(body.facility_id, NaN);
   if (!Number.isInteger(facilityId) || facilityId <= 0) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Puskesmas pemesan wajib ditentukan.');
   }
@@ -209,18 +223,14 @@ function createRequisition(req, res) {
 
   const urgency = body.urgency === 'mendesak' ? 'mendesak' : 'biasa';
   const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
-  const requesterName = typeof body.requester_name === 'string'
-    ? body.requester_name.trim()
-    : (user.name || '');
-  const requesterPhone = typeof body.requester_phone === 'string'
-    ? body.requester_phone.trim()
-    : (facility.phone || '');
-  let neededDate = typeof body.needed_date === 'string' ? body.needed_date.trim() : '';
   const todayIso = getLocalTodayIso();
-  if (!neededDate) neededDate = todayIso;
-  const requestedWarehouseId = body.warehouse_id !== undefined
-    ? Number(body.warehouse_id)
-    : Number(facility.default_warehouse_id);
+  const requesterName = parseOptionalStrictString(body.requester_name, String(user.name || '').trim());
+  const requesterPhone = parseOptionalStrictString(body.requester_phone, String(facility.phone || '').trim());
+  const neededDate = parseOptionalStrictString(body.needed_date, todayIso);
+  const requestedWarehouseId = parseOptionalStrictInt(
+    body.warehouse_id,
+    Number(facility.default_warehouse_id)
+  );
 
   if (!requesterName) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Nama petugas pemohon wajib diisi.');
@@ -237,6 +247,9 @@ function createRequisition(req, res) {
   }
   if (neededDate < todayIso) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Tanggal kebutuhan tidak boleh sebelum hari ini.');
+  }
+  if (!Number.isInteger(requestedWarehouseId) || requestedWarehouseId <= 0) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Gudang penyuplai wajib dipilih.');
   }
 
   const targetWarehouse = db.prepare(
@@ -261,18 +274,18 @@ function createRequisition(req, res) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Keranjang pesanan masih kosong. Pilih minimal satu jenis vaksin.');
   }
 
-  // Merge duplicate vaccine lines in cart cleanly
+  // Merge duplicate vaccine lines in cart cleanly without silently overwriting explicit PBI 11 fields
+  const allowedReasons = ['Imunisasi Rutin', 'Crash Program', 'Stok Menipis'];
   const mergedItems = new Map();
   for (const item of body.items) {
-    const vaccineId = Number(item.vaccine_id);
-    const requestedDoses = Number(item.requested_doses);
-    const physicalStockDoses = item.physical_stock_doses === undefined
-      ? 0
-      : Number(item.physical_stock_doses);
-    const needReason = typeof item.need_reason === 'string' && item.need_reason.trim()
-      ? item.need_reason.trim()
-      : 'Imunisasi Rutin';
-    const allowedReasons = ['Imunisasi Rutin', 'Crash Program', 'Stok Menipis'];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Setiap item pesanan vaksin harus berupa objek yang valid.');
+    }
+    const vaccineId = parseOptionalStrictInt(item.vaccine_id, NaN);
+    const requestedDoses = parseOptionalStrictInt(item.requested_doses, NaN);
+    const physicalStockDoses = parseOptionalStrictInt(item.physical_stock_doses, 0);
+    const needReason = parseOptionalStrictString(item.need_reason, 'Imunisasi Rutin');
+
     if (!Number.isInteger(vaccineId) || vaccineId <= 0 || !Number.isInteger(requestedDoses) || requestedDoses <= 0) {
       return sendError(res, 400, 'ERR_BAD_REQUEST', 'Setiap jenis vaksin harus memiliki jumlah dosis bulat lebih dari 0.');
     }
@@ -286,12 +299,38 @@ function createRequisition(req, res) {
     if (!vax) {
       return sendError(res, 404, 'ERR_NOT_FOUND', `Jenis vaksin #${vaccineId} tidak ditemukan.`);
     }
+
+    const hasExplicitPhysicalStock = item.physical_stock_doses !== undefined;
+    const hasExplicitNeedReason = item.need_reason !== undefined;
     const current = mergedItems.get(vaccineId);
-    mergedItems.set(vaccineId, {
-      requested_doses: (current?.requested_doses || 0) + requestedDoses,
-      physical_stock_doses: physicalStockDoses,
-      need_reason: needReason
-    });
+    if (current) {
+      if (
+        (hasExplicitPhysicalStock && current.hasExplicitPhysicalStock && current.physical_stock_doses !== physicalStockDoses) ||
+        (hasExplicitNeedReason && current.hasExplicitNeedReason && current.need_reason !== needReason)
+      ) {
+        return sendError(
+          res,
+          400,
+          'ERR_BAD_REQUEST',
+          `Data stok fisik atau alasan kebutuhan untuk vaksin ${vax.name} tidak konsisten antar baris.`
+        );
+      }
+      mergedItems.set(vaccineId, {
+        requested_doses: current.requested_doses + requestedDoses,
+        physical_stock_doses: hasExplicitPhysicalStock ? physicalStockDoses : current.physical_stock_doses,
+        need_reason: hasExplicitNeedReason ? needReason : current.need_reason,
+        hasExplicitPhysicalStock: current.hasExplicitPhysicalStock || hasExplicitPhysicalStock,
+        hasExplicitNeedReason: current.hasExplicitNeedReason || hasExplicitNeedReason
+      });
+    } else {
+      mergedItems.set(vaccineId, {
+        requested_doses: requestedDoses,
+        physical_stock_doses: physicalStockDoses,
+        need_reason: needReason,
+        hasExplicitPhysicalStock,
+        hasExplicitNeedReason
+      });
+    }
   }
 
   let createdOrder;

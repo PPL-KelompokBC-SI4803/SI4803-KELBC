@@ -19,7 +19,10 @@ export function formatDoses(val) {
 
 export function formatDateId(dateStr) {
   if (!dateStr) return '-';
-  const d = new Date(dateStr);
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr).trim());
+  const d = isoMatch
+    ? new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]))
+    : new Date(dateStr);
   if (isNaN(d.getTime())) return String(dateStr);
   return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
 }
@@ -54,7 +57,7 @@ export const ROLE_LABELS = {
 };
 
 export const REQUISITION_STATUS_MAP = {
-  menunggu_persetujuan: { label: 'Menunggu Review Dinkes', badge: 'badge-warn' },
+  menunggu_persetujuan: { label: 'Menunggu Persetujuan', badge: 'badge-warn' },
   disetujui_dinkes: { label: 'Disetujui Dinas', badge: 'badge-info' },
   sedang_dikemas: { label: 'Sedang Dikemas', badge: 'badge-info' },
   dalam_perjalanan: { label: 'Sedang Dikirim', badge: 'badge-info' },

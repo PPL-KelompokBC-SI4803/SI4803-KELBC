@@ -20,8 +20,8 @@ export async function renderApprovalsView(container) {
       if (!q) return true;
       const stLabel = REQUISITION_STATUS_MAP[o.status]?.label || o.status;
       const urgencyLabel = o.urgency === 'mendesak' ? 'mendesak' : 'biasa';
-      const itemsText = (o.items || []).map((i) => i.vaccine_name).join(' ');
-      const hay = `${o.order_number} ${o.facility_name} ${o.region_name} ${o.warehouse_name} ${o.status} ${stLabel} ${urgencyLabel} ${itemsText}`.toLowerCase();
+      const itemsText = (o.items || []).map((i) => `${i.vaccine_name} ${i.need_reason || ''}`).join(' ');
+      const hay = `${o.order_number} ${o.facility_name} ${o.region_name} ${o.warehouse_name} ${o.requester_name || ''} ${o.requester_phone || ''} ${o.status} ${stLabel} ${urgencyLabel} ${itemsText}`.toLowerCase();
       return hay.includes(q);
     });
 
@@ -38,7 +38,7 @@ export async function renderApprovalsView(container) {
 
       <div class="stats-grid">
         <div class="stat-card">
-          <div class="stat-label">Permintaan Faskes Menunggu Review</div>
+          <div class="stat-label">Pesanan Puskesmas Menunggu</div>
           <div class="stat-value">${summary.pending_requisitions ?? pendingOrders.length}</div>
           <div class="stat-hint">Perlu keputusan persetujuan Anda</div>
         </div>
@@ -60,7 +60,7 @@ export async function renderApprovalsView(container) {
       </div>
 
       <div class="card">
-        <h3 class="card-title">Permintaan Pasokan Faskes Menunggu Review (${pendingOrders.length})</h3>
+        <h3 class="card-title">Permintaan Pasokan Faskes Menunggu Persetujuan (${pendingOrders.length})</h3>
         ${pendingOrders.length === 0
           ? '<div class="empty-state">Belum ada pesanan yang menunggu persetujuan saat ini.</div>'
           : renderOrdersTable(pendingOrders, true)
@@ -113,7 +113,7 @@ function renderOrdersTable(list, isPending) {
                     ${i.need_reason ? `<div class="stat-hint">${escapeHtml(i.need_reason)} • Stok fisik ${formatDoses(i.physical_stock_doses)}</div>` : ''}
                   </div>
                 `)
-                .join('<br/>');
+                .join('');
               return `
                 <tr>
                   <td>

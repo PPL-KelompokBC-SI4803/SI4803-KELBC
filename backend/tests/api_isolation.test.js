@@ -575,6 +575,90 @@ async function run() {
       }, tokens.pkmWnk);
       assert.equal(foreignReqWarehouse.status, 400);
 
+      // PBI 11 hardening regressions: null item, type coercion (empty/boolean/null), duplicate vaccine conflicts, & cart compatibility
+      const nullItemReq = await api('POST', '/requisitions', {
+        items: [null]
+      }, tokens.pkmWnk);
+      assert.equal(nullItemReq.status, 400);
+
+      const basePbi11 = {
+        requester_name: 'Sri Wahyuni',
+        requester_phone: '031-8281234',
+        needed_date: '2027-06-15',
+        warehouse_id: 1,
+        items: [{
+          vaccine_id: 1,
+          requested_doses: 100,
+          physical_stock_doses: 40,
+          need_reason: 'Stok Menipis'
+        }]
+      };
+
+      for (const badStock of ['', false]) {
+        const resBadStock = await api('POST', '/requisitions', {
+          ...basePbi11,
+          items: [{ vaccine_id: 1, requested_doses: 100, physical_stock_doses: badStock, need_reason: 'Stok Menipis' }]
+        }, tokens.pkmWnk);
+        assert.equal(resBadStock.status, 400, `physical_stock_doses=${JSON.stringify(badStock)} must return 400`);
+      }
+
+      for (const badWh of [null, '', false, true]) {
+        const resBadWh = await api('POST', '/requisitions', {
+          ...basePbi11,
+          warehouse_id: badWh
+        }, tokens.pkmWnk);
+        assert.equal(resBadWh.status, 400, `warehouse_id=${JSON.stringify(badWh)} must return 400`);
+      }
+
+      for (const [field, badVal] of [['needed_date', ''], ['requester_name', ''], ['requester_phone', '']]) {
+        const resEmptyField = await api('POST', '/requisitions', {
+          ...basePbi11,
+          [field]: badVal
+        }, tokens.pkmWnk);
+        assert.equal(resEmptyField.status, 400, `${field}='' must return 400`);
+      }
+
+      const dupConflictReason = await api('POST', '/requisitions', {
+        ...basePbi11,
+        items: [
+          { vaccine_id: 1, requested_doses: 50, physical_stock_doses: 40, need_reason: 'Stok Menipis' },
+          { vaccine_id: 1, requested_doses: 50, physical_stock_doses: 40, need_reason: 'Crash Program' }
+        ]
+      }, tokens.pkmWnk);
+      assert.equal(dupConflictReason.status, 400);
+
+      const dupConflictStock = await api('POST', '/requisitions', {
+        ...basePbi11,
+        items: [
+          { vaccine_id: 1, requested_doses: 50, physical_stock_doses: 40, need_reason: 'Stok Menipis' },
+          { vaccine_id: 1, requested_doses: 50, physical_stock_doses: 10, need_reason: 'Stok Menipis' }
+        ]
+      }, tokens.pkmWnk);
+      assert.equal(dupConflictStock.status, 400);
+
+      // Duplicate vaccine_id with consistent/omitted second row merges cleanly without losing PBI 11 values
+      const dupConsistentMerge = await api('POST', '/requisitions', {
+        ...basePbi11,
+        items: [
+          { vaccine_id: 1, requested_doses: 30, physical_stock_doses: 25, need_reason: 'Stok Menipis' },
+          { vaccine_id: 1, requested_doses: 20 }
+        ]
+      }, tokens.pkmWnk);
+      assert.equal(dupConsistentMerge.status, 201);
+      assert.equal(dupConsistentMerge.body.data.items.length, 1);
+      assert.equal(dupConsistentMerge.body.data.items[0].requested_doses, 50);
+      assert.equal(dupConsistentMerge.body.data.items[0].physical_stock_doses, 25);
+      assert.equal(dupConsistentMerge.body.data.items[0].need_reason, 'Stok Menipis');
+
+      // Minimal cart payload without PBI 11 fields still succeeds 201
+      const minimalCartReq = await api('POST', '/requisitions', {
+        urgency: 'biasa',
+        items: [{ vaccine_id: 1, requested_doses: 50 }]
+      }, tokens.pkmWnk);
+      assert.equal(minimalCartReq.status, 201);
+      assert.equal(minimalCartReq.body.data.items[0].physical_stock_doses, 0);
+      assert.equal(minimalCartReq.body.data.items[0].need_reason, 'Imunisasi Rutin');
+
       // Stationary warehouse fridge (penyimpanan_gudang) rejected from outbound pack-and-dispatch -> 422
       const reqOrd = await api('POST', '/requisitions', {
         urgency: 'biasa',

@@ -42,12 +42,12 @@ export async function renderOrderVaccinesView(container) {
     const filteredOrders = myOrders.filter((o) => {
       if (!q) return true;
       const stLabel = REQUISITION_STATUS_MAP[o.status]?.label || o.status;
-      const itemsText = (o.items || []).map((i) => i.vaccine_name).join(' ');
+      const itemsText = (o.items || []).map((i) => `${i.vaccine_name} ${i.need_reason || ''}`).join(' ');
       const boxCodes = (o.shipment?.boxes || []).map((b) => b.box_code).join(' ');
       const shipText = o.shipment
         ? `${o.shipment.shipment_code || ''} ${o.shipment.delivery_note_number || ''} ${o.shipment.bast_number || ''} ${boxCodes}`
         : '';
-      return `${o.order_number} ${o.warehouse_name} ${o.status} ${stLabel} ${itemsText} ${shipText}`
+      return `${o.order_number} ${o.warehouse_name} ${o.requester_name || ''} ${o.requester_phone || ''} ${o.status} ${stLabel} ${itemsText} ${shipText}`
         .toLowerCase()
         .includes(q);
     });
@@ -361,21 +361,22 @@ function openRequisitionModal(vaccines, refreshFn) {
         const rowIndex = itemIndex++;
         const tr = document.createElement('tr');
         tr.dataset.itemIndex = String(rowIndex);
+        const rowLabel = rowIndex + 1;
         tr.innerHTML = `
           <td>
-            <select class="form-control requisition-vaccine" required>
+            <select class="form-control requisition-vaccine" aria-label="Jenis vaksin baris ${rowLabel}" required>
               <option value="">Pilih vaksin</option>
               ${vaccineOptions}
             </select>
           </td>
           <td>
-            <input class="form-control requisition-physical-stock" type="number" min="0" step="1" value="0" required />
+            <input class="form-control requisition-physical-stock" type="number" min="0" step="1" value="0" aria-label="Sisa stok fisik baris ${rowLabel}" required />
           </td>
           <td>
-            <input class="form-control requisition-dose" type="number" min="1" step="1" value="200" required />
+            <input class="form-control requisition-dose" type="number" min="1" step="1" value="200" aria-label="Jumlah diajukan baris ${rowLabel}" required />
           </td>
           <td>
-            <select class="form-control requisition-reason" required>
+            <select class="form-control requisition-reason" aria-label="Alasan kebutuhan baris ${rowLabel}" required>
               <option value="">Pilih alasan</option>
               <option value="Imunisasi Rutin">Imunisasi Rutin</option>
               <option value="Crash Program">Crash Program</option>
@@ -383,7 +384,7 @@ function openRequisitionModal(vaccines, refreshFn) {
             </select>
           </td>
           <td>
-            <button type="button" class="btn btn-secondary requisition-remove-row" aria-label="Hapus item">Hapus</button>
+            <button type="button" class="btn btn-secondary requisition-remove-row" aria-label="Hapus item baris ${rowLabel}">Hapus</button>
           </td>
         `;
         tbody.appendChild(tr);
@@ -400,44 +401,58 @@ function openRequisitionModal(vaccines, refreshFn) {
         event.preventDefault();
 
         const errorBox = host.querySelector('#requisitionFormError');
+        const showFormError = (msg) => {
+          errorBox.textContent = msg;
+          errorBox.classList.remove('hidden');
+        };
         errorBox.classList.add('hidden');
         errorBox.textContent = '';
 
         const officerName = host.querySelector('#requisitionOfficerName').value.trim();
         const phone = host.querySelector('#requisitionPhone').value.trim();
-        const warehouseId = Number(host.querySelector('#requisitionWarehouse').value);
-        const neededDate = host.querySelector('#requisitionNeededDate').value;
+        const warehouseRaw = host.querySelector('#requisitionWarehouse').value.trim();
+        const warehouseId = warehouseRaw === '' ? NaN : Number(warehouseRaw);
+        const neededDate = host.querySelector('#requisitionNeededDate').value.trim();
         const notes = host.querySelector('#requisitionNotes').value.trim();
         const rows = Array.from(tbody.querySelectorAll('tr'));
         const items = [];
 
         if (rows.length === 0) {
-          errorBox.textContent = 'Tambahkan minimal satu jenis vaksin sebelum mengirim permohonan.';
-          errorBox.classList.remove('hidden');
+          showFormError('Tambahkan minimal satu jenis vaksin sebelum mengirim permohonan.');
           return;
         }
-        if (!officerName || !phone || !warehouseId || !neededDate) {
-          errorBox.textContent = 'Lengkapi nama petugas, nomor kontak, gudang penyuplai, dan tanggal kebutuhan.';
-          errorBox.classList.remove('hidden');
+        if (!officerName || !phone || !Number.isInteger(warehouseId) || warehouseId <= 0 || !neededDate) {
+          showFormError('Lengkapi nama petugas, nomor kontak, gudang penyuplai, dan tanggal kebutuhan.');
+          return;
+        }
+        const phoneDigits = phone.replace(/\D/g, '');
+        if (!/^[0-9+\-\s]+$/.test(phone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+          showFormError('Format nomor kontak tidak valid (gunakan 8–15 angka).');
+          return;
+        }
+        if (neededDate < getTodayIso()) {
+          showFormError('Tanggal kebutuhan tidak boleh sebelum hari ini.');
           return;
         }
 
         const selectedVaccines = new Set();
         for (const row of rows) {
-          const vaccineId = Number(row.querySelector('.requisition-vaccine').value);
-          const physicalStock = Number(row.querySelector('.requisition-physical-stock').value);
-          const doses = Number(row.querySelector('.requisition-dose').value);
+          const vaccineRaw = row.querySelector('.requisition-vaccine').value.trim();
+          const physicalStockRaw = row.querySelector('.requisition-physical-stock').value.trim();
+          const dosesRaw = row.querySelector('.requisition-dose').value.trim();
+          const vaccineId = vaccineRaw === '' ? NaN : Number(vaccineRaw);
+          const physicalStock = physicalStockRaw === '' ? NaN : Number(physicalStockRaw);
+          const doses = dosesRaw === '' ? NaN : Number(dosesRaw);
           const reason = row.querySelector('.requisition-reason').value;
 
-          if (!vaccineId || !Number.isInteger(physicalStock) || physicalStock < 0 ||
+          if (!Number.isInteger(vaccineId) || vaccineId <= 0 ||
+              !Number.isInteger(physicalStock) || physicalStock < 0 ||
               !Number.isInteger(doses) || doses <= 0 || !reason) {
-            errorBox.textContent = 'Setiap item wajib memiliki vaksin, stok fisik 0 atau lebih, dosis lebih dari 0, dan alasan kebutuhan.';
-            errorBox.classList.remove('hidden');
+            showFormError('Setiap item wajib memiliki vaksin, stok fisik 0 atau lebih, dosis lebih dari 0, dan alasan kebutuhan.');
             return;
           }
           if (selectedVaccines.has(vaccineId)) {
-            errorBox.textContent = 'Jenis vaksin yang sama tidak boleh ditambahkan lebih dari satu kali.';
-            errorBox.classList.remove('hidden');
+            showFormError('Jenis vaksin yang sama tidak boleh ditambahkan lebih dari satu kali.');
             return;
           }
           selectedVaccines.add(vaccineId);

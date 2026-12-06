@@ -1562,6 +1562,18 @@ async function run() {
 
     await pkmPage.evalJs(`(function() {
       document.querySelector('.requisition-dose').value = '300';
+      document.querySelector('.requisition-physical-stock').value = '';
+      document.getElementById('requisitionForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    })()`);
+    const emptyStockGuard = await pkmPage.evalJs(`({
+      open: !document.getElementById('modalHost').classList.contains('hidden'),
+      error: document.getElementById('requisitionFormError').innerText
+    })`);
+    assert.equal(emptyStockGuard.open, true, 'Empty physical stock must keep the modal open');
+    assert.ok(emptyStockGuard.error.includes('stok fisik 0 atau lebih'));
+
+    await pkmPage.evalJs(`(function() {
+      document.querySelector('.requisition-physical-stock').value = '35';
       document.getElementById('requisitionForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     })()`);
     await waitForSelector(pkmPage, '#orderTabBody .card');
@@ -1589,7 +1601,7 @@ async function run() {
         .find((el) => el.innerText.includes(${JSON.stringify(pbi11Order.order_number)}));
       return card ? card.innerText : '';
     })()`);
-    assert.ok(pbi11TrackCard.includes('Menunggu Review Dinkes'));
+    assert.ok(pbi11TrackCard.includes('Menunggu Persetujuan'));
     assert.ok(pbi11TrackCard.includes('Stok Menipis'));
     assert.ok(pbi11TrackCard.includes('35 dosis'));
     assert.ok(pbi11TrackCard.includes('Diharapkan tiba:'));
@@ -1604,6 +1616,21 @@ async function run() {
     })()`);
     assert.ok(pbi11PersistedCard.includes('Stok Menipis'));
     assert.ok(pbi11PersistedCard.includes('35 dosis'));
+
+    // PBI 11 global search filter on Puskesmas Track tab (by requester_name and need_reason)
+    const trackBeforePbi11Search = await pkmPage.evalJs(`document.querySelectorAll('#orderTabBody .card').length`);
+    await applyGlobalSearch(pkmPage, 'Petugas Uji PBI 11');
+    const trackByRequester = await pkmPage.evalJs(`Array.from(document.querySelectorAll('#orderTabBody .card')).map((c) => c.innerText)`);
+    assert.ok(trackByRequester.length >= 1 && trackByRequester.length < trackBeforePbi11Search);
+    assert.ok(trackByRequester.every((t) => t.includes('Petugas Uji PBI 11')));
+    assert.ok(trackByRequester.some((t) => t.includes(pbi11Order.order_number)));
+
+    await applyGlobalSearch(pkmPage, 'Stok Menipis');
+    const trackByReason = await pkmPage.evalJs(`Array.from(document.querySelectorAll('#orderTabBody .card')).map((c) => c.innerText)`);
+    assert.ok(trackByReason.length >= 1 && trackByReason.length < trackBeforePbi11Search);
+    assert.ok(trackByReason.every((t) => t.includes('Stok Menipis')));
+    assert.ok(trackByReason.some((t) => t.includes(pbi11Order.order_number)));
+    await applyGlobalSearch(pkmPage, '');
 
     let pbi11DinkesRow = { text: '', pending: pendingBeforePbi11 };
     for (let attempt = 0; attempt < 20; attempt++) {
@@ -1636,6 +1663,20 @@ async function run() {
     assert.ok(pbi11ReviewDetails.includes('35 dosis'));
     assert.ok(pbi11ReviewDetails.includes('Tanggal Kebutuhan:'));
     await dinkesPage.evalJs(`document.getElementById('modalCloseBtn').click()`);
+    // PBI 11 global search filter on Dinkes approvals view (by requester_name and need_reason)
+    const approvalsBeforePbi11Search = await dinkesPage.evalJs(`document.querySelectorAll('#viewContainer tbody tr').length`);
+    await applyGlobalSearch(dinkesPage, 'Petugas Uji PBI 11');
+    const approvalsByRequester = await dinkesPage.evalJs(`Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText)`);
+    assert.ok(approvalsByRequester.length >= 1 && approvalsByRequester.length < approvalsBeforePbi11Search);
+    assert.ok(approvalsByRequester.every((t) => t.includes('Petugas Uji PBI 11')));
+    assert.ok(approvalsByRequester.some((t) => t.includes(pbi11Order.order_number)));
+
+    await applyGlobalSearch(dinkesPage, 'Stok Menipis');
+    const approvalsByReason = await dinkesPage.evalJs(`Array.from(document.querySelectorAll('#viewContainer tbody tr')).map((r) => r.innerText)`);
+    assert.ok(approvalsByReason.length >= 1 && approvalsByReason.length < approvalsBeforePbi11Search);
+    assert.ok(approvalsByReason.every((t) => t.includes('Stok Menipis')));
+    assert.ok(approvalsByReason.some((t) => t.includes(pbi11Order.order_number)));
+    await applyGlobalSearch(dinkesPage, '');
     // 4. Logout cleanup & icon-emoji regression check
     const logoutTestPage = await cdp.openContextPage(frontendUrl);
     await logoutTestPage.setViewport(1280, 800);
