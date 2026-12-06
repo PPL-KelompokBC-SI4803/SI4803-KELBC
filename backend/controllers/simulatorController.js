@@ -7,7 +7,7 @@ const {
   hydrateBoxes,
   getBoxWithMetaByIdOrCode
 } = require('../services/boxService');
-const { getNotificationRecipientsForBox } = require('../services/scopeService');
+const { canAccessBox, getNotificationRecipientsForBox } = require('../services/scopeService');
 const { createNotificationsForUsers, emitCreatedNotifications } = require('../services/notificationService');
 const sseHub = require('../services/sseHub');
 
@@ -288,7 +288,33 @@ function recordBoxTemperature(req, res) {
   );
 }
 
+function simulateTemperatureExcursion(req, res) {
+  const boxId = Number(req.body?.box_id);
+  if (!Number.isInteger(boxId) || boxId <= 0) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID kotak pendingin tidak valid.');
+  }
+  const box = db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(boxId);
+  if (!box) {
+    return sendError(res, 404, 'ERR_NOT_FOUND', 'Kotak pendingin tidak ditemukan.');
+  }
+  const shipment = box.active_shipment_id
+    ? db.prepare('SELECT * FROM shipments WHERE id = ?').get(box.active_shipment_id)
+    : null;
+  if (!canAccessBox(req.user, box, shipment)) {
+    return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda tidak memiliki akses menguji suhu kotak ini.');
+  }
+
+  const simulationRequest = Object.create(req);
+  simulationRequest.params = { ...req.params, boxId: String(boxId) };
+  simulationRequest.body = {
+    temperature_c: 9.4,
+    note: 'Uji suhu ekskursi dari halaman pemantauan'
+  };
+  return recordBoxTemperature(simulationRequest, res);
+}
+
 module.exports = {
   getSimulatorBoxes,
-  recordBoxTemperature
+  recordBoxTemperature,
+  simulateTemperatureExcursion
 };

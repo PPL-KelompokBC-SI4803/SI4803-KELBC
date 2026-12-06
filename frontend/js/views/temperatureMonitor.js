@@ -9,11 +9,16 @@ import {
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { handleAcknowledgeAlarm, openQuarantineModal } from '../components/alarmBanner.js';
+import { handleAcknowledgeAlarm, openMitigationDrawer, openQuarantineModal } from '../components/alarmBanner.js';
 import { openReleaseBoxQuarantineModal } from '../components/quarantineModal.js';
 
 let selectedTelemetryBoxId = null;
 let renderSequence = 0;
+const mitigationActionLabels = {
+  'Penggantian Ice-Pack': 'Penggantian Bahan Pendingin',
+  'Redirect Rute Pengiriman': 'Pengalihan Rute Pengiriman',
+  'Hubungi Pengemudi': 'Menghubungi Pengemudi'
+};
 
 export async function renderTemperatureMonitorView(container) {
   const currentRender = ++renderSequence;
@@ -67,6 +72,12 @@ export async function renderTemperatureMonitorView(container) {
           <span class="badge ${troubledCount > 0 ? 'badge-danger' : 'badge-safe'}" style="font-size:15px;padding:8px 16px;">
             ${troubledCount > 0 ? `Ada ${troubledCount} Kotak Bermasalah` : 'Semua Kotak Aman'}
           </span>
+          ${['dinkes', 'gudang'].includes(state.user?.role)
+            ? `<button type="button" class="btn btn-danger" id="testTemperatureExcursionBtn" ${selectedBox ? '' : 'disabled'}>
+                Uji Penyimpangan Suhu (+9.4°C)
+              </button>`
+            : ''
+          }
         </div>
       </div>
 
@@ -232,6 +243,14 @@ export async function renderTemperatureMonitorView(container) {
                                 ? `<button type="button" class="btn btn-danger btn-alarm-quar" data-alarm-id="${a.id}">Karantina Isi Kotak</button>`
                                 : ''
                               }
+                              ${['aktif', 'diketahui'].includes(a.status) && ['dinkes', 'gudang'].includes(state.user?.role)
+                                ? `<button type="button" class="btn btn-secondary btn-alarm-mitigate" data-alarm-id="${a.id}">Catat Tindakan Darurat</button>`
+                                : ''
+                              }
+                              ${a.resolution_action
+                                ? `<span class="stat-hint">Tindakan: ${escapeHtml(mitigationActionLabels[a.resolution_action] || a.resolution_action)}</span>`
+                                : ''
+                              }
                             </div>
                           </td>
                         </tr>
@@ -257,6 +276,22 @@ export async function renderTemperatureMonitorView(container) {
       }
     });
 
+    container.querySelector('#testTemperatureExcursionBtn')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const res = await apiRequest('/alarms/simulate-excursion', {
+          method: 'POST',
+          body: JSON.stringify({ box_id: selectedTelemetryBoxId })
+        });
+        showToast('Uji Suhu Berhasil', res.message, 'bahaya');
+        await renderTemperatureMonitorView(container);
+      } catch (err) {
+        showToast('Uji Suhu Gagal', err.message, 'bahaya');
+        button.disabled = false;
+      }
+    });
+
     container.querySelectorAll('.btn-box-history').forEach((btn) => {
       btn.addEventListener('click', () => openBoxHistoryModal(Number(btn.dataset.boxId)));
     });
@@ -279,6 +314,13 @@ export async function renderTemperatureMonitorView(container) {
       btn.addEventListener('click', () => {
         const alarm = alarms.find((a) => a.id === Number(btn.dataset.alarmId));
         if (alarm) openQuarantineModal(alarm);
+      });
+    });
+
+    container.querySelectorAll('.btn-alarm-mitigate').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const alarm = alarms.find((a) => a.id === Number(btn.dataset.alarmId));
+        if (alarm) openMitigationDrawer(alarm);
       });
     });
 

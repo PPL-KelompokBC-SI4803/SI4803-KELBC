@@ -81,11 +81,13 @@ function getAlarms(req, res) {
   let sql = `
     SELECT
       ta.*,
-      cb.box_code, cb.label AS box_label, cb.current_temp_c, cb.custody_type, cb.health_status,
+      cb.box_code, cb.label AS box_label, cb.sensor_id, cb.current_temp_c, cb.custody_type, cb.health_status,
       reg.region_name,
       w.name AS warehouse_name,
       f.name AS facility_name,
       m.name AS manufacturer_name,
+      ship.shipment_code,
+      ship.courier_name,
       u1.name AS acknowledged_by_name,
       u2.name AS resolved_by_name
     FROM temperature_alarms ta
@@ -94,6 +96,7 @@ function getAlarms(req, res) {
     LEFT JOIN warehouses w ON ta.warehouse_id = w.id
     LEFT JOIN facilities f ON ta.facility_id = f.id
     LEFT JOIN manufacturers m ON ta.manufacturer_id = m.id
+    LEFT JOIN shipments ship ON ta.shipment_id = ship.id
     LEFT JOIN users u1 ON ta.acknowledged_by_user_id = u1.id
     LEFT JOIN users u2 ON ta.resolved_by_user_id = u2.id
     WHERE 1 = 1
@@ -129,13 +132,123 @@ function getAlarms(req, res) {
     } catch (_) {
       vaccines = [];
     }
-    return { ...a, contained_vaccines: vaccines };
+    const now = Date.now();
+    const alarmStart = parseDatabaseDate(a.triggered_at);
+    const alarmEnd = a.resolved_at ? parseDatabaseDate(a.resolved_at) : now;
+    const logs = db.prepare(`
+      SELECT temperature_c, min_safe_temp_c, max_safe_temp_c, recorded_at
+      FROM temperature_logs
+      WHERE box_id = ? AND recorded_at >= ?
+      ORDER BY recorded_at ASC, id ASC
+    `).all(a.box_id, a.triggered_at);
+    let excursionDeviation = 0;
+    let currentDeviationRate = 0;
+    for (let index = 0; index < logs.length; index += 1) {
+      const log = logs[index];
+      const logTime = parseDatabaseDate(log.recorded_at);
+      if (!Number.isFinite(logTime)) continue;
+      const nextLogTime = index + 1 < logs.length
+        ? parseDatabaseDate(logs[index + 1].recorded_at)
+        : alarmEnd;
+      const intervalStart = Math.max(alarmStart, logTime);
+      const intervalEnd = Math.min(alarmEnd, Number.isFinite(nextLogTime) ? nextLogTime : alarmEnd);
+      const deviation = getTemperatureDeviation(
+        Number(log.temperature_c),
+        Number(log.min_safe_temp_c),
+        Number(log.max_safe_temp_c)
+      );
+      if (intervalEnd > intervalStart) {
+        excursionDeviation += deviation * ((intervalEnd - intervalStart) / 60000);
+      }
+      if (index === logs.length - 1 && ['aktif', 'diketahui'].includes(a.status)) {
+        currentDeviationRate = deviation;
+      }
+    }
+
+    return {
+      ...a,
+      contained_vaccines: vaccines,
+      excursion_elapsed_seconds: Math.max(0, Math.floor((alarmEnd - alarmStart) / 1000)),
+      excursion_deviation_c_minutes: Number(excursionDeviation.toFixed(3)),
+      excursion_deviation_rate_c_per_minute: currentDeviationRate,
+      excursion_calculated_at: new Date(now).toISOString()
+    };
   });
 
   return sendSuccess(res, 200, 'Daftar peringatan suhu berhasil dimuat.', rows, {
     total: rows.length,
     active_count: rows.filter((r) => r.status === 'aktif').length
   });
+}
+
+function parseDatabaseDate(value) {
+  if (!value) return NaN;
+  const normalized = String(value).includes('T')
+    ? String(value)
+    : `${String(value).replace(' ', 'T')}Z`;
+  const parsed = Date.parse(normalized);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+function getTemperatureDeviation(temperature, minSafe, maxSafe) {
+  if (!Number.isFinite(temperature) || !Number.isFinite(minSafe) || !Number.isFinite(maxSafe)) return 0;
+  if (temperature > maxSafe) return temperature - maxSafe;
+  if (temperature < minSafe) return minSafe - temperature;
+  return 0;
+}
+
+function mitigateAlarm(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID peringatan suhu tidak valid.');
+  }
+  const alarm = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(id);
+  if (!alarm) {
+    return sendError(res, 404, 'ERR_NOT_FOUND', 'Data peringatan suhu tidak ditemukan.');
+  }
+  if (!canAccessAlarm(req.user, alarm)) {
+    return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda tidak memiliki akses terhadap peringatan suhu wilayah atau instansi lain.');
+  }
+  if (!['aktif', 'diketahui'].includes(alarm.status)) {
+    return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Tindakan hanya dapat dicatat pada peringatan yang masih berlangsung.');
+  }
+
+  const allowedActions = [
+    'Penggantian Ice-Pack',
+    'Redirect Rute Pengiriman',
+    'Hubungi Pengemudi'
+  ];
+  const action = typeof req.body?.resolution_action === 'string'
+    ? req.body.resolution_action.trim()
+    : '';
+  const notes = typeof req.body?.resolution_notes === 'string'
+    ? req.body.resolution_notes.trim()
+    : '';
+  if (!allowedActions.includes(action)) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Pilih tindakan darurat yang tersedia.');
+  }
+  if (notes.length > 2000) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Catatan tindakan paling banyak 2.000 karakter.');
+  }
+
+  db.prepare(`
+    UPDATE temperature_alarms
+    SET resolution_action = ?, resolution_notes = ?
+    WHERE id = ?
+  `).run(action, notes || null, id);
+
+  const updated = db.prepare(`
+    SELECT ta.*, cb.box_code, cb.label AS box_label, cb.sensor_id
+    FROM temperature_alarms ta
+    JOIN cold_boxes cb ON ta.box_id = cb.id
+    WHERE ta.id = ?
+  `).get(id);
+  sseHub.broadcastAlarmEvent('alarm_updated', updated, {
+    type: 'mitigated',
+    alarm: updated
+  });
+
+  return sendSuccess(res, 200, 'Tindakan darurat berhasil dicatat.', updated);
 }
 
 function acknowledgeAlarm(req, res) {
@@ -509,6 +622,7 @@ function quarantineAlarm(req, res) {
 module.exports = {
   getTemperatureLogs,
   getAlarms,
+  mitigateAlarm,
   acknowledgeAlarm,
   quarantineAlarm
 };

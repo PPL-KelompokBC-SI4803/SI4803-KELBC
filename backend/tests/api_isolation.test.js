@@ -1974,6 +1974,47 @@ async function run() {
       }, tokens.gudangSby);
       assert.equal(emptyPair.status, 422);
     });
+
+    await test('PBI 9 records an in-scope simulated excursion, its duration/deviation, and mitigation action', async () => {
+      const boxRes = await api('POST', '/cold-boxes', {
+        box_code: `BOX-PBI9-${Date.now()}`,
+        label: 'Kotak Uji Tindakan Darurat',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby);
+      assert.equal(boxRes.status, 201);
+
+      const simulated = await api('POST', '/alarms/simulate-excursion', {
+        box_id: boxRes.body.data.id
+      }, tokens.gudangSby);
+      assert.equal(simulated.status, 200);
+      assert.equal(simulated.body.data.log.temperature_c, 9.4);
+      assert.ok(simulated.body.data.alarm);
+
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      const alarms = await api('GET', '/alarms', null, tokens.gudangSby);
+      const alarm = alarms.body.data.find((row) => row.id === simulated.body.data.alarm.id);
+      assert.ok(alarm);
+      assert.ok(alarm.excursion_elapsed_seconds >= 1);
+      assert.ok(alarm.excursion_deviation_c_minutes > 0);
+
+      const denied = await api('PATCH', `/alarms/${alarm.id}/mitigate`, {
+        resolution_action: 'Hubungi Pengemudi',
+        resolution_notes: 'Uji akses lintas gudang'
+      }, tokens.gudangMlg);
+      assert.equal(denied.status, 403);
+
+      const mitigated = await api('PATCH', `/alarms/${alarm.id}/mitigate`, {
+        resolution_action: 'Penggantian Ice-Pack',
+        resolution_notes: 'Bahan pendingin telah diganti.'
+      }, tokens.gudangSby);
+      assert.equal(mitigated.status, 200);
+      assert.equal(mitigated.body.data.resolution_action, 'Penggantian Ice-Pack');
+      assert.equal(mitigated.body.data.resolution_notes, 'Bahan pendingin telah diganti.');
+      const stored = db.prepare('SELECT status, resolution_action, resolution_notes FROM temperature_alarms WHERE id = ?').get(alarm.id);
+      assert.equal(stored.status, 'aktif');
+      assert.equal(stored.resolution_action, 'Penggantian Ice-Pack');
+      assert.equal(stored.resolution_notes, 'Bahan pendingin telah diganti.');
+    });
   } finally {
     if (server) {
       try {
