@@ -1485,6 +1485,157 @@ async function run() {
     assert.ok(trackByBast[0].includes(mixOrd1) && trackByBast[0].includes(trackMeta.bastNum));
     await applyGlobalSearch(pkmPage, '');
 
+    // 3J. PBI 11 e-Requisition form -> persisted request, live Dinkes table/KPI, and review details
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="approvals"]').click()`);
+    await waitForSelector(dinkesPage, '#viewContainer .stats-grid .stat-value');
+    const pendingBeforePbi11 = await dinkesPage.evalJs(
+      `Number(document.querySelector('#viewContainer .stats-grid .stat-value').innerText)`
+    );
+
+    await pkmPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="order"]').click()`);
+    await waitForSelector(pkmPage, '#openRequisitionModalBtn');
+    await pkmPage.evalJs(`document.getElementById('openRequisitionModalBtn').click()`);
+    await waitForSelector(pkmPage, '#requisitionForm');
+    const formDefaults = await pkmPage.evalJs(`({
+      facility: document.getElementById('requisitionFacilityName').value,
+      officer: document.getElementById('requisitionOfficerName').value,
+      phone: document.getElementById('requisitionPhone').value,
+      warehouse: document.getElementById('requisitionWarehouse').value
+    })`);
+    assert.ok(formDefaults.facility.includes('Wonokromo'));
+    assert.ok(formDefaults.officer.length > 0);
+    assert.ok(formDefaults.phone.length > 0, 'Facility contact phone should be prefilled');
+    assert.equal(formDefaults.warehouse, '1', 'Puskesmas should default to its regional supplier warehouse');
+    for (const [width, height] of [[768, 900], [1280, 800]]) {
+      await pkmPage.setViewport(width, height);
+      const modalViewport = await pkmPage.evalJs(
+        `({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth })`
+      );
+      assert.ok(
+        modalViewport.scrollWidth <= modalViewport.innerWidth,
+        `PBI 11 modal should not overflow at ${width}px`
+      );
+    }
+    await pkmPage.setViewport(1280, 800);
+
+    await pkmPage.evalJs(`document.getElementById('addRequisitionItemBtn').click()`);
+    const addedItemCount = await pkmPage.evalJs(
+      `document.querySelectorAll('#requisitionItemsBody tr').length`
+    );
+    assert.equal(addedItemCount, 2, 'Tambah Vaksin should append a request row');
+    await pkmPage.evalJs(`document.querySelectorAll('.requisition-remove-row')[1].click()`);
+    assert.equal(
+      await pkmPage.evalJs(`document.querySelectorAll('#requisitionItemsBody tr').length`),
+      1,
+      'Removing an additional row should leave the first row intact'
+    );
+    await pkmPage.evalJs(`document.querySelector('.requisition-remove-row').click()`);
+    assert.equal(
+      await pkmPage.evalJs(`document.querySelectorAll('#requisitionItemsBody tr').length`),
+      0,
+      'The final item row should also be removable'
+    );
+    await pkmPage.evalJs(`document.getElementById('requisitionForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))`);
+    const emptyItemsGuard = await pkmPage.evalJs(
+      `document.getElementById('requisitionFormError').innerText`
+    );
+    assert.ok(emptyItemsGuard.includes('minimal satu jenis vaksin'));
+    await pkmPage.evalJs(`document.getElementById('addRequisitionItemBtn').click()`);
+
+    const pbi11NeededDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    await pkmPage.evalJs(`(function() {
+      document.getElementById('requisitionOfficerName').value = 'Petugas Uji PBI 11';
+      document.getElementById('requisitionNeededDate').value = ${JSON.stringify(pbi11NeededDate)};
+      const row = document.querySelector('#requisitionItemsBody tr');
+      row.querySelector('.requisition-vaccine').value = '1';
+      row.querySelector('.requisition-physical-stock').value = '35';
+      row.querySelector('.requisition-dose').value = '0';
+      row.querySelector('.requisition-reason').value = 'Stok Menipis';
+      document.getElementById('requisitionForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    })()`);
+    const zeroDoseGuard = await pkmPage.evalJs(`({
+      open: !document.getElementById('modalHost').classList.contains('hidden'),
+      error: document.getElementById('requisitionFormError').innerText
+    })`);
+    assert.equal(zeroDoseGuard.open, true, 'Zero-dose request must keep the modal open');
+    assert.ok(zeroDoseGuard.error.includes('dosis lebih dari 0'));
+
+    await pkmPage.evalJs(`(function() {
+      document.querySelector('.requisition-dose').value = '300';
+      document.getElementById('requisitionForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    })()`);
+    await waitForSelector(pkmPage, '#orderTabBody .card');
+    await sleep(400);
+
+    const pbi11Order = db.prepare(`
+      SELECT r.order_number, r.requester_name, r.requester_phone, r.needed_date,
+             r.warehouse_id, r.status, ri.requested_doses, ri.physical_stock_doses, ri.need_reason
+      FROM requisitions r
+      JOIN requisition_items ri ON ri.requisition_id = r.id
+      WHERE r.requester_name = 'Petugas Uji PBI 11'
+      ORDER BY r.id DESC
+      LIMIT 1
+    `).get();
+    assert.ok(pbi11Order, 'Valid PBI 11 modal submission must persist to the database');
+    assert.equal(pbi11Order.needed_date, pbi11NeededDate);
+    assert.equal(pbi11Order.warehouse_id, 1);
+    assert.equal(pbi11Order.requested_doses, 300);
+    assert.equal(pbi11Order.physical_stock_doses, 35);
+    assert.equal(pbi11Order.need_reason, 'Stok Menipis');
+    assert.equal(pbi11Order.status, 'menunggu_persetujuan');
+
+    const pbi11TrackCard = await pkmPage.evalJs(`(function() {
+      const card = Array.from(document.querySelectorAll('#orderTabBody .card'))
+        .find((el) => el.innerText.includes(${JSON.stringify(pbi11Order.order_number)}));
+      return card ? card.innerText : '';
+    })()`);
+    assert.ok(pbi11TrackCard.includes('Menunggu Review Dinkes'));
+    assert.ok(pbi11TrackCard.includes('Stok Menipis'));
+    assert.ok(pbi11TrackCard.includes('35 dosis'));
+    assert.ok(pbi11TrackCard.includes('Diharapkan tiba:'));
+    await pkmPage.reload();
+    await waitForSelector(pkmPage, '[data-order-tab="track"]');
+    await pkmPage.evalJs(`document.querySelector('[data-order-tab="track"]').click()`);
+    await waitForSelector(pkmPage, '#orderTabBody .card');
+    const pbi11PersistedCard = await pkmPage.evalJs(`(function() {
+      const card = Array.from(document.querySelectorAll('#orderTabBody .card'))
+        .find((el) => el.innerText.includes(${JSON.stringify(pbi11Order.order_number)}));
+      return card ? card.innerText : '';
+    })()`);
+    assert.ok(pbi11PersistedCard.includes('Stok Menipis'));
+    assert.ok(pbi11PersistedCard.includes('35 dosis'));
+
+    let pbi11DinkesRow = { text: '', pending: pendingBeforePbi11 };
+    for (let attempt = 0; attempt < 20; attempt++) {
+      pbi11DinkesRow = await dinkesPage.evalJs(`(function() {
+        const row = Array.from(document.querySelectorAll('#viewContainer tbody tr'))
+          .find((el) => el.innerText.includes(${JSON.stringify(pbi11Order.order_number)}));
+        return {
+          text: row ? row.innerText : '',
+          pending: Number(document.querySelector('#viewContainer .stats-grid .stat-value').innerText)
+        };
+      })()`);
+      if (pbi11DinkesRow.text) break;
+      await sleep(150);
+    }
+    assert.ok(pbi11DinkesRow.text.includes('Petugas Uji PBI 11'));
+    assert.ok(pbi11DinkesRow.text.includes('Stok Menipis'));
+    assert.ok(pbi11DinkesRow.text.includes('35 dosis'));
+    assert.ok(pbi11DinkesRow.text.includes('Dibutuhkan:'));
+    assert.equal(pbi11DinkesRow.pending, pendingBeforePbi11 + 1, 'Dinkes pending KPI should update after a new form submission');
+    await dinkesPage.evalJs(`(function() {
+      const row = Array.from(document.querySelectorAll('#viewContainer tbody tr'))
+        .find((el) => el.innerText.includes(${JSON.stringify(pbi11Order.order_number)}));
+      row.querySelector('.btn-review-order').click();
+    })()`);
+    await waitForSelector(dinkesPage, '#modalApproveOrderBtn');
+    const pbi11ReviewDetails = await dinkesPage.evalJs(`document.getElementById('modalHost').innerText`);
+    assert.ok(pbi11ReviewDetails.includes('Petugas Uji PBI 11'));
+    assert.ok(pbi11ReviewDetails.includes(pbi11Order.requester_phone));
+    assert.ok(pbi11ReviewDetails.includes('Stok Menipis'));
+    assert.ok(pbi11ReviewDetails.includes('35 dosis'));
+    assert.ok(pbi11ReviewDetails.includes('Tanggal Kebutuhan:'));
+    await dinkesPage.evalJs(`document.getElementById('modalCloseBtn').click()`);
     // 4. Logout cleanup & icon-emoji regression check
     const logoutTestPage = await cdp.openContextPage(frontendUrl);
     await logoutTestPage.setViewport(1280, 800);
@@ -1538,7 +1689,7 @@ async function run() {
       assert.equal(pg.badNetworkStatuses.length, 0, `HTTP 404/500 on ${label}: ${pg.badNetworkStatuses}`);
     }
 
-    console.log('  PASS: End-to-end UI workflows (Register -> Approve -> Cart -> Approve -> PO -> Dispatch -> Receive -> Pack & Ship -> BAST Print & Replacement -> Temp Chart -> Multi-Box Mixed-Temp PO/Pack/BAST) persisted across reload!');
+    console.log('  PASS: End-to-end UI workflows (Register -> Approve -> PBI 11 Requisition -> Dinkes Review -> Cart -> PO -> Dispatch -> Receive -> Pack & Ship -> BAST -> Multi-Box) persisted across reload!');
     console.log('='.repeat(70));
     console.log('UI AUDIT, RESPONSIVE & ZERO-JARGON CHECK: ALL PASSED!');
     console.log('='.repeat(70));

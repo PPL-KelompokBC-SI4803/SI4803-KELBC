@@ -1,6 +1,6 @@
 import { apiRequest } from '../api.js';
 import { state } from '../state.js';
-import { escapeHtml, formatDoses, formatDateTimeId, REQUISITION_STATUS_MAP } from '../copy.js';
+import { escapeHtml, formatDoses, formatDateTimeId, formatDateId, REQUISITION_STATUS_MAP } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 
@@ -38,7 +38,7 @@ export async function renderApprovalsView(container) {
 
       <div class="stats-grid">
         <div class="stat-card">
-          <div class="stat-label">Pesanan Puskesmas Menunggu</div>
+          <div class="stat-label">Permintaan Faskes Menunggu Review</div>
           <div class="stat-value">${summary.pending_requisitions ?? pendingOrders.length}</div>
           <div class="stat-hint">Perlu keputusan persetujuan Anda</div>
         </div>
@@ -60,7 +60,7 @@ export async function renderApprovalsView(container) {
       </div>
 
       <div class="card">
-        <h3 class="card-title">Pesanan Menunggu Persetujuan (${pendingOrders.length})</h3>
+        <h3 class="card-title">Permintaan Pasokan Faskes Menunggu Review (${pendingOrders.length})</h3>
         ${pendingOrders.length === 0
           ? '<div class="empty-state">Belum ada pesanan yang menunggu persetujuan saat ini.</div>'
           : renderOrdersTable(pendingOrders, true)
@@ -107,7 +107,12 @@ function renderOrdersTable(list, isPending) {
             .map((o) => {
               const st = REQUISITION_STATUS_MAP[o.status] || { label: o.status, badge: 'badge-neutral' };
               const itemsText = (o.items || [])
-                .map((i) => `${i.vaccine_name} (${formatDoses(i.approved_doses || i.requested_doses)})`)
+                .map((i) => `
+                  <div>
+                    <strong>${escapeHtml(i.vaccine_name)}</strong> (${formatDoses(i.approved_doses || i.requested_doses)})
+                    ${i.need_reason ? `<div class="stat-hint">${escapeHtml(i.need_reason)} • Stok fisik ${formatDoses(i.physical_stock_doses)}</div>` : ''}
+                  </div>
+                `)
                 .join('<br/>');
               return `
                 <tr>
@@ -118,6 +123,8 @@ function renderOrdersTable(list, isPending) {
                   <td>
                     <strong>${escapeHtml(o.facility_name)}</strong>
                     <div class="stat-hint">${escapeHtml(o.region_name)} • ${escapeHtml(o.warehouse_name)}</div>
+                    ${o.requester_name ? `<div class="stat-hint">Pemohon: ${escapeHtml(o.requester_name)}</div>` : ''}
+                    ${o.needed_date ? `<div class="stat-hint">Dibutuhkan: ${escapeHtml(formatDateId(o.needed_date))}</div>` : ''}
                   </td>
                   <td>${itemsText}</td>
                   <td>
@@ -152,6 +159,9 @@ function openReviewModal(order, onDone) {
       <div class="inline-alert info">
         <strong>${escapeHtml(order.facility_name)}</strong> (${escapeHtml(order.region_name)})<br/>
         Gudang Pengirim: ${escapeHtml(order.warehouse_name)}<br/>
+        ${order.requester_name ? `Nama Petugas: ${escapeHtml(order.requester_name)}<br/>` : ''}
+        ${order.requester_phone ? `Nomor Kontak: ${escapeHtml(order.requester_phone)}<br/>` : ''}
+        ${order.needed_date ? `Tanggal Kebutuhan: ${escapeHtml(formatDateId(order.needed_date))}<br/>` : ''}
         Catatan Pemesan: ${escapeHtml(order.notes || 'Tidak ada catatan tambahan')}
       </div>
       <div class="table-scroll">
@@ -159,6 +169,8 @@ function openReviewModal(order, onDone) {
           <thead>
             <tr>
               <th>Nama Vaksin</th>
+              <th>Sisa Stok Fisik</th>
+              <th>Alasan Kebutuhan</th>
               <th>Jumlah Diminta</th>
               <th>${isPending ? 'Jumlah Disetujui (Dosis)' : 'Jumlah Disetujui'}</th>
             </tr>
@@ -169,6 +181,8 @@ function openReviewModal(order, onDone) {
                 (item) => `
                 <tr>
                   <td><strong>${escapeHtml(item.vaccine_name)}</strong></td>
+                  <td>${formatDoses(item.physical_stock_doses || 0)}</td>
+                  <td>${escapeHtml(item.need_reason || '-')}</td>
                   <td>${formatDoses(item.requested_doses)}</td>
                   <td>
                     ${isPending

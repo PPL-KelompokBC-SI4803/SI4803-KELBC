@@ -54,7 +54,7 @@ export const ROLE_LABELS = {
 };
 
 export const REQUISITION_STATUS_MAP = {
-  menunggu_persetujuan: { label: 'Menunggu Persetujuan', badge: 'badge-warn' },
+  menunggu_persetujuan: { label: 'Menunggu Review Dinkes', badge: 'badge-warn' },
   disetujui_dinkes: { label: 'Disetujui Dinas', badge: 'badge-info' },
   sedang_dikemas: { label: 'Sedang Dikemas', badge: 'badge-info' },
   dalam_perjalanan: { label: 'Sedang Dikirim', badge: 'badge-info' },
