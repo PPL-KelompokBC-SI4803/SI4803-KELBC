@@ -10,7 +10,12 @@ import {
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { printBastDocument, openBastPreviewModal } from '../components/bastPrint.js';
+import {
+  printBastDocument,
+  openBastPreviewModal,
+  signatureFieldHtml,
+  initializeSignatureCanvas
+} from '../components/bastPrint.js';
 
 export async function renderShipmentsView(container) {
   container.innerHTML = '<div class="empty-state">Memuat data pengiriman dan bukti serah terima...</div>';
@@ -398,12 +403,30 @@ function openBastSignModal(s, refreshFn) {
         <label for="sBastNotes" class="form-label">Catatan Pemeriksaan</label>
         <textarea id="sBastNotes" class="form-control" placeholder="Contoh: Kemasan dan suhu sesuai ketentuan."></textarea>
       </div>
+      ${signatureFieldHtml({
+        id: 'sBastReceiverSignature',
+        label: 'Tanda Tangan Digital Petugas Penerima',
+        name: state.user?.name || 'Petugas Penerima'
+      })}
+      ${signatureFieldHtml({
+        id: 'sBastCourierSignature',
+        label: 'Tanda Tangan Digital Kurir / Driver Logistik',
+        name: s.courier_name || 'Kurir / Driver'
+      })}
     `,
     footerHtml: `
       <button type="button" id="sBastCancelBtn" class="btn btn-secondary">Batal</button>
       <button type="button" id="sBastConfirmBtn" class="btn btn-primary">Konfirmasi Terima &amp; Cetak Bukti</button>
     `,
     onMount: () => {
+      const getReceiverSignature = initializeSignatureCanvas(
+        'sBastReceiverSignature',
+        'sBastReceiverSignatureClear'
+      );
+      const getCourierSignature = initializeSignatureCanvas(
+        'sBastCourierSignature',
+        'sBastCourierSignatureClear'
+      );
       const warnEl = document.getElementById('sBastTempWarn');
       function updateTempWarn() {
         if (!warnEl) return;
@@ -463,12 +486,25 @@ function openBastSignModal(s, refreshFn) {
           return;
         }
 
+        const receiverSignatureData = getReceiverSignature?.() || '';
+        const courierSignatureData = getCourierSignature?.() || '';
+        if (!receiverSignatureData || !courierSignatureData) {
+          showToast(
+            'Tanda Tangan Wajib Diisi',
+            'Petugas penerima dan kurir / driver harus membubuhkan tanda tangan digital sebelum BAST disahkan.',
+            'peringatan'
+          );
+          return;
+        }
+
         const payload = {
           receiver_name: document.getElementById('sBastReceiver').value.trim(),
           ...(boxTemps ? { box_temps: boxTemps } : { arrival_temp_c: singleTemp }),
           condition_status: document.getElementById('sBastCond').value,
           notes: document.getElementById('sBastNotes').value.trim(),
-          storage_location: storageLocation
+          storage_location: storageLocation,
+          recipient_signature_data: receiverSignatureData,
+          courier_signature_data: courierSignatureData
         };
         const btn = document.getElementById('sBastConfirmBtn');
         btn.disabled = true;

@@ -9,6 +9,20 @@ const {
 } = require('../services/notificationService');
 const sseHub = require('../services/sseHub');
 
+function isValidSignatureData(value) {
+  if (
+    typeof value !== 'string' ||
+    value.length > 1_000_000 ||
+    !value.startsWith('data:image/png;base64,')
+  ) {
+    return false;
+  }
+  const encodedImage = value.slice('data:image/png;base64,'.length);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encodedImage)) return false;
+  const imageBytes = Buffer.from(encodedImage, 'base64');
+  return imageBytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+}
+
 function hydrateShipments(rows) {
   if (!rows || rows.length === 0) return [];
 
@@ -457,14 +471,30 @@ function createBast(req, res) {
       );
     }
 
+    const receiverSignatureData =
+      body.recipient_signature_data ?? body.receiver_signature_data ?? null;
+    const courierSignatureData = body.courier_signature_data ?? null;
+    const hasSignatureData = receiverSignatureData !== null || courierSignatureData !== null;
+    if (
+      hasSignatureData &&
+      (!isValidSignatureData(receiverSignatureData) || !isValidSignatureData(courierSignatureData))
+    ) {
+      throw new AppError(
+        400,
+        'ERR_BAD_REQUEST',
+        'Tanda tangan digital petugas penerima dan kurir harus berupa gambar PNG yang valid.'
+      );
+    }
+
     const isQuarantined = tempOutOfRange || conditionStatus === 'suhu_bermasalah';
     const bastNumber = generateNextCode('BAST');
 
     db.prepare(`
       INSERT INTO bast_records (
         bast_number, shipment_id, requisition_id, po_id, region_id, warehouse_id, facility_id,
-        received_by_user_id, receiver_name, condition_status, arrival_temp_c, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        received_by_user_id, receiver_name, condition_status, arrival_temp_c, notes,
+        receiver_signature_data, courier_signature_data
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       bastNumber,
       shipment.id,
@@ -477,7 +507,9 @@ function createBast(req, res) {
       receiverName,
       conditionStatus,
       summaryTemp,
-      notes || null
+      notes || null,
+      receiverSignatureData,
+      courierSignatureData
     );
 
     for (const { box, boxTemp, boxOut } of boxTempDetails) {

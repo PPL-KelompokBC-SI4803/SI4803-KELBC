@@ -278,7 +278,7 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
       <div class="inventory-boxes-header">
         <h3 class="card-title">Kotak Pendingin Milik Gudang</h3>
         ${state.user?.role === 'gudang' && pairableBoxes.length > 0
-          ? '<button type="button" class="btn btn-primary btn-pairing-primary" id="pairWarehouseSensorBtn">Hubungkan Sensor IoT</button>'
+          ? '<button type="button" class="btn btn-primary btn-pairing-primary" id="pairWarehouseSensorBtn">Hubungkan Sensor</button>'
           : ''
         }
       </div>
@@ -346,7 +346,7 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
                           : ''
                         }
                         ${canPairSensor
-                          ? `<button type="button" class="btn btn-primary btn-pairing-primary btn-pair-box-sensor" data-box-id="${box.id}">Hubungkan Sensor IoT</button>`
+                          ? `<button type="button" class="btn btn-primary btn-pairing-primary btn-pair-box-sensor" data-box-id="${box.id}">Hubungkan Sensor</button>`
                           : ''
                         }
                       </div>
@@ -396,7 +396,7 @@ async function openSensorPairingModal(boxes, refreshFn) {
       !box.sensor_id
   );
   if (eligibleBoxes.length === 0) {
-    showToast('Kotak Belum Siap', 'Pilih Thermo-Box normal yang sudah berisi batch vaksin.', 'peringatan');
+    showToast('Kotak Belum Siap', 'Pilih kotak pendingin normal yang sudah berisi vaksin.', 'peringatan');
     return;
   }
 
@@ -411,12 +411,12 @@ async function openSensorPairingModal(boxes, refreshFn) {
 
   const firstSensorId = sensors[0]?.sensor_id || '';
   openModal({
-    title: 'Hubungkan (Pairing) Sensor IoT Thermo-Box',
+    title: 'Hubungkan Sensor ke Kotak Pendingin',
     bodyHtml: `
       <div class="sensor-pairing">
-        <p class="section-subtitle">Kunci sensor aktif pada kotak bermuatan vaksin untuk memulai pencatatan suhu.</p>
+        <p class="section-subtitle">Hubungkan sensor aktif pada kotak berisi vaksin untuk memulai pencatatan suhu.</p>
         <div class="form-group">
-          <label for="pairingBoxSelect" class="form-label">Thermo-Box tujuan</label>
+          <label for="pairingBoxSelect" class="form-label">Kotak pendingin tujuan</label>
           <select id="pairingBoxSelect" class="form-control">
             ${eligibleBoxes
               .map((box) => `<option value="${box.id}">${escapeHtml(box.box_code)} — ${escapeHtml(box.label)}</option>`)
@@ -426,7 +426,7 @@ async function openSensorPairingModal(boxes, refreshFn) {
         <div class="sensor-pairing-batches" id="pairingBatchList" aria-live="polite"></div>
         <div class="form-row-2">
           <div class="form-group">
-            <label for="pairingSensorSelect" class="form-label">Pilih Sensor IoT aktif</label>
+            <label for="pairingSensorSelect" class="form-label">Pilih sensor aktif</label>
             <select id="pairingSensorSelect" class="form-control" ${sensors.length === 0 ? 'disabled' : ''}>
               ${sensors.length > 0
                 ? sensors.map((sensor) => `<option value="${escapeHtml(sensor.sensor_id)}">${escapeHtml(sensor.sensor_id)}</option>`).join('')
@@ -435,8 +435,8 @@ async function openSensorPairingModal(boxes, refreshFn) {
             </select>
           </div>
           <div class="form-group">
-            <label for="pairingSensorScan" class="form-label">Atau scan / masukkan ID sensor</label>
-            <input id="pairingSensorScan" class="form-control" type="text" list="pairingSensorIds" value="${escapeHtml(firstSensorId)}" placeholder="Contoh: SENS-IOT-092" autocomplete="off" ${sensors.length === 0 ? 'disabled' : ''} />
+            <label for="pairingSensorScan" class="form-label">Atau pindai / masukkan ID sensor</label>
+            <input id="pairingSensorScan" class="form-control" type="text" list="pairingSensorIds" value="${escapeHtml(firstSensorId)}" placeholder="Contoh: SENS-092" autocomplete="off" ${sensors.length === 0 ? 'disabled' : ''} />
             <datalist id="pairingSensorIds">
               ${sensors.map((sensor) => `<option value="${escapeHtml(sensor.sensor_id)}"></option>`).join('')}
             </datalist>
@@ -444,14 +444,14 @@ async function openSensorPairingModal(boxes, refreshFn) {
         </div>
         <div class="sensor-pairing-details" id="pairingSensorDetails" aria-live="polite"></div>
         ${sensors.length === 0
-          ? '<div class="inline-alert info">Semua sensor aktif sedang digunakan. Lepaskan sensor dari sistem perangkat sebelum pairing ulang.</div>'
+          ? '<div class="inline-alert info">Semua sensor aktif sedang digunakan. Lepaskan sensor dari sistem perangkat sebelum menghubungkan kembali.</div>'
           : ''
         }
       </div>
     `,
     footerHtml: `
       <button type="button" id="pairingCancelBtn" class="btn btn-secondary">Batal</button>
-      <button type="button" id="pairingSubmitBtn" class="btn btn-primary btn-pairing-primary" ${sensors.length === 0 ? 'disabled' : ''}>Kunci &amp; Aktifkan Monitoring Rute</button>
+      <button type="button" id="pairingSubmitBtn" class="btn btn-primary btn-pairing-primary" ${sensors.length === 0 ? 'disabled' : ''}>Kunci &amp; Aktifkan Pelacakan Rute</button>
     `,
     onMount: () => {
       const boxSelect = document.getElementById('pairingBoxSelect');
@@ -493,7 +493,7 @@ async function openSensorPairingModal(boxes, refreshFn) {
           `;
           submitBtn.disabled = false;
         } else {
-          sensorDetails.innerHTML = '<div class="inline-alert danger">ID sensor tidak tersedia atau sudah terhubung ke Thermo-Box lain.</div>';
+          sensorDetails.innerHTML = '<div class="inline-alert danger">ID sensor tidak tersedia atau sudah terhubung ke kotak pendingin lain.</div>';
           submitBtn.disabled = true;
         }
       }
@@ -509,7 +509,7 @@ async function openSensorPairingModal(boxes, refreshFn) {
         const selectedBox = eligibleBoxes.find((box) => box.id === Number(boxSelect.value));
         const sensor = sensorById.get(String(sensorScan.value || '').trim().toUpperCase());
         if (!selectedBox || !sensor) {
-          showToast('Pilihan Belum Lengkap', 'Pilih kotak dan sensor IoT yang aktif.', 'peringatan');
+          showToast('Pilihan Belum Lengkap', 'Pilih kotak dan sensor yang aktif.', 'peringatan');
           return;
         }
 

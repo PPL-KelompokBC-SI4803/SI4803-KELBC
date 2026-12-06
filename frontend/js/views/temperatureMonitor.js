@@ -295,7 +295,7 @@ export async function renderTemperatureMonitorView(container) {
 
 function renderSensorTelemetryStatus(box) {
   if (!box.sensor_id) {
-    return '<div class="telemetry-sensor-status is-unpaired"><span class="telemetry-sensor-dot"></span>Belum terhubung ke sensor IoT</div>';
+    return '<div class="telemetry-sensor-status is-unpaired"><span class="telemetry-sensor-dot"></span>Belum terhubung ke sensor</div>';
   }
 
   const signalDbm = Number(box.signal_dbm);

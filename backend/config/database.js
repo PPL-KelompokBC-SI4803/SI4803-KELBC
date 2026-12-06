@@ -353,6 +353,8 @@ function createSchema() {
       condition_status VARCHAR(32) NOT NULL,
       arrival_temp_c REAL NOT NULL,
       notes TEXT,
+      receiver_signature_data TEXT,
+      courier_signature_data TEXT,
       signed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -435,6 +437,20 @@ function addColdBoxSensorColumns() {
   }
 }
 
+function addBastSignatureColumns() {
+  const columns = new Set(db.prepare('PRAGMA table_info(bast_records)').all().map((column) => column.name));
+  const additions = [
+    ['receiver_signature_data', 'TEXT'],
+    ['courier_signature_data', 'TEXT']
+  ];
+
+  for (const [name, definition] of additions) {
+    if (!columns.has(name)) {
+      db.exec(`ALTER TABLE bast_records ADD COLUMN ${name} ${definition}`);
+    }
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 21-table production schema...');
@@ -442,6 +458,7 @@ function initDb({ forceReset = false } = {}) {
   }
   createSchema();
   addColdBoxSensorColumns();
+  addBastSignatureColumns();
 }
 
 module.exports = {
