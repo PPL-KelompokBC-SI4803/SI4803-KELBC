@@ -1,6 +1,7 @@
 const { db } = require('../config/database');
 const { AppError, sendSuccess, sendError } = require('../services/errors');
 const { canAccessPO } = require('../services/scopeService');
+const { getWarehouseCapacitySummary } = require('../services/capacityService');
 const { generateNextCode } = require('../services/codeGenerator');
 const {
   getActiveBoxItems,
@@ -209,6 +210,7 @@ function hydratePOs(rows) {
     ORDER BY bi.id ASC
   `);
 
+  const capacityCache = new Map();
   return rows.map((row) => {
     const items = getItemsStmt.all(row.id);
     const shipment = getShipmentStmt.get(row.id) || null;
@@ -219,6 +221,10 @@ function hydratePOs(rows) {
         }))
       : [];
     const totalRequestedDoses = items.reduce((s, i) => s + i.requested_doses, 0);
+    if (!capacityCache.has(row.target_warehouse_id)) {
+      capacityCache.set(row.target_warehouse_id, getWarehouseCapacitySummary(row.target_warehouse_id));
+    }
+    const targetWarehouseCapacity = capacityCache.get(row.target_warehouse_id) || null;
     const demandSummary = parseDemandSummaryJson(row.demand_summary_json);
     const itemSummaryText = items
       .map((i) => `${i.vaccine_name} (${Number(i.requested_doses || 0).toLocaleString('id-ID')} dosis)`)
@@ -236,6 +242,7 @@ function hydratePOs(rows) {
       ...row,
       items,
       total_requested_doses: totalRequestedDoses,
+      target_warehouse_capacity: targetWarehouseCapacity,
       demand_summary: demandSummary,
       official_notice: officialNotice,
       shipment: shipment ? { ...shipment, boxes } : null
@@ -613,6 +620,19 @@ function dispatchPurchaseOrder(req, res) {
   const vehiclePlate = typeof body.vehicle_plate === 'string' ? body.vehicle_plate.trim().toUpperCase() : '';
   const driverPhone = typeof body.driver_phone === 'string' ? body.driver_phone.trim() : '';
   const etaDate = typeof body.eta_date === 'string' ? body.eta_date.trim() : '';
+  const rawEtaTime = body.eta_time === undefined || body.eta_time === null ? '' : String(body.eta_time).trim();
+  let etaTime = null;
+  if (rawEtaTime !== '') {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rawEtaTime)) {
+      return sendError(
+        res,
+        400,
+        'ERR_BAD_REQUEST',
+        'Format perkiraan jam tiba tidak valid (gunakan format HH:MM, contoh 14:30).'
+      );
+    }
+    etaTime = rawEtaTime;
+  }
 
   if (!courierName || !vehiclePlate || !driverPhone || !etaDate || !/^\d{4}-\d{2}-\d{2}$/.test(etaDate)) {
     return sendError(
@@ -762,6 +782,17 @@ function dispatchPurchaseOrder(req, res) {
       grp.existingItemsCount = existingItems.length;
     }
 
+    // Enforce target warehouse cold-room capacity reservation
+    const totalDispatchDoses = Array.from(packedPerVaccine.values()).reduce((sum, val) => sum + val, 0);
+    const warehouseCapacity = getWarehouseCapacitySummary(po.target_warehouse_id);
+    if (warehouseCapacity && totalDispatchDoses > warehouseCapacity.remaining_capacity_doses) {
+      throw new AppError(
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Kapasitas ruang pendingin ${po.target_warehouse_name} tidak mencukupi: sisa kapasitas tersedia ${warehouseCapacity.remaining_capacity_doses.toLocaleString('id-ID')} dosis, sedangkan jumlah dikirim ${totalDispatchDoses.toLocaleString('id-ID')} dosis.`
+      );
+    }
+
     // Create shipment
     const shipmentCode = generateNextCode('KRM');
     const shipInfo = db
@@ -769,8 +800,8 @@ function dispatchPurchaseOrder(req, res) {
         INSERT INTO shipments (
           shipment_code, delivery_note_number, shipment_type,
           po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
-          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date, created_by_user_id
-        ) VALUES (?, ?, 'pabrik_ke_gudang', ?, NULL, ?, ?, ?, NULL, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?)
+          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date, eta_time, created_by_user_id
+        ) VALUES (?, ?, 'pabrik_ke_gudang', ?, NULL, ?, ?, ?, NULL, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?, ?)
       `)
       .run(
         shipmentCode,
@@ -783,6 +814,7 @@ function dispatchPurchaseOrder(req, res) {
         vehiclePlate,
         driverPhone,
         etaDate,
+        etaTime,
         user.id
       );
     const shipmentId = shipInfo.lastInsertRowid;
@@ -862,12 +894,13 @@ function dispatchPurchaseOrder(req, res) {
       roles: ['gudang'],
       warehouseId: po.target_warehouse_id
     });
+    const etaNotice = etaTime ? `${etaDate} pukul ${etaTime} WIB` : etaDate;
     createdNotifs = createNotificationsForUsers([...dinkesIds, ...gudangIds], {
       region_id: po.target_region_id,
       category: 'pengiriman',
       severity: 'info',
       title: `Pengiriman Pabrik Dikirim: ${shipmentCode} (${po.po_number})`,
-      message: `${po.manufacturer_name} mengirim kotak ${result.box_code} dengan Surat Jalan ${deliveryNoteNumber} menuju ${po.target_warehouse_name}.`,
+      message: `${po.manufacturer_name} mengirim kotak ${result.box_code} dengan Surat Jalan ${deliveryNoteNumber} menuju ${po.target_warehouse_name} (perkiraan tiba ${etaNotice}; ${totalDispatchDoses.toLocaleString('id-ID')} dosis telah dipesan pada ruang pendingin gudang).`,
       reference_type: 'shipment',
       reference_id: shipmentId
     });

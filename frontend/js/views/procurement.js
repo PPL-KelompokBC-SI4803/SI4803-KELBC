@@ -3,6 +3,7 @@ import { state } from '../state.js';
 import {
   escapeHtml,
   formatDoses,
+  formatDateId,
   formatDateTimeId,
   formatTemp,
   getTodayIso,
@@ -12,6 +13,7 @@ import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 import { printBastDocument } from '../components/bastPrint.js';
 import { buildPoDocumentHtml, printPoDocument } from '../components/poPrint.js';
+import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
 
 export async function renderProcurementView(container) {
   container.innerHTML = '<div class="empty-state">Memuat daftar pesanan ke pabrik...</div>';
@@ -41,7 +43,21 @@ export async function renderProcurementView(container) {
 
     const newCount = orders.filter((o) => o.status === 'menunggu_konfirmasi').length;
     const prepCount = orders.filter((o) => ['diproses_pabrik', 'siap_kirim'].includes(o.status)).length;
-    const transitCount = orders.filter((o) => o.status === 'dalam_perjalanan').length;
+    const transitPos = orders.filter((o) => o.status === 'dalam_perjalanan');
+    const transitCount = transitPos.length;
+    const whCap = transitPos[0]?.target_warehouse_capacity || orders[0]?.target_warehouse_capacity || null;
+    const reservedCapDoses = Number(
+      whCap?.reserved_doses ??
+        transitPos.reduce((sum, o) => sum + Number(o.total_requested_doses || 0), 0)
+    );
+    const gudangCapacityBannerHtml =
+      role === 'gudang' && transitCount > 0
+        ? `
+          <div id="gudangIncomingCapacityBanner" class="inline-alert info">
+            <strong>Kesiapan Ruang Pendingin Gudang:</strong> Terdapat <strong>${transitCount}</strong> kiriman pabrik dalam perjalanan dengan kapasitas terpesan sebesar <strong>${formatDoses(reservedCapDoses)}</strong>${whCap ? ` (sisa kapasitas tersedia ${formatDoses(whCap.remaining_capacity_doses)} dari ${formatDoses(whCap.capacity_doses)})` : ''}. Mohon siapkan ruang penyimpanan sebelum kiriman tiba.
+          </div>
+        `
+        : '';
 
     container.innerHTML = `
       <div class="section-header">
@@ -83,6 +99,8 @@ export async function renderProcurementView(container) {
           <div class="stat-hint">Menuju gudang farmasi wilayah</div>
         </div>
       </div>
+
+      ${gudangCapacityBannerHtml}
 
       <div class="card">
         <h3 class="card-title">Daftar Pesanan Pabrik (${filtered.length})</h3>
@@ -412,6 +430,7 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
     actionSectionHtml = `
       <div class="card" style="margin-bottom:0;background:#f8fafc;">
         <h3 class="card-title">Siapkan Batch &amp; Kirim Barang + Surat Jalan</h3>
+        <div id="poCapacityStatusBox" class="inline-alert info"></div>
         ${hasIncompatibleItems
           ? `<div class="inline-alert danger">Pesanan ini memuat vaksin dengan kebutuhan suhu berbeda. Gunakan kotak pendingin terpisah untuk vaksin beku (-25°C s.d. -15°C).</div>`
           : ''
@@ -501,14 +520,18 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
             <input type="text" id="poDispPlate" class="form-control" value="D 9045 XY" required />
           </div>
         </div>
+        <div class="form-group" style="margin-top:8px;">
+          <label for="poDispPhone" class="form-label">Nomor Telepon Pengantar</label>
+          <input type="text" id="poDispPhone" class="form-control" value="081200008899" required />
+        </div>
         <div class="form-row-2" style="margin-top:8px;">
-          <div class="form-group">
-            <label for="poDispPhone" class="form-label">Nomor Telepon Pengantar</label>
-            <input type="text" id="poDispPhone" class="form-control" value="081200008899" required />
-          </div>
           <div class="form-group">
             <label for="poDispEta" class="form-label">Perkiraan Tanggal Tiba</label>
             <input type="date" id="poDispEta" class="form-control" value="${defaultEtaDate}" required />
+          </div>
+          <div class="form-group">
+            <label for="poDispEtaTime" class="form-label">Perkiraan Jam Tiba (WIB)</label>
+            <input type="time" id="poDispEtaTime" class="form-control" value="09:00" />
           </div>
         </div>
       </div>
@@ -519,6 +542,9 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
   const noticeRecipient = notice.recipient_email || po.manufacturer_email || '-';
   const noticeSubject = notice.subject || `Surat Pesanan Resmi ${po.po_number}`;
   const noticeSummary = notice.summary_text || '-';
+  const shipmentEtaText = po.shipment?.eta_date
+    ? ` • Perkiraan Tiba: ${formatDateId(po.shipment.eta_date)}${po.shipment.eta_time ? ` pukul ${escapeHtml(po.shipment.eta_time)} WIB` : ''}`
+    : '';
 
   openModal({
     title: `Surat Pesanan Resmi ${po.po_number}`,
@@ -532,7 +558,7 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
         <div><strong>Ringkasan Pesan:</strong> ${escapeHtml(noticeSummary)}</div>
       </div>
 
-      ${po.shipment ? `<div class="inline-alert info">Nomor Surat Jalan Pengiriman: <strong>${escapeHtml(po.shipment.delivery_note_number)}</strong> • Status: <span class="badge ${st.badge}">${escapeHtml(st.label)}</span></div>` : ''}
+      ${po.shipment ? `<div class="inline-alert info">Nomor Surat Jalan Pengiriman: <strong>${escapeHtml(po.shipment.delivery_note_number)}</strong> • Status: <span class="badge ${st.badge}">${escapeHtml(st.label)}</span>${shipmentEtaText}</div>` : ''}
       ${po.rejection_reason ? `<div class="inline-alert danger">Alasan penolakan: ${escapeHtml(po.rejection_reason)}</div>` : ''}
       ${actionSectionHtml}
     `,
@@ -550,10 +576,14 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
         `
         : `
           <button type="button" id="poPrintBtn" class="btn btn-secondary">Cetak Surat Pesanan</button>
+          ${po.shipment ? '<button type="button" id="poPrintSjBtn" class="btn btn-secondary">Cetak Surat Jalan</button>' : ''}
           <button type="button" id="poDetailCloseBtn" class="btn btn-secondary">Tutup</button>
         `,
     onMount: () => {
       document.getElementById('poPrintBtn')?.addEventListener('click', () => printPoDocument(po));
+      document.getElementById('poPrintSjBtn')?.addEventListener('click', () => {
+        if (po.shipment) printSuratJalanDocument(po.shipment, po);
+      });
       document.getElementById('poDetailCloseBtn')?.addEventListener('click', closeModal);
       document.getElementById('poDispCancelBtn')?.addEventListener('click', closeModal);
 
@@ -599,6 +629,47 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
           btn.disabled = false;
           btn.textContent = 'Tolak Pesanan';
         }
+      });
+
+      const capacityBox = document.getElementById('poCapacityStatusBox');
+      const whCapacity = po.target_warehouse_capacity || null;
+
+      function updatePoCapacityBox() {
+        if (!capacityBox || !canDispatch) return;
+        const plannedDoses = Array.from(document.querySelectorAll('.po-disp-qty')).reduce((sum, inp) => {
+          const val = parseInt(inp.value || '0', 10);
+          return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+        }, 0);
+
+        if (!whCapacity) {
+          capacityBox.className = 'inline-alert info';
+          capacityBox.innerHTML = `Total dosis yang akan dikirim ke ${escapeHtml(po.target_warehouse_name)}: <strong>${formatDoses(plannedDoses)}</strong>.`;
+          return;
+        }
+
+        const totalCap = Number(whCapacity.capacity_doses || 0);
+        const usedCap = Number(whCapacity.used_doses || 0);
+        const reservedCap = Number(whCapacity.reserved_doses || 0);
+        const remainingCap = Number(whCapacity.remaining_capacity_doses || 0);
+        const projectedRemaining = remainingCap - plannedDoses;
+        const exceeded = plannedDoses > remainingCap;
+
+        capacityBox.className = exceeded ? 'inline-alert danger' : 'inline-alert info';
+        capacityBox.innerHTML = `
+          <div><strong>Kapasitas Ruang Pendingin ${escapeHtml(po.target_warehouse_name)}</strong></div>
+          <div>Total Kapasitas: <strong>${formatDoses(totalCap)}</strong> • Terpakai: ${formatDoses(usedCap)} • Terpesan: ${formatDoses(reservedCap)} • Sisa Tersedia: <strong>${formatDoses(remainingCap)}</strong></div>
+          <div>
+            ${exceeded
+              ? `<strong>Melebihi Sisa Kapasitas!</strong> Jumlah dikirim (${formatDoses(plannedDoses)}) melampaui sisa kapasitas (${formatDoses(remainingCap)}) sebesar <strong>${formatDoses(plannedDoses - remainingCap)}</strong>.`
+              : `Akan dikirim: <strong>${formatDoses(plannedDoses)}</strong> • Proyeksi sisa ruang pendingin setelah dikirim: <strong>${formatDoses(projectedRemaining)}</strong>.`
+            }
+          </div>
+        `;
+      }
+
+      updatePoCapacityBox();
+      document.querySelectorAll('.po-disp-qty').forEach((inp) => {
+        inp.addEventListener('input', updatePoCapacityBox);
       });
 
       const boxSel = document.getElementById('poDispBoxSelect');
@@ -676,6 +747,7 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
         });
 
         const boxChoice = boxSel?.value;
+        const etaTime = document.getElementById('poDispEtaTime')?.value.trim() || '';
         const payload = {
           box_id: boxChoice && boxChoice !== '__new__' ? Number(boxChoice) : undefined,
           box_code: boxChoice === '__new__' ? document.getElementById('poNewBoxCode')?.value.trim() : undefined,
@@ -685,6 +757,7 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
           vehicle_plate: document.getElementById('poDispPlate')?.value.trim(),
           driver_phone: document.getElementById('poDispPhone')?.value.trim(),
           eta_date: document.getElementById('poDispEta')?.value,
+          eta_time: etaTime || undefined,
           items
         };
 

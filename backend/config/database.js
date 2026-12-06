@@ -294,6 +294,7 @@ function createSchema() {
       status VARCHAR(32) NOT NULL DEFAULT 'siap_kirim',
       dispatched_at DATETIME,
       eta_date TEXT NOT NULL,
+      eta_time TEXT,
       arrived_at DATETIME,
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -489,6 +490,13 @@ function ensurePbi17Columns() {
   }
 }
 
+function ensurePbi18Columns() {
+  const shipmentColumns = db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name);
+  if (!shipmentColumns.includes('eta_time')) {
+    db.exec('ALTER TABLE shipments ADD COLUMN eta_time TEXT');
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 21-table production schema...');
@@ -499,6 +507,7 @@ function initDb({ forceReset = false } = {}) {
   addBastSignatureColumns();
   ensurePbi11Columns();
   ensurePbi17Columns();
+  ensurePbi18Columns();
 }
 
 module.exports = {

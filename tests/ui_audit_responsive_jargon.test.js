@@ -765,6 +765,49 @@ async function run() {
       targetRow.querySelector('.btn-open-po-detail').click();
     })()`);
     await waitForSelector(prodPage, '#poDispSubmitBtn');
+    const pbi18DispatchAudit = await prodPage.evalJs(`(function() {
+      const capBox = document.getElementById('poCapacityStatusBox');
+      const etaTimeEl = document.getElementById('poDispEtaTime');
+      const qtyInput = document.querySelector('.po-disp-qty');
+      const originalQty = qtyInput ? qtyInput.value : '';
+      const infoClass = capBox ? capBox.className : '';
+      const infoText = capBox ? capBox.innerText : '';
+      if (qtyInput) {
+        qtyInput.value = '9999999';
+        qtyInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const dangerClass = capBox ? capBox.className : '';
+      const dangerText = capBox ? capBox.innerText : '';
+      if (qtyInput) {
+        qtyInput.value = originalQty;
+        qtyInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (etaTimeEl) {
+        etaTimeEl.value = '14:30';
+      }
+      return {
+        hasCapBox: Boolean(capBox),
+        hasEtaTime: Boolean(etaTimeEl),
+        infoClass,
+        infoText,
+        dangerClass,
+        dangerText,
+        modalText: document.getElementById('modalHost')?.innerText || ''
+      };
+    })()`);
+    assert.equal(pbi18DispatchAudit.hasCapBox, true, 'Dispatch modal must render #poCapacityStatusBox');
+    assert.equal(pbi18DispatchAudit.hasEtaTime, true, 'Dispatch modal must render #poDispEtaTime');
+    assert.ok(pbi18DispatchAudit.infoClass.includes('info'), `Expected info class on #poCapacityStatusBox, got: ${pbi18DispatchAudit.infoClass}`);
+    assert.ok(pbi18DispatchAudit.dangerClass.includes('danger'), `Expected danger class when exceeding capacity, got: ${pbi18DispatchAudit.dangerClass}`);
+    assert.ok(pbi18DispatchAudit.dangerText.includes('Melebihi Sisa Kapasitas'));
+    scanBannedText(pbi18DispatchAudit.modalText, 'poDispatchCapacityModal');
+    for (const [w, h] of [[768, 900], [1280, 800]]) {
+      await prodPage.setViewport(w, h);
+      const dispOverflow = await prodPage.evalJs(`({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })`);
+      assert.ok(dispOverflow.sw <= dispOverflow.iw, `PO dispatch modal overflow at ${w}x${h}`);
+    }
+    await prodPage.setViewport(1280, 800);
+
     await prodPage.evalJs(`document.getElementById('poDispSubmitBtn').click()`);
     await sleep(800);
     await prodPage.reload();
@@ -776,10 +819,72 @@ async function run() {
     })()`);
     assert.equal(prodDispatched, true, 'Produsen PO dispatch status must persist after reload');
 
-    // 3D. Gudang Surabaya receives PO-2026-0001 via "Terima Kiriman Pabrik" UI modal + packs & dispatches an approved order
+    // Verify PO-2026-0001 detail modal shows eta_time & #poPrintSjBtn -> prints Surat Jalan Resmi
+    await prodPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const targetRow = rows.find(r => r.innerText.includes('PO-2026-0001'));
+      targetRow.querySelector('.btn-open-po-detail').click();
+    })()`);
+    await waitForSelector(prodPage, '#poPrintSjBtn');
+    const sjPrintAudit = await prodPage.evalJs(`(function() {
+      window.__sjPrintCalled = false;
+      window.print = function() { window.__sjPrintCalled = true; };
+      const modalText = document.getElementById('modalHost')?.innerText || '';
+      document.getElementById('poPrintSjBtn').click();
+      return {
+        modalText,
+        printed: window.__sjPrintCalled,
+        lastSj: window.__lastPrintedSuratJalan,
+        printActive: document.getElementById('printDocumentContainer')?.classList.contains('print-active'),
+        printText: document.getElementById('printDocumentContainer')?.innerText || ''
+      };
+    })()`);
+    assert.ok(sjPrintAudit.modalText.includes('14:30'), 'Dispatched PO modal must display eta_time');
+    assert.equal(sjPrintAudit.printed, true, '#poPrintSjBtn must invoke window.print()');
+    assert.ok(sjPrintAudit.lastSj && sjPrintAudit.lastSj.startsWith('SJ-'), `Expected window.__lastPrintedSuratJalan, got: ${sjPrintAudit.lastSj}`);
+    assert.equal(sjPrintAudit.printActive, true, '#printDocumentContainer must have .print-active for Surat Jalan');
+    assert.ok(sjPrintAudit.printText.includes('SURAT JALAN PENGIRIMAN VAKSIN RESMI'));
+    assert.ok(sjPrintAudit.printText.includes('14:30'));
+    scanBannedText(sjPrintAudit.printText, 'suratJalanPrint');
+    await prodPage.evalJs(`document.getElementById('poDetailCloseBtn')?.click()`);
+    await sleep(200);
+
+    // 3D. Gudang Surabaya sees incoming capacity banner, checks Status Pengiriman Surat Jalan, receives PO-2026-0001 + packs & dispatches an approved order
     const gudangPage = await cdp.openContextPage(frontendUrl);
     await gudangPage.setViewport(1280, 800);
     await loginPage(gudangPage, 'gudang.surabaya@farmasi.id');
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
+    await waitForSelector(gudangPage, '#gudangIncomingCapacityBanner');
+    const gudangBannerAudit = await gudangPage.evalJs(`document.getElementById('gudangIncomingCapacityBanner')?.innerText || ''`);
+    assert.ok(gudangBannerAudit.includes('kapasitas terpesan'), `Expected reserved capacity banner for gudang, got: ${gudangBannerAudit}`);
+    scanBannedText(gudangBannerAudit, 'gudangIncomingCapacityBanner');
+
+    await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="shipments"]').click()`);
+    await waitForSelector(gudangPage, 'tbody tr .btn-ship-detail');
+    await gudangPage.evalJs(`(function() {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const sjRow = rows.find((r) => r.innerText.includes('14:30 WIB')) || rows[0];
+      sjRow.querySelector('.btn-ship-detail').click();
+    })()`);
+    await waitForSelector(gudangPage, '#shipDetPrintSjBtn');
+    const shipSjAudit = await gudangPage.evalJs(`(function() {
+      window.__shipSjPrint = false;
+      window.print = function() { window.__shipSjPrint = true; };
+      const modalText = document.getElementById('modalHost')?.innerText || '';
+      document.getElementById('shipDetPrintSjBtn').click();
+      return {
+        modalText,
+        printed: window.__shipSjPrint,
+        lastSj: window.__lastPrintedSuratJalan
+      };
+    })()`);
+    assert.ok(shipSjAudit.modalText.includes('14:30 WIB'), 'Shipment detail modal must display eta_time WIB');
+    assert.equal(shipSjAudit.printed, true, '#shipDetPrintSjBtn must invoke window.print()');
+    assert.ok(shipSjAudit.lastSj, 'window.__lastPrintedSuratJalan must be set from shipment modal');
+    scanBannedText(shipSjAudit.modalText, 'shipmentDetailModal');
+    await gudangPage.evalJs(`document.getElementById('shipDetCloseBtn')?.click()`);
+    await sleep(200);
+
     await gudangPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="procurement"]').click()`);
     await waitForSelector(gudangPage, '.btn-receive-po');
     await gudangPage.evalJs(`(function() {
