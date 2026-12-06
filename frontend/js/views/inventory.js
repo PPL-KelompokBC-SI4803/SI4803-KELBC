@@ -436,7 +436,7 @@ async function openSensorPairingModal(boxes, refreshFn) {
           </div>
           <div class="form-group">
             <label for="pairingSensorScan" class="form-label">Atau pindai / masukkan ID sensor</label>
-            <input id="pairingSensorScan" class="form-control" type="text" list="pairingSensorIds" value="${escapeHtml(firstSensorId)}" placeholder="Contoh: SENS-092" autocomplete="off" ${sensors.length === 0 ? 'disabled' : ''} />
+            <input id="pairingSensorScan" class="form-control" type="text" list="pairingSensorIds" value="${escapeHtml(firstSensorId)}" placeholder="Contoh: SENS-IOT-092" autocomplete="off" ${sensors.length === 0 ? 'disabled' : ''} />
             <datalist id="pairingSensorIds">
               ${sensors.map((sensor) => `<option value="${escapeHtml(sensor.sensor_id)}"></option>`).join('')}
             </datalist>
@@ -514,19 +514,19 @@ async function openSensorPairingModal(boxes, refreshFn) {
         }
 
         submitBtn.disabled = true;
-        submitBtn.textContent = 'Mengaktifkan Monitoring...';
+        submitBtn.textContent = 'Mengaktifkan Pelacakan...';
         try {
           const result = await apiRequest(`/cold-boxes/${selectedBox.id}/pair-sensor`, {
             method: 'POST',
             body: JSON.stringify({ sensor_id: sensor.sensor_id })
           });
           closeModal();
-          showToast('Monitoring Rute Aktif', result.message, 'sukses');
+          showToast('Pelacakan Rute Aktif', result.message, 'sukses');
           refreshFn();
         } catch (err) {
           showToast('Gagal Menghubungkan Sensor', err.message, 'bahaya');
           submitBtn.disabled = false;
-          submitBtn.textContent = 'Kunci & Aktifkan Monitoring Rute';
+          submitBtn.textContent = 'Kunci & Aktifkan Pelacakan Rute';
         }
       });
     }

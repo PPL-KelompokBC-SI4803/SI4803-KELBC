@@ -315,7 +315,7 @@ function pairSensor(req, res) {
   return sendSuccess(
     res,
     200,
-    `Sensor ${sensor.sensor_id} berhasil dikunci dan monitoring suhu ${box.box_code} diaktifkan.`,
+    `Sensor ${sensor.sensor_id} berhasil dikunci dan pemantauan suhu ${box.box_code} diaktifkan.`,
     hydratedBox
   );
 }
