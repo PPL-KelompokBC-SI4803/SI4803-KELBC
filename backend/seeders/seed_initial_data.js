@@ -533,27 +533,75 @@ function seedDatabase({ reset = false } = {}) {
     );
     insertReqItem.run(7, 4, 4, 400, 400, 400);
 
+    // 10b. Fleet Vehicles (Armada Kendaraan Pendingin Regional)
+    const insertFleet = db.prepare(`
+      INSERT INTO fleet_vehicles (
+        id, code, name, vehicle_plate, default_driver_name, default_driver_phone,
+        cooling_type, cooling_durability_hours, warehouse_id, is_active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+    `);
+    insertFleet.run(1, 'ARM-SBY-01', 'Truk Pendingin Box 01', 'L 8821 AB', 'Agus Setiawan', '081234560099', 'Pendingin Aktif Kendaraan (24 Jam)', 24.0, 1);
+    insertFleet.run(2, 'ARM-SBY-02', 'Truk Pendingin Box 02', 'L 9045 CD', 'Slamet Riyadi', '081234560122', 'Kotak Gel Pendingin (12 Jam)', 12.0, 1);
+    insertFleet.run(3, 'ARM-MLG-01', 'Mobil Vaksin Lapangan 01', 'N 9124 AB', 'Bambang Sutrisno', '081234567801', 'Kotak Gel Pendingin (12 Jam)', 12.0, 2);
+    insertFleet.run(4, 'ARM-JBR-01', 'Mobil Vaksin Lapangan 02', 'P 8812 CD', 'Eko Prasetyo', '081234567802', 'Kotak Es Pasif (8 Jam)', 8.0, 3);
+
+    function formatLocalDateTimeOffset(offsetMinutes = 0) {
+      const d = new Date(Date.now() + offsetMinutes * 60000);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+    }
+
     // 11. Shipments (created before cold_boxes per DDL FK ordering)
     const insertShipment = db.prepare(`
       INSERT INTO shipments (
         id, shipment_code, delivery_note_number, shipment_type,
         po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
-        courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date, arrived_at, created_by_user_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        fleet_vehicle_id, fleet_name, courier_name, vehicle_plate, driver_phone, status,
+        departure_at, dispatched_at, eta_date, target_arrival_at,
+        travel_duration_minutes, route_distance_km, cooling_type, cooling_durability_hours, schedule_notes,
+        arrived_at, created_by_user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
+    const krm1Departure = formatLocalDateTimeOffset(-45);
+    const krm1TargetArrival = formatLocalDateTimeOffset(65);
     insertShipment.run(
       1, 'KRM-2026-0001', 'SJ-2026-0001', 'gudang_ke_puskesmas',
       null, 3, 3, null, 2, 3,
-      'Bambang Sutrisno', 'N 9124 AB', '081234567801', 'dalam_perjalanan',
-      '2026-11-29 10:00:00', '2026-11-30', null, 6
+      3, 'Mobil Vaksin Lapangan 01', 'Bambang Sutrisno', 'N 9124 AB', '081234567801', 'dalam_perjalanan',
+      krm1Departure, krm1Departure + ':00', krm1TargetArrival.slice(0, 10), krm1TargetArrival,
+      110, 34.5, 'Kotak Gel Pendingin (12 Jam)', 12.0,
+      'Jalur utama Malang - Kepanjen dengan pemantauan suhu berkala.',
+      null, 6
     );
 
     insertShipment.run(
       2, 'KRM-2026-0002', 'SJ-2026-0002', 'gudang_ke_puskesmas',
       null, 4, 4, null, 3, 4,
-      'Eko Prasetyo', 'P 8812 CD', '081234567802', 'diterima_bast',
-      '2026-11-25 13:00:00', '2026-11-26', '2026-11-26 09:15:00', 7
+      4, 'Mobil Vaksin Lapangan 02', 'Eko Prasetyo', 'P 8812 CD', '081234567802', 'diterima_bast',
+      '2026-11-25 13:00', '2026-11-25 13:00:00', '2026-11-26', '2026-11-25 14:40',
+      100, 28.0, 'Kotak Es Pasif (8 Jam)', 8.0,
+      'Pengiriman selesai sesuai jadwal target.',
+      '2026-11-26 09:15:00', 7
+    );
+
+    const insertRouteStop = db.prepare(`
+      INSERT INTO shipment_route_stops (
+        shipment_id, stop_order, facility_id, requisition_id, stop_name, stop_address,
+        distance_km, eta_minutes_from_start, estimated_arrival_at, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertRouteStop.run(
+      1, 1, 3, 3, 'Puskesmas Kepanjen', 'Jl. Ahmad Yani No. 102, Kepanjen, Malang',
+      34.5, 110, krm1TargetArrival, 'dalam_perjalanan'
+    );
+    insertRouteStop.run(
+      2, 1, 4, 4, 'Puskesmas Ambulu', 'Jl. Suyitman No. 50, Ambulu, Kabupaten Jember',
+      28.0, 100, '2026-11-25 14:40', 'selesai'
     );
 
     // 12. Cold Boxes (Multi-vaccine storage & transit units)

@@ -33,6 +33,16 @@ function getCatalog(req, res) {
     `)
     .all();
 
+  const fleets = db
+    .prepare(`
+      SELECT fv.*, w.name AS warehouse_name, w.code AS warehouse_code
+      FROM fleet_vehicles fv
+      LEFT JOIN warehouses w ON fv.warehouse_id = w.id
+      WHERE fv.is_active = 1
+      ORDER BY fv.id ASC
+    `)
+    .all();
+
   let warehouseStock = [];
   if (user.role === 'puskesmas' && user.default_warehouse_id) {
     warehouseStock = db
@@ -69,6 +79,7 @@ function getCatalog(req, res) {
     facilities,
     manufacturers,
     vaccines,
+    fleets,
     warehouse_stock: warehouseStock
   });
 }

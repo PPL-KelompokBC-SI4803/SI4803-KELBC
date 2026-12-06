@@ -1719,6 +1719,70 @@ async function run() {
     assert.ok(approvalsByReason.every((t) => t.includes('Stok Menipis')));
     assert.ok(approvalsByReason.some((t) => t.includes(pbi11Order.order_number)));
     await applyGlobalSearch(dinkesPage, '');
+
+    // 3J. PBI 13 (PPLBC-13): Dinkes Delivery Scheduling, Fleet Assignment, Multi-Drop Route & Cooling Durability
+    await dinkesPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="shipments"]').click()`);
+    await waitForSelector(dinkesPage, '#openScheduleModalBtn');
+    await dinkesPage.evalJs(`document.getElementById('openScheduleModalBtn').click()`);
+    await waitForSelector(dinkesPage, '#shipmentScheduleForm');
+
+    const modalScheduleText = await dinkesPage.evalJs(`document.getElementById('modalHost').innerText`);
+    scanBannedText(modalScheduleText, 'shipmentScheduleModal');
+
+    // Add second drop-off stop & test cooling durability exceeds guard
+    await dinkesPage.evalJs(`document.getElementById('schedAddStopBtn').click()`);
+    await sleep(150);
+    const stopCountAfterAdd = await dinkesPage.evalJs(`document.querySelectorAll('.stop-builder-row').length`);
+    assert.equal(stopCountAfterAdd, 2, 'Adding a drop-off stop should render 2 route stop rows');
+
+    await dinkesPage.evalJs(`(function() {
+      const ch = document.getElementById('schedCoolingHours');
+      ch.value = '1';
+      ch.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await sleep(150);
+    const coolingExceedState = await dinkesPage.evalJs(`({
+      disabled: document.getElementById('schedSubmitBtn').disabled,
+      boxText: document.getElementById('schedRetentionBox').innerText
+    })`);
+    assert.equal(coolingExceedState.disabled, true, 'Submit button must disable when travel duration exceeds cooling durability');
+    assert.ok(coolingExceedState.boxText.includes('Melebihi Batas Pendingin'));
+
+    await dinkesPage.evalJs(`(function() {
+      const ch = document.getElementById('schedCoolingHours');
+      ch.value = '24';
+      ch.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('schedNotes').value = 'Jadwal uji rute dua puskesmas';
+      document.getElementById('schedSubmitBtn').click();
+    })()`);
+    await sleep(700);
+
+    const shipsAfterSchedule = await dinkesPage.evalJs(`document.getElementById('viewContainer').innerText`);
+    scanBannedText(shipsAfterSchedule, 'shipmentsAfterSchedule');
+    assert.ok(shipsAfterSchedule.includes('Aman Sebelum Habis'));
+    assert.ok(shipsAfterSchedule.includes('Truk Pendingin Box 01') || shipsAfterSchedule.includes('L 8821 AB'));
+
+    await dinkesPage.reload();
+    await waitForSelector(dinkesPage, '#openScheduleModalBtn');
+    await dinkesPage.evalJs(`document.querySelector('.btn-ship-detail').click()`);
+    await waitForSelector(dinkesPage, '#shipDetDispatchDocBtn');
+    const detailScheduleText = await dinkesPage.evalJs(`document.getElementById('modalHost').innerText`);
+    scanBannedText(detailScheduleText, 'shipmentDetailPbi13');
+    assert.ok(detailScheduleText.includes('Rute Logistik & Urutan Titik Pemberhentian'));
+    assert.ok(detailScheduleText.includes('Status Ketahanan Pendingin'));
+    await dinkesPage.evalJs(`document.getElementById('shipDetDispatchDocBtn').click()`);
+    await waitForSelector(dinkesPage, '#dispPrevPrintBtn');
+    const dispatchDocText = await dinkesPage.evalJs(`document.getElementById('dispatchPreviewContent').innerText`);
+    scanBannedText(dispatchDocText, 'dispatchPreviewDocument');
+    assert.ok(dispatchDocText.includes('SURAT TUGAS PENGIRIMAN'));
+    await dinkesPage.evalJs(`document.getElementById('dispPrevCloseBtn').click()`);
+    await sleep(150);
+    await dinkesPage.setViewport(768, 900);
+    await sleep(250);
+    const shipOverflow768 = await dinkesPage.evalJs(`document.documentElement.scrollWidth > window.innerWidth + 1`);
+    assert.equal(shipOverflow768, false, 'Shipments view must have zero horizontal overflow at 768px');
+    await dinkesPage.setViewport(1280, 800);
+
     // 4. Logout cleanup & icon-emoji regression check
     const logoutTestPage = await cdp.openContextPage(frontendUrl);
     await logoutTestPage.setViewport(1280, 800);

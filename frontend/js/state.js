@@ -9,6 +9,7 @@ export const state = {
     facilities: [],
     manufacturers: [],
     vaccines: [],
+    fleets: [],
     warehouse_stock: []
   },
   activeView: null,
@@ -43,6 +44,7 @@ export function clearSessionState() {
     facilities: [],
     manufacturers: [],
     vaccines: [],
+    fleets: [],
     warehouse_stock: []
   };
   state.activeView = null;

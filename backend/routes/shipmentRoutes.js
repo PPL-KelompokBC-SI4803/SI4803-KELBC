@@ -6,7 +6,9 @@ const { roleGuard } = require('../middlewares/roleGuard');
 const { asyncHandler } = require('../services/errors');
 
 router.get('/', authMiddleware, roleGuard('dinkes', 'gudang', 'puskesmas', 'produsen'), asyncHandler(shipmentController.getShipments));
+router.post('/schedule', authMiddleware, roleGuard('dinkes'), asyncHandler(shipmentController.scheduleShipment));
 router.get('/:id', authMiddleware, roleGuard('dinkes', 'gudang', 'puskesmas', 'produsen'), asyncHandler(shipmentController.getShipmentById));
+router.patch('/:id/schedule', authMiddleware, roleGuard('dinkes'), asyncHandler(shipmentController.updateShipmentSchedule));
 router.patch('/:id/status', authMiddleware, roleGuard('dinkes', 'gudang', 'produsen'), asyncHandler(shipmentController.updateShipmentStatus));
 router.post('/:id/bast', authMiddleware, roleGuard('puskesmas', 'gudang', 'dinkes'), asyncHandler(shipmentController.createBast));
 
