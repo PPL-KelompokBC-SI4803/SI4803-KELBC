@@ -21,7 +21,8 @@ export const state = {
   unreadCount: 0,
   boxes: [],
   audioMutedLocally: false,
-  selectedMonitorBoxId: null
+  selectedMonitorBoxId: null,
+  selectedPoId: null
 };
 
 export function saveToken(token) {
@@ -56,6 +57,7 @@ export function clearSessionState() {
   state.searchQuery = '';
   state.audioMutedLocally = false;
   state.selectedMonitorBoxId = null;
+  state.selectedPoId = null;
 }
 
 export function getRoleMenuConfig(role) {
@@ -64,6 +66,7 @@ export function getRoleMenuConfig(role) {
       home: 'approvals',
       items: [
         { id: 'approvals', label: 'Persetujuan Pesanan' },
+        { id: 'view-stok', label: 'Dashboard Stok' },
         { id: 'overview', label: 'Ringkasan Wilayah' },
         { id: 'inventory', label: 'Stok & Kemas Kotak' },
         { id: 'procurement', label: 'Pesanan ke Pabrik' },
@@ -76,6 +79,7 @@ export function getRoleMenuConfig(role) {
       home: 'inventory',
       items: [
         { id: 'inventory', label: 'Stok & Kemas Kotak' },
+        { id: 'view-stok', label: 'Dashboard Stok' },
         { id: 'procurement', label: 'Pesanan ke Pabrik' },
         { id: 'temperature', label: 'Pantau Suhu Kotak' },
         { id: 'shipments', label: 'Status Pengiriman' }
@@ -85,6 +89,8 @@ export function getRoleMenuConfig(role) {
       home: 'order',
       items: [
         { id: 'order', label: 'Pesan Vaksin' },
+        { id: 'view-stok', label: 'Dashboard Stok' },
+        { id: 'facility-usage', label: 'Pemakaian & Dosis Rusak' },
         { id: 'temperature', label: 'Pantau Suhu Kotak' },
         { id: 'shipments', label: 'Status Pengiriman' }
       ]

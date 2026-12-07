@@ -19,6 +19,8 @@ import { initAuthScreen } from './views/auth.js';
 import { renderApprovalsView } from './views/approvals.js';
 import { renderOverviewView } from './views/overview.js';
 import { renderInventoryView } from './views/inventory.js';
+import { renderFacilityUsageView } from './views/facilityUsage.js';
+import { renderStokDashboard } from './views/stockDashboard.js';
 import { renderOrderVaccinesView, getActiveOrderTab } from './views/orderVaccines.js';
 import { renderProcurementView } from './views/procurement.js';
 import { renderTemperatureMonitorView } from './views/temperatureMonitor.js';
@@ -110,6 +112,8 @@ function renderCurrentView() {
   if (view === 'approvals') return renderApprovalsView(container);
   if (view === 'overview') return renderOverviewView(container, navigateToView);
   if (view === 'inventory') return renderInventoryView(container);
+  if (view === 'facility-usage') return renderFacilityUsageView(container);
+  if (view === 'view-stok') return renderStokDashboard(container);
   if (view === 'order') return renderOrderVaccinesView(container);
   if (view === 'procurement') return renderProcurementView(container);
   if (view === 'temperature') return renderTemperatureMonitorView(container);
@@ -174,11 +178,15 @@ function showAuthScreen() {
     'sidebarRoleSummary',
     'notifListContainer',
     'printBastContainer',
+    'printDocumentContainer',
     'toastContainer'
   ];
   for (const elId of clearIds) {
     const el = document.getElementById(elId);
-    if (el) el.innerHTML = '';
+    if (el) {
+      el.innerHTML = '';
+      el.classList.remove('print-active');
+    }
   }
   const badgeEl = document.getElementById('userIdentityBadge');
   if (badgeEl) {
@@ -239,7 +247,7 @@ async function startAuthenticatedSession(user) {
         );
       }
       if (
-        ['temperature', 'overview', 'approvals', 'shipments', 'inventory'].includes(state.activeView) ||
+        ['temperature', 'overview', 'approvals', 'shipments', 'inventory', 'view-stok'].includes(state.activeView) ||
         (state.activeView === 'order' && getActiveOrderTab() === 'track')
       ) {
         renderCurrentView();
@@ -248,7 +256,7 @@ async function startAuthenticatedSession(user) {
     alarm_updated: async () => {
       await Promise.all([loadAlarmsAndSyncBanner(), loadNotifications()]);
       if (
-        ['temperature', 'overview', 'shipments', 'inventory', 'procurement'].includes(state.activeView) ||
+        ['temperature', 'overview', 'shipments', 'inventory', 'procurement', 'view-stok'].includes(state.activeView) ||
         (state.activeView === 'order' && getActiveOrderTab() === 'track')
       ) {
         renderCurrentView();
@@ -257,7 +265,7 @@ async function startAuthenticatedSession(user) {
     box_temp_updated: async () => {
       await loadAlarmsAndSyncBanner();
       if (
-        ['temperature', 'overview', 'shipments', 'inventory'].includes(state.activeView) ||
+        ['temperature', 'overview', 'shipments', 'inventory', 'view-stok'].includes(state.activeView) ||
         (state.activeView === 'order' && getActiveOrderTab() === 'track')
       ) {
         renderCurrentView();

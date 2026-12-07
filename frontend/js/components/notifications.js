@@ -78,6 +78,7 @@ export function renderNotificationsUI() {
           else if (state.user?.role === 'gudang') navigateCallback('inventory');
           else if (state.user?.role === 'puskesmas') navigateCallback('order');
         } else if (refType === 'purchase_order') {
+          state.selectedPoId = refId || null;
           navigateCallback('procurement');
         } else if (refType === 'shipment') {
           navigateCallback('shipments');

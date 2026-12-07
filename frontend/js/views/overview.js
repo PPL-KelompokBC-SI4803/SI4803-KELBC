@@ -58,7 +58,7 @@ export async function renderOverviewView(container, navigateFn) {
             <thead>
               <tr>
                 <th>Gudang &amp; Wilayah</th>
-                <th>Stok Siap Pakai</th>
+                <th>Stok &amp; Ruang Pendingin</th>
                 <th>Batch Aktif</th>
                 <th>Pesanan Siap Dikemas</th>
                 <th>Kotak Bermasalah</th>
@@ -66,14 +66,27 @@ export async function renderOverviewView(container, navigateFn) {
             </thead>
             <tbody>
               ${(warehouses || [])
-                .map(
-                  (w) => `
+                .map((w) => {
+                  const usedDoses = Number(w.used_doses ?? w.available_doses ?? 0);
+                  const reservedDoses = Number(w.reserved_doses ?? 0);
+                  const capDoses = Number(w.capacity_doses ?? 0);
+                  const remainingDoses = Number(
+                    w.remaining_capacity_doses ?? Math.max(0, capDoses - usedDoses - reservedDoses)
+                  );
+                  const occPct = Number(
+                    w.occupancy_pct ?? (capDoses > 0 ? Math.min(100, Math.round(((usedDoses + reservedDoses) / capDoses) * 100)) : 0)
+                  );
+                  return `
                   <tr>
                     <td>
                       <strong>${escapeHtml(w.name)}</strong>
                       <div class="stat-hint">${escapeHtml(w.region_name)} (${escapeHtml(w.code)})</div>
                     </td>
-                    <td><strong>${formatDoses(w.available_doses)}</strong></td>
+                    <td>
+                      <strong>${formatDoses(w.available_doses)}</strong>
+                      <div class="stat-hint">Ruang Pendingin: ${(usedDoses + reservedDoses).toLocaleString('id-ID')} / ${capDoses.toLocaleString('id-ID')} dosis (${occPct}%)</div>
+                      <div class="stat-hint">Terpesan: ${formatDoses(reservedDoses)} • Sisa: ${formatDoses(remainingDoses)}</div>
+                    </td>
                     <td>${w.active_batches} batch</td>
                     <td>${w.ready_to_pack_orders} pesanan</td>
                     <td>
@@ -82,8 +95,8 @@ export async function renderOverviewView(container, navigateFn) {
                       </span>
                     </td>
                   </tr>
-                `
-                )
+                `;
+                })
                 .join('')}
             </tbody>
           </table>

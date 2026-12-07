@@ -50,6 +50,17 @@ async function login(email, password = 'Password123!') {
   return r.body;
 }
 
+function todayInJakarta() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 async function run() {
   console.log('='.repeat(70));
   console.log('VAXCHAIN ID - PRODUCTION BACKEND API & ISOLATION TEST SUITE');
@@ -115,6 +126,60 @@ async function run() {
         assert.equal(res.user.role, expectedRole);
         tokens[key] = res.token;
       }
+    });
+
+    await test('Stock dashboard returns scoped warehouse/facility data and rejects cross-location access', async () => {
+      const warehouseStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.gudangSby
+      );
+      assert.equal(warehouseStock.status, 200);
+      assert.ok(warehouseStock.body.data.batches.every((batch) => batch.warehouse_id === 1));
+
+      const otherWarehouse = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=2',
+        null,
+        tokens.gudangSby
+      );
+      assert.equal(otherWarehouse.status, 403);
+
+      const facilityStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=facility&location_id=1',
+        null,
+        tokens.pkmWnk
+      );
+      assert.equal(facilityStock.status, 200);
+      assert.ok(facilityStock.body.data.batches.every((batch) => batch.facility_id === 1));
+
+      const otherFacility = await api(
+        'GET',
+        '/stock-dashboard?location_type=facility&location_id=2',
+        null,
+        tokens.pkmWnk
+      );
+      assert.equal(otherFacility.status, 403);
+
+      const provinceStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=all',
+        null,
+        tokens.dinkes1
+      );
+      assert.equal(provinceStock.status, 200);
+      assert.ok(provinceStock.body.data.locations.some((location) => location.name === 'UPTD Gudang Farmasi Surabaya'));
+      assert.ok(provinceStock.body.data.batches.length > 0);
+
+      const producerStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.prodBio
+      );
+      assert.equal(producerStock.status, 403);
     });
 
     // 4. Registration & Admin Approval Entity Enforcement
@@ -350,6 +415,102 @@ async function run() {
       }, tokens.pkmWnk);
       assert.equal(wnkBast.status, 201);
       assert.ok(wnkBast.body.data.bast.bast_number.startsWith('BAST-'));
+    });
+
+    await test('Puskesmas usage requires received facility stock and replaces same-day entries without double-counting', async () => {
+      const date = todayInJakarta();
+      const deniedList = await api('GET', `/facility-usage?date=${date}`, null, tokens.gudangSby);
+      assert.equal(deniedList.status, 403);
+      const deniedSave = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: 1,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.gudangSby);
+      assert.equal(deniedSave.status, 403);
+
+      const usageList = await api('GET', `/facility-usage?date=${date}`, null, tokens.pkmWnk);
+      assert.equal(usageList.status, 200);
+      const batch = usageList.body.data.batches.find((item) => item.received_doses > 1);
+      assert.ok(batch, 'Expected a batch from a completed, full BAST for Wonokromo');
+
+      const crossFacilitySave = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.pkmTbs);
+      assert.equal(crossFacilitySave.status, 403);
+
+      const futureDateSave = await api('POST', '/facility-usage', {
+        immunization_date: '2999-12-31',
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.pkmWnk);
+      assert.equal(futureDateSave.status, 400);
+
+      const missingReason = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 0,
+        wasted_doses: 1
+      }, tokens.pkmWnk);
+      assert.equal(missingReason.status, 400);
+
+      const created = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 9,
+        wasted_doses: 1,
+        wastage_reason: 'vial_pecah'
+      }, tokens.pkmWnk);
+      assert.equal(created.status, 201);
+      assert.equal(created.body.data.wastage_rate, 10);
+
+      const syncedDashboardMid = await api('GET', '/stock-dashboard?location_type=facility&location_id=1', null, tokens.pkmWnk);
+      assert.equal(syncedDashboardMid.status, 200);
+      const midBatchRow = syncedDashboardMid.body.data.batches.find((item) => item.id === batch.batch_id);
+      assert.ok(midBatchRow, 'Facility stock dashboard must reflect received BAST batches');
+      assert.equal(midBatchRow.quantity_doses, batch.received_doses - 10);
+
+      const replaced = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: batch.received_doses - 1,
+        wastage_reason: 'vial_pecah'
+      }, tokens.pkmWnk);
+      assert.equal(replaced.status, 200);
+      assert.equal(replaced.body.data.total_opened_doses, batch.received_doses);
+      assert.equal(
+        replaced.body.data.wastage_rate,
+        Number((((batch.received_doses - 1) / batch.received_doses) * 100).toFixed(2))
+      );
+
+      const overBalance = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: batch.received_doses + 1,
+        wasted_doses: 0
+      }, tokens.pkmWnk);
+      assert.equal(overBalance.status, 422);
+
+      const refreshed = await api('GET', `/facility-usage?date=${date}`, null, tokens.pkmWnk);
+      const savedRecords = refreshed.body.data.records.filter((record) => record.batch_id === batch.batch_id);
+      assert.equal(savedRecords.length, 1);
+      assert.equal(savedRecords[0].total_opened_doses, batch.received_doses);
+      assert.equal(
+        refreshed.body.data.batches.find((item) => item.batch_id === batch.batch_id).available_doses,
+        0
+      );
+
+      const syncedDashboardEnd = await api('GET', '/stock-dashboard?location_type=facility&location_id=1', null, tokens.dinkes1);
+      assert.equal(syncedDashboardEnd.status, 200);
+      assert.equal(
+        syncedDashboardEnd.body.data.batches.some((item) => item.id === batch.batch_id),
+        false
+      );
     });
 
     // 8. Simulator Breach, Targeted Notification Isolation & Quarantine Block
@@ -1889,7 +2050,7 @@ async function run() {
         SELECT COUNT(*) AS count FROM sqlite_master
         WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
       `).get().count;
-      assert.equal(coreTableCount, 21);
+      assert.equal(coreTableCount, 22);
 
       const warehouse = db.prepare(`
         SELECT warehouse_id FROM users
@@ -2014,6 +2175,273 @@ async function run() {
       assert.equal(stored.status, 'aktif');
       assert.equal(stored.resolution_action, 'Penggantian Ice-Pack');
       assert.equal(stored.resolution_notes, 'Bahan pendingin telah diganti.');
+    });
+
+    // 18. PBI 2 Region Filter on Users & PBI 17 Demand Summary + Target Fulfillment Date + Official Notice
+    await test('GET /api/users?region_id= filters by region with strict positive integer validation', async () => {
+      const sbyUsers = await api('GET', '/users?region_id=2', null, tokens.dinkes1);
+      assert.equal(sbyUsers.status, 200);
+      assert.ok(sbyUsers.body.data.length > 0);
+      assert.equal(
+        sbyUsers.body.data.every((u) => u.region_id === 2),
+        true,
+        'Filtered user list must only contain Surabaya (region_id = 2) accounts'
+      );
+
+      const invalidRegion = await api('GET', '/users?region_id=abc', null, tokens.dinkes1);
+      assert.equal(invalidRegion.status, 400);
+      assert.equal(invalidRegion.body.error_code, 'ERR_BAD_REQUEST');
+
+      const forbiddenNonDinkes = await api('GET', '/users?region_id=2', null, tokens.gudangSby);
+      assert.equal(forbiddenNonDinkes.status, 403);
+    });
+
+    await test('GET /api/purchase-orders/demand-summary enforces dinkes role and aggregates active Puskesmas orders', async () => {
+      for (const nonDinkesToken of [tokens.gudangSby, tokens.pkmWnk, tokens.prodBio]) {
+        const denied = await api('GET', '/purchase-orders/demand-summary?warehouse_id=1&manufacturer_id=1', null, nonDinkesToken);
+        assert.equal(denied.status, 403);
+      }
+
+      const badParam = await api('GET', '/purchase-orders/demand-summary?warehouse_id=abc', null, tokens.dinkes1);
+      assert.equal(badParam.status, 400);
+      assert.equal(badParam.body.error_code, 'ERR_BAD_REQUEST');
+
+      const summaryRes = await api('GET', '/purchase-orders/demand-summary?warehouse_id=1&manufacturer_id=1', null, tokens.dinkes1);
+      assert.equal(summaryRes.status, 200);
+      const items = summaryRes.body.data.items;
+      assert.ok(Array.isArray(items) && items.length > 0, 'Demand summary must list active vaccine requests');
+
+      const bcgSummary = items.find((i) => i.vaccine_id === 1);
+      assert.ok(bcgSummary, 'Demand summary for warehouse 1 / Bio Farma must include Vaksin BCG');
+      assert.ok(bcgSummary.total_requested_doses >= 700, 'BCG summary must aggregate PKM-WNK and PKM-TBS requests');
+      assert.ok(bcgSummary.order_count >= 2);
+      assert.ok(typeof bcgSummary.warehouse_available_doses === 'number');
+      assert.ok(typeof bcgSummary.in_transit_po_doses === 'number');
+      assert.ok(typeof bcgSummary.shortfall_doses === 'number');
+      assert.ok(typeof bcgSummary.suggested_order_doses === 'number');
+      assert.ok(
+        bcgSummary.facilities.some((f) => f.facility_name.includes('Wonokromo')) &&
+          bcgSummary.facilities.some((f) => f.facility_name.includes('Tambaksari')),
+        'BCG demand summary must include both Puskesmas Wonokromo and Puskesmas Tambaksari'
+      );
+    });
+
+    await test('POST /api/purchase-orders validates target_fulfillment_date and hydrates official_notice & demand_summary', async () => {
+      const invalidDateRes = await api(
+        'POST',
+        '/purchase-orders',
+        {
+          manufacturer_id: 1,
+          target_warehouse_id: 1,
+          target_fulfillment_date: '2026-02-30',
+          items: [{ vaccine_id: 1, requested_doses: 500 }]
+        },
+        tokens.dinkes1
+      );
+      assert.equal(invalidDateRes.status, 400);
+      assert.equal(invalidDateRes.body.error_code, 'ERR_BAD_REQUEST');
+
+      const createRes = await api(
+        'POST',
+        '/purchase-orders',
+        {
+          manufacturer_id: 1,
+          target_warehouse_id: 1,
+          target_fulfillment_date: '2026-12-28',
+          notes: 'Pengadaan uji Surat Pesanan Resmi PBI 17',
+          items: [{ vaccine_id: 1, requested_doses: 1200 }]
+        },
+        tokens.dinkes1
+      );
+      assert.equal(createRes.status, 201);
+      const po = createRes.body.data;
+      assert.equal(po.target_fulfillment_date, '2026-12-28');
+      assert.ok(po.manufacturer_email, 'Hydrated PO must expose manufacturer_email');
+      assert.ok(po.manufacturer_city, 'Hydrated PO must expose manufacturer_city');
+      assert.ok(po.target_warehouse_address, 'Hydrated PO must expose target_warehouse_address');
+      assert.ok(Array.isArray(po.demand_summary) && po.demand_summary.length === 1);
+      assert.equal(po.demand_summary[0].vaccine_id, 1);
+      assert.equal(po.official_notice.recipient_email, po.manufacturer_email);
+      assert.equal(po.official_notice.target_fulfillment_date, '2026-12-28');
+      assert.ok(po.official_notice.subject.includes(po.po_number));
+      assert.ok(po.official_notice.summary_text.includes('2026-12-28'));
+
+      const detailRes = await api('GET', `/purchase-orders/${po.id}`, null, tokens.prodBio);
+      assert.equal(detailRes.status, 200);
+      assert.equal(detailRes.body.data.target_fulfillment_date, '2026-12-28');
+      assert.equal(detailRes.body.data.official_notice.recipient_email, po.manufacturer_email);
+    });
+
+    // 19. PBI 18 Warehouse Cooling-Room Capacity Reservation, eta_time Validation & Over-Capacity Rejection (422)
+    await test('PBI 18 exposes warehouse capacity in catalog/overview, validates eta_time, reserves capacity across dispatch->receive, and blocks 422 on overflow', async () => {
+      const catRes = await api('GET', '/master/catalog', null, tokens.dinkes1);
+      assert.equal(catRes.status, 200);
+      const catSby = catRes.body.data.warehouses.find((w) => w.id === 1);
+      assert.ok(catSby, 'Catalog must include Surabaya warehouse');
+      assert.equal(typeof catSby.used_doses, 'number');
+      assert.equal(typeof catSby.reserved_doses, 'number');
+      assert.equal(typeof catSby.remaining_capacity_doses, 'number');
+      assert.equal(typeof catSby.occupancy_pct, 'number');
+
+      const ovBefore = await api('GET', '/overview', null, tokens.dinkes1);
+      assert.equal(ovBefore.status, 200);
+      const ovMlgBefore = ovBefore.body.data.warehouses.find((w) => w.id === 2);
+      assert.ok(ovMlgBefore, 'Overview must include Malang warehouse');
+      assert.equal(
+        ovMlgBefore.remaining_capacity_doses,
+        Math.max(0, ovMlgBefore.capacity_doses - ovMlgBefore.used_doses - ovMlgBefore.reserved_doses)
+      );
+
+      // Create PO for Bio Farma -> Malang (warehouse_id = 2)
+      const capPoRes = await api(
+        'POST',
+        '/purchase-orders',
+        {
+          manufacturer_id: 1,
+          target_warehouse_id: 2,
+          notes: 'Pengadaan uji PBI 18 kapasitas dan jam tiba',
+          items: [{ vaccine_id: 1, requested_doses: 1500 }]
+        },
+        tokens.dinkes1
+      );
+      assert.equal(capPoRes.status, 201);
+      const capPo = capPoRes.body.data;
+      assert.ok(capPo.target_warehouse_capacity, 'Hydrated PO must include target_warehouse_capacity');
+      assert.equal(capPo.target_warehouse_capacity.warehouse_id, 2);
+
+      const acceptRes = await api(
+        'PATCH',
+        `/purchase-orders/${capPo.id}/validate`,
+        { decision: 'accept', estimated_ready_date: '2026-12-22' },
+        tokens.prodBio
+      );
+      assert.equal(acceptRes.status, 200);
+
+      // Invalid eta_time -> 400 ERR_BAD_REQUEST
+      const badEtaRes = await api(
+        'POST',
+        `/purchase-orders/${capPo.id}/dispatch`,
+        {
+          box_code: `BOX-PBI18-BADETA-${Date.now().toString().slice(-4)}`,
+          courier_name: 'Armada Uji PBI 18',
+          vehicle_plate: 'N 1800 XX',
+          driver_phone: '081218001800',
+          eta_date: '2026-12-24',
+          eta_time: '25:99',
+          items: [
+            {
+              vaccine_id: 1,
+              batch_code: `MFG-BADETA-${Date.now().toString().slice(-4)}`,
+              expiry_date: '2027-10-01',
+              quantity_doses: 1500
+            }
+          ]
+        },
+        tokens.prodBio
+      );
+      assert.equal(badEtaRes.status, 400);
+      assert.equal(badEtaRes.body.error_code, 'ERR_BAD_REQUEST');
+
+      // Over-capacity dispatch (> remaining_capacity_doses) -> 422 ERR_DOMAIN_VALIDATION and rolls back cleanly
+      const overDoses = ovMlgBefore.remaining_capacity_doses + 500;
+      const overBoxCode = `BOX-PBI18-OVER-${Date.now().toString().slice(-4)}`;
+      const overCapRes = await api(
+        'POST',
+        `/purchase-orders/${capPo.id}/dispatch`,
+        {
+          box_code: overBoxCode,
+          courier_name: 'Armada Uji PBI 18',
+          vehicle_plate: 'N 1800 XX',
+          driver_phone: '081218001800',
+          eta_date: '2026-12-24',
+          eta_time: '14:30',
+          items: [
+            {
+              vaccine_id: 1,
+              batch_code: `MFG-OVER-${Date.now().toString().slice(-4)}`,
+              expiry_date: '2027-10-01',
+              quantity_doses: overDoses
+            }
+          ]
+        },
+        tokens.prodBio
+      );
+      assert.equal(overCapRes.status, 422);
+      assert.equal(overCapRes.body.error_code, 'ERR_DOMAIN_VALIDATION');
+      assert.equal(
+        db.prepare('SELECT id FROM cold_boxes WHERE box_code = ?').get(overBoxCode),
+        undefined,
+        'Over-capacity rollback must not persist newly created box'
+      );
+
+      // Valid dispatch with eta_time = '14:30' and 1500 doses -> 201 and increases reserved_doses by 1500
+      const okDispRes = await api(
+        'POST',
+        `/purchase-orders/${capPo.id}/dispatch`,
+        {
+          box_code: `BOX-PBI18-OK-${Date.now().toString().slice(-4)}`,
+          courier_name: 'Armada Uji PBI 18',
+          vehicle_plate: 'N 1801 XX',
+          driver_phone: '081218001801',
+          eta_date: '2026-12-24',
+          eta_time: '14:30',
+          items: [
+            {
+              vaccine_id: 1,
+              batch_code: `MFG-PBI18-${Date.now().toString().slice(-4)}`,
+              expiry_date: '2027-10-01',
+              quantity_doses: 1500
+            }
+          ]
+        },
+        tokens.prodBio
+      );
+      assert.equal(okDispRes.status, 201);
+      assert.equal(okDispRes.body.data.shipment.eta_time, '14:30');
+
+      const poAfterDisp = await api('GET', `/purchase-orders/${capPo.id}`, null, tokens.gudangMlg);
+      assert.equal(poAfterDisp.status, 200);
+      assert.equal(poAfterDisp.body.data.shipment.eta_time, '14:30');
+      assert.equal(
+        poAfterDisp.body.data.target_warehouse_capacity.reserved_doses,
+        ovMlgBefore.reserved_doses + 1500
+      );
+      assert.equal(
+        poAfterDisp.body.data.target_warehouse_capacity.remaining_capacity_doses,
+        ovMlgBefore.remaining_capacity_doses - 1500
+      );
+
+      const shipsMlg = await api('GET', '/shipments', null, tokens.gudangMlg);
+      const createdShip = shipsMlg.body.data.find((s) => s.id === okDispRes.body.data.shipment.id);
+      assert.ok(createdShip);
+      assert.equal(createdShip.eta_time, '14:30');
+
+      const mlgNotifs = await api('GET', '/notifications', null, tokens.gudangMlg);
+      const dispNotif = mlgNotifs.body.data.find(
+        (n) => n.reference_type === 'shipment' && n.reference_id === okDispRes.body.data.shipment.id
+      );
+      assert.ok(dispNotif);
+      assert.ok(dispNotif.message.includes('14:30'), 'Notification must include eta_time');
+
+      // Receive PO -> reserved_doses returns to previous baseline and used_doses increases by 1500
+      const recvRes = await api(
+        'POST',
+        `/purchase-orders/${capPo.id}/receive`,
+        {
+          arrival_temp_c: 4.1,
+          storage_location: 'Lemari Pendingin Malang 1',
+          condition_status: 'baik_lengkap',
+          notes: 'Diterima lengkap uji PBI 18'
+        },
+        tokens.gudangMlg
+      );
+      assert.equal(recvRes.status, 201);
+
+      const ovAfterRecv = await api('GET', '/overview', null, tokens.dinkes1);
+      const ovMlgAfter = ovAfterRecv.body.data.warehouses.find((w) => w.id === 2);
+      assert.equal(ovMlgAfter.reserved_doses, ovMlgBefore.reserved_doses);
+      assert.equal(ovMlgAfter.used_doses, ovMlgBefore.used_doses + 1500);
+      assert.equal(ovMlgAfter.remaining_capacity_doses, ovMlgBefore.remaining_capacity_doses - 1500);
     });
   } finally {
     if (server) {

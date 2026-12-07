@@ -48,6 +48,7 @@ db.pragma('foreign_keys = ON');
 db.pragma('busy_timeout = 5000');
 
 const ALL_TABLES_DROP_ORDER = [
+  'facility_usage_records',
   'notifications',
   'temperature_alarms',
   'temperature_logs',
@@ -210,6 +211,8 @@ function createSchema() {
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       status VARCHAR(32) NOT NULL DEFAULT 'menunggu_konfirmasi',
       estimated_ready_date TEXT,
+      target_fulfillment_date TEXT,
+      demand_summary_json TEXT,
       rejection_reason TEXT,
       notes TEXT,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -292,6 +295,7 @@ function createSchema() {
       status VARCHAR(32) NOT NULL DEFAULT 'siap_kirim',
       dispatched_at DATETIME,
       eta_date TEXT NOT NULL,
+      eta_time TEXT,
       arrived_at DATETIME,
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -361,6 +365,28 @@ function createSchema() {
       receiver_signature_data TEXT,
       courier_signature_data TEXT,
       signed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS facility_usage_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      facility_id INTEGER NOT NULL REFERENCES facilities(id),
+      batch_id INTEGER NOT NULL REFERENCES batches(id),
+      immunization_date TEXT NOT NULL,
+      administered_doses INTEGER NOT NULL CHECK(administered_doses >= 0),
+      wasted_doses INTEGER NOT NULL CHECK(wasted_doses >= 0),
+      wastage_reason VARCHAR(64),
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CHECK(administered_doses + wasted_doses > 0),
+      CHECK(
+        (wasted_doses = 0 AND wastage_reason IS NULL) OR
+        (wasted_doses > 0 AND wastage_reason IN (
+          'vial_pecah',
+          'sisa_vial_lewat_batas_waktu_vvm_berubah',
+          'suhu_kulkas_puskesmas_drop'
+        ))
+      ),
+      UNIQUE(facility_id, batch_id, immunization_date)
     );
 
     CREATE TABLE IF NOT EXISTS temperature_logs (
@@ -477,15 +503,34 @@ function ensurePbi11Columns() {
   }
 }
 
+function ensurePbi17Columns() {
+  const poColumns = db.prepare('PRAGMA table_info(purchase_orders)').all().map((column) => column.name);
+  if (!poColumns.includes('target_fulfillment_date')) {
+    db.exec('ALTER TABLE purchase_orders ADD COLUMN target_fulfillment_date TEXT');
+  }
+  if (!poColumns.includes('demand_summary_json')) {
+    db.exec('ALTER TABLE purchase_orders ADD COLUMN demand_summary_json TEXT');
+  }
+}
+
+function ensurePbi18Columns() {
+  const shipmentColumns = db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name);
+  if (!shipmentColumns.includes('eta_time')) {
+    db.exec('ALTER TABLE shipments ADD COLUMN eta_time TEXT');
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
-    console.log('[Database] Resetting/migrating to 21-table production schema...');
+    console.log('[Database] Resetting/migrating to 22-table production schema...');
     dropAllTables();
   }
   createSchema();
   addColdBoxSensorColumns();
   addBastSignatureColumns();
   ensurePbi11Columns();
+  ensurePbi17Columns();
+  ensurePbi18Columns();
 }
 
 module.exports = {
