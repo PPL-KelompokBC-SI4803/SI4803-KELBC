@@ -855,6 +855,7 @@ function openInboundBatchModal(refreshFn) {
       let scannerTimer = null;
       let scannerActive = false;
       let barcodeDetector = null;
+      let cameraSession = 0;
       const previousOverlayClick = modalHost?.onclick;
       let scannerOverlayClick = null;
 
@@ -862,7 +863,55 @@ function openInboundBatchModal(refreshFn) {
         if (scanStatus) scanStatus.textContent = message;
       };
 
+      const getCameraErrorMessage = (err) => {
+        switch (err?.name) {
+          case 'NotAllowedError':
+            return 'Izin kamera ditolak. Aktifkan di pengaturan browser/Windows.';
+          case 'NotFoundError':
+            return 'Kamera tidak ditemukan.';
+          case 'NotReadableError':
+            return 'Kamera sedang dipakai aplikasi lain (tutup Meet/Zoom).';
+          case 'SecurityError':
+            return 'Gunakan localhost atau HTTPS.';
+          default:
+            return 'Kamera tidak dapat digunakan pada perangkat ini.';
+        }
+      };
+
+      const getCameraStream = async () => {
+        const constraints = [
+          { video: { facingMode: { ideal: 'environment' } }, audio: false },
+          { video: true, audio: false }
+        ];
+        let lastError;
+
+        for (const constraint of constraints) {
+          try {
+            return await navigator.mediaDevices.getUserMedia(constraint);
+          } catch (err) {
+            lastError = err;
+            if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') throw err;
+          }
+        }
+
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const camera = devices.find((device) => device.kind === 'videoinput' && device.deviceId);
+          if (camera) {
+            return await navigator.mediaDevices.getUserMedia({
+              video: { deviceId: { exact: camera.deviceId } },
+              audio: false
+            });
+          }
+        } catch (err) {
+          lastError = err;
+        }
+
+        throw lastError || new Error('Kamera tidak ditemukan.');
+      };
+
       const stopCamera = () => {
+        cameraSession += 1;
         scannerActive = false;
         if (scannerTimer !== null) {
           window.clearTimeout(scannerTimer);
@@ -897,55 +946,56 @@ function openInboundBatchModal(refreshFn) {
       };
 
       const startCamera = async () => {
+        const session = ++cameraSession;
         const Detector = window.BarcodeDetector;
-        if (
-          !window.isSecureContext ||
-          !navigator.mediaDevices?.getUserMedia ||
-          typeof Detector !== 'function'
-        ) {
-          setScanStatus('Kamera tidak tersedia. Gunakan scanner USB atau tempel kode kemasan.');
+        if (!window.isSecureContext) {
+          setScanStatus('Gunakan localhost atau HTTPS.');
+          barcodeInput?.focus();
+          return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setScanStatus('Kamera tidak ditemukan.');
           barcodeInput?.focus();
           return;
         }
 
+        setScanStatus('Mengaktifkan kamera...');
+        barcodeDetector = null;
         try {
-          const availableFormats =
-            typeof Detector.getSupportedFormats === 'function'
-              ? await Detector.getSupportedFormats()
-              : ['code_128', 'data_matrix', 'qr_code'];
-          const formats = availableFormats.filter((format) =>
-            ['code_128', 'data_matrix', 'qr_code', 'ean_13', 'ean_8'].includes(format)
-          );
-          if (formats.length === 0) {
-            setScanStatus('Format barcode kamera tidak didukung. Gunakan scanner USB atau tempel kode kemasan.');
-            barcodeInput?.focus();
-            return;
+          if (typeof Detector === 'function') {
+            const availableFormats =
+              typeof Detector.getSupportedFormats === 'function'
+                ? await Detector.getSupportedFormats()
+                : ['code_128', 'data_matrix', 'qr_code'];
+            const formats = availableFormats.filter((format) =>
+              ['code_128', 'data_matrix', 'qr_code', 'ean_13', 'ean_8'].includes(format)
+            );
+            barcodeDetector = formats.length > 0 ? new Detector({ formats }) : null;
           }
 
-          barcodeDetector = new Detector({ formats });
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' } },
-            audio: false
-          });
-          if (!scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
+          const stream = await getCameraStream();
+          if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
             stream.getTracks().forEach((track) => track.stop());
             return;
           }
 
           scannerStream = stream;
+          scanVideo.playsInline = true;
+          scanVideo.muted = true;
           scanVideo.srcObject = stream;
           await scanVideo.play();
           scanVideo.classList.remove('hidden');
-          scannerActive = true;
-          setScanStatus('Arahkan kamera ke barcode kemasan.');
-          scanCameraFrame();
+          if (barcodeDetector) {
+            scannerActive = true;
+            setScanStatus('Arahkan kamera ke barcode kemasan.');
+            scanCameraFrame();
+          } else {
+            setScanStatus('Deteksi otomatis barcode tidak tersedia di browser ini. Gunakan input tempel.');
+          }
         } catch (err) {
+          if (session !== cameraSession) return;
           stopCamera();
-          const reason =
-            err.name === 'NotAllowedError'
-              ? 'Izin kamera ditolak.'
-              : 'Kamera tidak dapat digunakan pada perangkat ini.';
-          setScanStatus(`${reason} Gunakan scanner USB atau tempel kode kemasan.`);
+          setScanStatus(`${getCameraErrorMessage(err)} Gunakan scanner USB atau tempel kode kemasan.`);
           barcodeInput?.focus();
         }
       };

@@ -339,18 +339,39 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
 
     if (role === 'gudang' && viewId === 'inventory') {
       await page.evalJs(`(function() {
-        const devices = navigator.mediaDevices;
-        if (devices && devices.getUserMedia) {
-          Object.defineProperty(devices, 'getUserMedia', {
+        if (!navigator.mediaDevices) {
+          Object.defineProperty(navigator, 'mediaDevices', {
             configurable: true,
-            value: () => Promise.reject(Object.assign(new Error('No camera'), { name: 'NotFoundError' }))
+            value: { getUserMedia: () => Promise.resolve(new MediaStream()), enumerateDevices: () => Promise.resolve([]) }
           });
         }
+        Object.defineProperty(window, 'BarcodeDetector', { configurable: true, value: undefined });
+        window.__unsupportedDetectorStream = document.createElement('canvas').captureStream();
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+          configurable: true,
+          value: () => Promise.resolve(window.__unsupportedDetectorStream)
+        });
         document.getElementById('openInboundModalBtn').click();
       })()`);
       await waitForSelector(page, '#inbScanBarcodeBtn');
-      await page.evalJs(`document.getElementById('inbScanBarcodeBtn').click()`);
-      await waitForSelector(page, '#inbBarcodeScanPanel:not(.hidden)');
+      await page.evalJs(`(function() {
+        document.getElementById('inbBarcodeVideo').play = () => Promise.resolve();
+        document.getElementById('inbScanBarcodeBtn').click();
+      })()`);
+      await waitForSelector(page, '#inbBarcodeVideo:not(.hidden)');
+      const unsupportedDetector = await page.evalJs(`({
+        attached: document.getElementById('inbBarcodeVideo').srcObject === window.__unsupportedDetectorStream,
+        status: document.getElementById('inbBarcodeScanStatus').innerText
+      })`);
+      assert.equal(unsupportedDetector.attached, true, 'Camera preview must remain visible without BarcodeDetector');
+      assert.match(unsupportedDetector.status, /Deteksi otomatis barcode tidak tersedia.*input tempel/);
+      await page.evalJs(`document.getElementById('inbStopBarcodeBtn').click()`);
+      const stoppedUnsupportedStream = await page.evalJs(`({
+        hidden: document.getElementById('inbBarcodeVideo').classList.contains('hidden'),
+        trackState: window.__unsupportedDetectorStream.getTracks()[0]?.readyState
+      })`);
+      assert.equal(stoppedUnsupportedStream.hidden, true, 'Stopping the scanner must hide its video preview');
+      assert.equal(stoppedUnsupportedStream.trackState, 'ended', 'Stopping the scanner must stop camera tracks');
 
       await page.evalJs(`(function() {
         document.getElementById('inbBarcodeInput').value = 'not-a-valid-gs1-code';
@@ -381,6 +402,92 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
       })`);
       assert.equal(humanReadableBarcodeFields.lot, 'LOT-POL-2403-B', 'Parenthesized AI 10 must fill the batch number');
       assert.equal(humanReadableBarcodeFields.expiry, '2027-06-30', 'Parenthesized AI 17 must fill the expiry date');
+
+      await page.evalJs(`(function() {
+        window.__detectCalls = 0;
+        Object.defineProperty(window, 'BarcodeDetector', {
+          configurable: true,
+          value: class {
+            static getSupportedFormats() {
+              return Promise.resolve(['code_128']);
+            }
+            async detect(video) {
+              window.__detectedVideoElement = video === document.getElementById('inbBarcodeVideo');
+              window.__detectCalls += 1;
+              return window.__detectCalls > 1
+                ? [{ rawValue: ']C101095060001343521727063010LOT-CAM-2401-A' }]
+                : [];
+            }
+          }
+        });
+        window.__mockCameraStream = new MediaStream();
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+          configurable: true,
+          value: (constraints) => {
+            window.__cameraConstraints = constraints;
+            return Promise.resolve(window.__mockCameraStream);
+          }
+        });
+        document.getElementById('inbBarcodeVideo').play = () => Promise.resolve();
+        document.getElementById('inbScanBarcodeBtn').click();
+      })()`);
+      await waitForSelector(page, '#inbBarcodeVideo:not(.hidden)');
+      const livePreview = await page.evalJs(`({
+        attached: document.getElementById('inbBarcodeVideo').srcObject === window.__mockCameraStream,
+        videoFacingMode: window.__cameraConstraints?.video?.facingMode?.ideal,
+        detectedVideo: window.__detectedVideoElement
+      })`);
+      assert.equal(livePreview.attached, true, 'Camera stream must be attached to the live video preview');
+      assert.equal(livePreview.videoFacingMode, 'environment', 'Camera must prefer the environment camera without requiring it');
+      assert.equal(livePreview.detectedVideo, true, 'Barcode detection must process the live video element');
+      await sleep(350);
+      const realtimeScan = await page.evalJs(`({
+        calls: window.__detectCalls,
+        lot: document.getElementById('inbBatchCode').value
+      })`);
+      assert.ok(realtimeScan.calls > 1, 'Barcode detection must continue across video frames');
+      assert.equal(realtimeScan.lot, 'LOT-CAM-2401-A', 'Real-time camera detection must fill the batch number');
+
+      await page.evalJs(`(function() {
+        Object.defineProperty(window, 'BarcodeDetector', {
+          configurable: true,
+          value: class {
+            static getSupportedFormats() {
+              return Promise.resolve(['code_128']);
+            }
+          }
+        });
+        window.__cameraConstraintAttempts = [];
+        Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', {
+          configurable: true,
+          value: () => Promise.resolve([{ kind: 'videoinput', deviceId: 'laptop-webcam' }])
+        });
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+          configurable: true,
+          value: (constraints) => {
+            window.__cameraConstraintAttempts.push(constraints);
+            if (window.__cameraConstraintAttempts.length === 1) {
+              return Promise.reject(Object.assign(new Error('Constraint unavailable'), { name: 'OverconstrainedError' }));
+            }
+            if (window.__cameraConstraintAttempts.length === 2) {
+              return Promise.reject(Object.assign(new Error('No default camera'), { name: 'NotFoundError' }));
+            }
+            return Promise.reject(Object.assign(new Error('Webcam is busy'), { name: 'NotReadableError' }));
+          }
+        });
+        document.getElementById('inbScanBarcodeBtn').click();
+      })()`);
+      await sleep(100);
+      const nativeCameraError = await page.evalJs(`({
+        status: document.getElementById('inbBarcodeScanStatus').innerText,
+        attempts: window.__cameraConstraintAttempts
+      })`);
+      assert.match(nativeCameraError.status, /Kamera sedang dipakai aplikasi lain \(tutup Meet\/Zoom\)/);
+      assert.doesNotMatch(nativeCameraError.status, /Detail tidak tersedia/);
+      assert.equal(nativeCameraError.attempts.length, 3, 'Camera acquisition must try both generic constraints and the first camera device');
+      assert.equal(nativeCameraError.attempts[0].video.facingMode.ideal, 'environment');
+      assert.equal(nativeCameraError.attempts[1].video, true);
+      assert.equal(nativeCameraError.attempts[2].video.deviceId.exact, 'laptop-webcam');
       await page.evalJs(`document.getElementById('inbCancelBtn').click()`);
     }
 
