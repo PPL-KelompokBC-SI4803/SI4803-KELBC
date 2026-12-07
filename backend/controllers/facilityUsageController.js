@@ -45,8 +45,10 @@ function getReceivedBatches(facilityId) {
   return db.prepare(`
     SELECT
       b.id AS batch_id,
+      b.vaccine_id,
       b.batch_code,
       b.expiry_date,
+      b.status,
       v.name AS vaccine_name,
       SUM(ra.allocated_doses) AS received_doses
     FROM shipments s
@@ -76,9 +78,26 @@ function getReceivedBatches(facilityId) {
           AND bi.batch_id = ra.batch_id
           AND bi.status = 'diterima'
       )
-    GROUP BY b.id, b.batch_code, b.expiry_date, v.name
+    GROUP BY b.id, b.vaccine_id, b.batch_code, b.expiry_date, b.status, v.name
     ORDER BY b.expiry_date ASC, b.id ASC
   `).all(facilityId);
+}
+
+function getFacilityAvailableBatches(facilityId) {
+  const receivedBatches = getReceivedBatches(facilityId);
+  const usageTotals = db.prepare(`
+    SELECT
+      batch_id,
+      SUM(administered_doses + wasted_doses) AS used_doses
+    FROM facility_usage_records
+    WHERE facility_id = ?
+    GROUP BY batch_id
+  `).all(facilityId);
+  const usedByBatch = new Map(usageTotals.map((row) => [row.batch_id, row.used_doses]));
+  return receivedBatches.map((batch) => ({
+    ...batch,
+    available_doses: Math.max(0, batch.received_doses - (usedByBatch.get(batch.batch_id) || 0))
+  }));
 }
 
 function getWastageRate(administeredDoses, wastedDoses) {
@@ -121,16 +140,6 @@ function getDailyFacilityUsage(req, res) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Tanggal imunisasi tidak boleh di masa depan.');
   }
 
-  const receivedBatches = getReceivedBatches(facilityId);
-  const usageTotals = db.prepare(`
-    SELECT
-      batch_id,
-      SUM(administered_doses + wasted_doses) AS used_doses
-    FROM facility_usage_records
-    WHERE facility_id = ?
-    GROUP BY batch_id
-  `).all(facilityId);
-  const usedByBatch = new Map(usageTotals.map((row) => [row.batch_id, row.used_doses]));
   const records = db.prepare(`
     SELECT
       u.*,
@@ -143,15 +152,11 @@ function getDailyFacilityUsage(req, res) {
     ORDER BY b.batch_code ASC
   `).all(facilityId, date).map(withWastageRate);
   const recordsByBatch = new Map(records.map((record) => [record.batch_id, record]));
-  const batches = receivedBatches
-    .map((batch) => {
-      const availableDoses = batch.received_doses - (usedByBatch.get(batch.batch_id) || 0);
-      return {
-        ...batch,
-        available_doses: availableDoses,
-        current_date_record: recordsByBatch.get(batch.batch_id) || null
-      };
-    })
+  const batches = getFacilityAvailableBatches(facilityId)
+    .map((batch) => ({
+      ...batch,
+      current_date_record: recordsByBatch.get(batch.batch_id) || null
+    }))
     .filter((batch) => batch.available_doses > 0 || batch.current_date_record);
 
   return sendSuccess(res, 200, 'Rekap pemakaian harian berhasil dimuat.', {
@@ -289,5 +294,6 @@ function createOrUpdateFacilityUsage(req, res) {
 
 module.exports = {
   getDailyFacilityUsage,
-  createOrUpdateFacilityUsage
+  createOrUpdateFacilityUsage,
+  getFacilityAvailableBatches
 };

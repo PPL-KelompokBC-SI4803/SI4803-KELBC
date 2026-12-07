@@ -1126,17 +1126,79 @@ async function run() {
     assert.ok(bastCheck.printHtml.includes('BUKTI SERAH TERIMA (BAST) VAKSIN'));
     scanBannedText(bastCheck.printHtml, 'bastPrint');
 
+    // 3E-PBI16. Puskesmas Daily Usage & Wastage Recording + Stock Dashboard Sync
+    await pkmPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="view-stok"]').click()`);
+    await waitForSelector(pkmPage, '#view-stok .stock-metrics-grid');
+    const stockBeforeUsage = await pkmPage.evalJs(`document.querySelector('.stock-location-summary')?.innerText || ''`);
+    const matchBefore = stockBeforeUsage.match(/([\d.]+)\s+dosis tercatat/);
+    assert.ok(matchBefore, `Expected received doses on Puskesmas stock dashboard, got: ${stockBeforeUsage}`);
+    const dosesBeforeUsage = Number(matchBefore[1].replace(/\./g, ''));
+    assert.ok(dosesBeforeUsage >= 20, `Expected at least 20 received doses before usage, got ${dosesBeforeUsage}`);
+
+    await pkmPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="facility-usage"]').click()`);
+    await waitForSelector(pkmPage, '#facilityUsageForm');
+    const highWastagePreview = await pkmPage.evalJs(`(function() {
+      const batchSel = document.getElementById('usageBatch');
+      const opt = Array.from(batchSel.options).find((o) => o.value);
+      batchSel.value = opt.value;
+      batchSel.dispatchEvent(new Event('change'));
+      const adm = document.getElementById('administeredDoses');
+      const wst = document.getElementById('wastedDoses');
+      adm.value = '8';
+      adm.dispatchEvent(new Event('input'));
+      wst.value = '2';
+      wst.dispatchEvent(new Event('input'));
+      return {
+        rate: document.getElementById('wastageRate').innerText,
+        warningHidden: document.getElementById('wastageWarning').classList.contains('hidden'),
+        reasonHidden: document.getElementById('wastageReasonGroup').classList.contains('hidden')
+      };
+    })()`);
+    assert.equal(highWastagePreview.rate, '20.00%');
+    assert.equal(highWastagePreview.warningHidden, false, 'Wastage > 10% must show soft warning');
+    assert.equal(highWastagePreview.reasonHidden, false, 'Wastage > 0 must require wastage reason');
+
+    await pkmPage.evalJs(`(function() {
+      document.getElementById('wastageReason').value = 'vial_pecah';
+      document.getElementById('saveFacilityUsageBtn').click();
+    })()`);
+    await waitForSelector(pkmPage, '[data-edit-batch]');
+
+    await pkmPage.evalJs(`(function() {
+      document.querySelector('[data-edit-batch]').click();
+      const adm = document.getElementById('administeredDoses');
+      adm.value = '18';
+      adm.dispatchEvent(new Event('input'));
+      document.getElementById('saveFacilityUsageBtn').click();
+    })()`);
+    await sleep(600);
+    const updatedUsageCheck = await pkmPage.evalJs(`({
+      rowCount: document.querySelectorAll('.data-table tbody tr').length,
+      tableText: document.querySelector('.data-table tbody')?.innerText || ''
+    })`);
+    assert.equal(updatedUsageCheck.rowCount, 1, 'Updating same batch + date must replace without duplicate row');
+    assert.ok(updatedUsageCheck.tableText.includes('10.00%'), `Expected updated 10.00% rate, got: ${updatedUsageCheck.tableText}`);
+
+    await pkmPage.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="view-stok"]').click()`);
+    await waitForSelector(pkmPage, '#view-stok .stock-metrics-grid');
+    const stockAfterUsage = await pkmPage.evalJs(`document.querySelector('.stock-location-summary')?.innerText || ''`);
+    const matchAfter = stockAfterUsage.match(/([\d.]+)\s+dosis tercatat/);
+    assert.ok(matchAfter, `Expected updated doses on Puskesmas stock dashboard, got: ${stockAfterUsage}`);
+    const dosesAfterUsage = Number(matchAfter[1].replace(/\./g, ''));
+    assert.equal(dosesAfterUsage, dosesBeforeUsage - 20, 'Dashboard Stok must sync with recorded PBI 16 usage');
+
     // Test Puskesmas Kepanjen BAST with suhu_bermasalah -> quarantine + 1-click replacement order
     const kpjPage = await cdp.openContextPage(frontendUrl);
     await kpjPage.setViewport(1280, 800);
     await loginPage(kpjPage, 'puskesmas.kepanjen@malang.go.id');
+    await waitForSelector(kpjPage, '[data-order-tab="track"]');
     await kpjPage.evalJs(`document.querySelector('[data-order-tab="track"]').click()`);
-    await sleep(500);
+    await waitForSelector(kpjPage, '.btn-track-bast');
     await kpjPage.evalJs(`(function() {
       window.print = function() {};
       document.querySelector('.btn-track-bast').click();
     })()`);
-    await sleep(400);
+    await waitForSelector(kpjPage, '#bastArrivalTemp');
     await kpjPage.evalJs(`(function() {
       document.getElementById('bastArrivalTemp').value = '11.5';
       document.getElementById('bastCondition').value = 'suhu_bermasalah';

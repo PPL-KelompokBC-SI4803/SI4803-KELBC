@@ -67,11 +67,15 @@ function renderRecords(records) {
   `;
 }
 
+let facilityUsageRenderSeq = 0;
+
 export async function renderFacilityUsageView(container, selectedDate = getTodayInJakarta()) {
+  const seq = ++facilityUsageRenderSeq;
   container.innerHTML = '<div class="empty-state">Memuat batch dan rekap pemakaian...</div>';
 
   try {
     const response = await apiRequest(`/facility-usage?date=${encodeURIComponent(selectedDate)}`);
+    if (seq !== facilityUsageRenderSeq) return;
     const { date, batches, records } = response.data;
     const batchOptions = batches.map((batch) => {
       const currentRecord = batch.current_date_record;
@@ -179,9 +183,9 @@ export async function renderFacilityUsageView(container, selectedDate = getToday
 
       totalEl.textContent = formatDoses(total);
       rateEl.textContent = `${rate.toFixed(2)}%`;
-      balanceEl.textContent = editableBalance === undefined
-        ? 'Pilih batch'
-        : formatDoses(Number(editableBalance) - total);
+      const remaining = editableBalance === undefined ? null : Number(editableBalance) - total;
+      balanceEl.textContent = remaining === null ? 'Pilih batch' : formatDoses(remaining);
+      balanceEl.style.color = remaining !== null && remaining < 0 ? 'var(--danger-solid)' : '';
       reasonGroup.classList.toggle('hidden', wasted <= 0);
       reasonInput.required = wasted > 0;
       if (wasted <= 0) reasonInput.value = '';
@@ -251,6 +255,7 @@ export async function renderFacilityUsageView(container, selectedDate = getToday
 
     updatePreview();
   } catch (err) {
+    if (seq !== facilityUsageRenderSeq) return;
     container.innerHTML = `<div class="inline-alert danger" role="alert">${escapeHtml(err.message)}</div>`;
   }
 }

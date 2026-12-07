@@ -468,6 +468,12 @@ async function run() {
       assert.equal(created.status, 201);
       assert.equal(created.body.data.wastage_rate, 10);
 
+      const syncedDashboardMid = await api('GET', '/stock-dashboard?location_type=facility&location_id=1', null, tokens.pkmWnk);
+      assert.equal(syncedDashboardMid.status, 200);
+      const midBatchRow = syncedDashboardMid.body.data.batches.find((item) => item.id === batch.batch_id);
+      assert.ok(midBatchRow, 'Facility stock dashboard must reflect received BAST batches');
+      assert.equal(midBatchRow.quantity_doses, batch.received_doses - 10);
+
       const replaced = await api('POST', '/facility-usage', {
         immunization_date: date,
         batch_id: batch.batch_id,
@@ -497,6 +503,13 @@ async function run() {
       assert.equal(
         refreshed.body.data.batches.find((item) => item.batch_id === batch.batch_id).available_doses,
         0
+      );
+
+      const syncedDashboardEnd = await api('GET', '/stock-dashboard?location_type=facility&location_id=1', null, tokens.dinkes1);
+      assert.equal(syncedDashboardEnd.status, 200);
+      assert.equal(
+        syncedDashboardEnd.body.data.batches.some((item) => item.id === batch.batch_id),
+        false
       );
     });
 

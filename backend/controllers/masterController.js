@@ -2,6 +2,7 @@ const { db } = require('../config/database');
 const { sendError, sendSuccess } = require('../services/errors');
 const { hydrateBoxes } = require('../services/boxService');
 const { getAllWarehouseCapacities } = require('../services/capacityService');
+const { getFacilityAvailableBatches } = require('./facilityUsageController');
 
 function attachCapacityFields(warehouses, capacityMap) {
   return warehouses.map((w) => {
@@ -238,27 +239,47 @@ function getStockDashboard(req, res) {
       `)
       .all(...params);
   } else {
-    batches = db
+    const availableFacilityBatches = getFacilityAvailableBatches(selectedLocation.id)
+      .filter((batch) => batch.available_doses > 0)
+      .map((batch) => ({
+        id: batch.batch_id,
+        vaccine_id: batch.vaccine_id,
+        vaccine_name: batch.vaccine_name,
+        batch_code: batch.batch_code,
+        expiry_date: batch.expiry_date,
+        status: batch.status,
+        quantity_doses: batch.available_doses,
+        warehouse_id: null,
+        facility_id: selectedLocation.id,
+        box_code: null
+      }));
+
+    const quarantinedFacilityItems = db
       .prepare(`
         SELECT
           b.id, b.vaccine_id, v.name AS vaccine_name, b.batch_code,
-          b.expiry_date,
-          CASE
-            WHEN bi.status = 'terkarantina' OR cb.health_status = 'terkarantina' OR b.status = 'terkarantina'
-              THEN 'terkarantina'
-            ELSE b.status
-          END AS status,
+          b.expiry_date, 'terkarantina' AS status,
           bi.quantity_doses, NULL AS warehouse_id, cb.facility_id, cb.box_code
         FROM box_items bi
         JOIN cold_boxes cb ON cb.id = bi.box_id
         JOIN batches b ON b.id = bi.batch_id
         JOIN vaccines v ON v.id = bi.vaccine_id
         WHERE cb.facility_id = ?
-          AND cb.custody_type = 'facility'
-          AND bi.status IN ('di_dalam_kotak', 'terkarantina')
+          AND (
+            cb.custody_type = 'facility'
+            OR EXISTS (
+              SELECT 1 FROM bast_records br
+              WHERE br.shipment_id = cb.active_shipment_id AND br.facility_id = ?
+            )
+          )
+          AND (bi.status = 'terkarantina' OR cb.health_status = 'terkarantina')
         ORDER BY v.id ASC, b.expiry_date ASC, b.id ASC
       `)
-      .all(selectedLocation.id);
+      .all(selectedLocation.id, selectedLocation.id);
+
+    batches = [...availableFacilityBatches, ...quarantinedFacilityItems].sort(
+      (a, b) => a.vaccine_id - b.vaccine_id || String(a.expiry_date).localeCompare(String(b.expiry_date)) || a.id - b.id
+    );
   }
 
   const locations =
