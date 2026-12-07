@@ -391,8 +391,9 @@ function renderStockTab(host, batches, refreshFn) {
                   .slice()
                   .sort((a, b) => Number(b.id) - Number(a.id))
                   .slice(0, 10)
-                  .map(
-                    (b) => `
+                  .map((b) => {
+                    const st = BATCH_STATUS_MAP[b.status] || { label: b.status, badge: 'badge-neutral' };
+                    return `
                     <tr>
                       <td>${formatDateId(b.created_at)}</td>
                       <td><strong>${escapeHtml(b.batch_code)}</strong></td>
@@ -405,10 +406,13 @@ function renderStockTab(host, batches, refreshFn) {
                         <div class="stat-hint">${escapeHtml(b.storage_location)}</div>
                       </td>
                       <td><strong>${formatDoses(b.initial_quantity)}</strong></td>
-                      <td><span class="badge badge-safe">${formatTemp(b.arrival_temp_c)}</span></td>
+                      <td>
+                        <span class="badge badge-safe">${formatTemp(b.arrival_temp_c)}</span>
+                        <div style="margin-top:4px;"><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></div>
+                      </td>
                     </tr>
-                  `
-                  )
+                  `;
+                  })
                   .join('')}
               </tbody>
             </table>
