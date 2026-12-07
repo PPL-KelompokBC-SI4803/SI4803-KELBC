@@ -364,6 +364,21 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
     await page.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="' + ${JSON.stringify(viewId)} + '"]').click()`);
     await sleep(500);
 
+    if (viewId === 'view-stok') {
+      await waitForSelector(page, '#view-stok .stock-metrics-grid');
+      const stockDashboardCheck = await page.evalJs(`(function() {
+        const selector = document.getElementById('stockLocationSelect');
+        return {
+          options: selector ? selector.options.length : 0,
+          hasBreakdown: document.body.innerText.includes('Breakdown Stok per Jenis Vaksin'),
+          hasMetrics: document.querySelectorAll('.stock-metric-card').length === 4
+        };
+      })()`);
+      assert.ok(stockDashboardCheck.options > 0, 'Stock dashboard must offer an accessible location filter');
+      assert.equal(stockDashboardCheck.hasBreakdown, true, 'Stock dashboard must render the vaccine breakdown');
+      assert.equal(stockDashboardCheck.hasMetrics, true, 'Stock dashboard must render all four condition metrics');
+    }
+
     if (role === 'dinkes' && viewId === 'temperature') {
       await waitForSelector(page, '#temperatureTelemetryChart .telemetry-chart-svg');
       const telemetryCheck = await page.evalJs(`(function() {
@@ -572,6 +587,7 @@ async function run() {
         email: 'admin.dinkes@jatimprov.go.id',
         menus: [
           'Persetujuan Pesanan',
+          'Dashboard Stok',
           'Ringkasan Wilayah',
           'Stok & Kemas Kotak',
           'Pesanan ke Pabrik',
@@ -585,6 +601,7 @@ async function run() {
         email: 'gudang.surabaya@farmasi.id',
         menus: [
           'Stok & Kemas Kotak',
+          'Dashboard Stok',
           'Pesanan ke Pabrik',
           'Pantau Suhu Kotak',
           'Status Pengiriman'
@@ -595,6 +612,7 @@ async function run() {
         email: 'puskesmas.wonokromo@surabaya.go.id',
         menus: [
           'Pesan Vaksin',
+          'Dashboard Stok',
           'Pantau Suhu Kotak',
           'Status Pengiriman'
         ]

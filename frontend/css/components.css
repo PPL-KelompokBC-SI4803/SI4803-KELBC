@@ -458,6 +458,211 @@ textarea.form-control {
   margin-top: 4px;
 }
 
+.stock-dashboard {
+  --stock-safe: #059669;
+  --stock-watch: #0d9488;
+  --stock-near: #d97706;
+  --stock-critical: #dc2626;
+  --stock-quarantined: #fee2e2;
+}
+
+.stock-dashboard-header {
+  align-items: flex-end;
+}
+
+.stock-location-control {
+  display: grid;
+  gap: 6px;
+  min-width: min(100%, 280px);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.stock-location-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.stock-location-name {
+  color: var(--text-main);
+  font-weight: 700;
+}
+
+.stock-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.stock-metric-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-left: 4px solid var(--stock-safe);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.stock-metric-card.near {
+  border-left-color: var(--stock-near);
+}
+
+.stock-metric-card.critical,
+.stock-metric-card.quarantined {
+  border-left-color: var(--stock-critical);
+}
+
+.stock-metric-label {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.stock-metric-value {
+  margin-top: 7px;
+  color: var(--text-main);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.stock-metric-note,
+.stock-section-note {
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.stock-breakdown-card {
+  margin-bottom: 18px;
+}
+
+.stock-breakdown-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stock-breakdown-heading .card-title {
+  margin: 0;
+}
+
+.stock-breakdown-list {
+  display: grid;
+  gap: 18px;
+  margin-top: 20px;
+}
+
+.stock-breakdown-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 7px;
+  color: var(--text-main);
+  font-size: 13px;
+}
+
+.stock-breakdown-label span {
+  color: var(--text-muted);
+}
+
+.stock-bar-track {
+  display: flex;
+  width: 100%;
+  min-height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.stock-bar-segment {
+  min-width: 2px;
+  min-height: 10px;
+}
+
+.stock-bar-segment.safe {
+  background: var(--stock-safe);
+}
+
+.stock-bar-segment.watch {
+  background: var(--stock-watch);
+}
+
+.stock-bar-segment.near {
+  background: var(--stock-near);
+}
+
+.stock-bar-segment.critical {
+  background: var(--stock-critical);
+}
+
+.stock-bar-segment.quarantined {
+  background: var(--stock-quarantined);
+  box-shadow: inset 0 0 0 1px var(--stock-critical);
+}
+
+.stock-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-top: 20px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.stock-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stock-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--stock-safe);
+}
+
+.stock-legend i.watch {
+  background: var(--stock-watch);
+}
+
+.stock-legend i.near {
+  background: var(--stock-near);
+}
+
+.stock-legend i.critical {
+  background: var(--stock-critical);
+}
+
+.stock-legend i.quarantined {
+  background: var(--stock-quarantined);
+  box-shadow: inset 0 0 0 1px var(--stock-critical);
+}
+
+@media (max-width: 768px) {
+  .stock-dashboard-header {
+    align-items: stretch;
+  }
+
+  .stock-location-control {
+    min-width: 0;
+  }
+
+  .stock-location-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
 /* CARDS, TABS & TABLES */
 .card {
   background: var(--bg-surface);
