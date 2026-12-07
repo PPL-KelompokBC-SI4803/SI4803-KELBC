@@ -861,6 +861,12 @@ textarea.form-control {
   color: var(--info-text);
 }
 
+.inline-alert.warning {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+}
+
 /* E-COMMERCE CATALOG & CART */
 .ecommerce-layout {
   display: grid;

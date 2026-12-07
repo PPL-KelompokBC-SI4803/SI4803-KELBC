@@ -90,6 +90,7 @@ export function getRoleMenuConfig(role) {
       items: [
         { id: 'order', label: 'Pesan Vaksin' },
         { id: 'view-stok', label: 'Dashboard Stok' },
+        { id: 'facility-usage', label: 'Pemakaian & Dosis Rusak' },
         { id: 'temperature', label: 'Pantau Suhu Kotak' },
         { id: 'shipments', label: 'Status Pengiriman' }
       ]

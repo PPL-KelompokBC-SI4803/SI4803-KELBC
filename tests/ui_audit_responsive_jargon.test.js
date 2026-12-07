@@ -789,6 +789,7 @@ async function run() {
         menus: [
           'Pesan Vaksin',
           'Dashboard Stok',
+          'Pemakaian & Dosis Rusak',
           'Pantau Suhu Kotak',
           'Status Pengiriman'
         ]
