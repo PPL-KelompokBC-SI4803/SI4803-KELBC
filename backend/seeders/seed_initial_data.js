@@ -715,7 +715,7 @@ function seedDatabase({ reset = false } = {}) {
     );
   })();
 
-  console.log('[Seed] Database successfully initialized with 21 tables and multi-region seed data.');
+  console.log('[Seed] Database successfully initialized with 24 tables and multi-region seed data.');
 }
 
 if (require.main === module) {

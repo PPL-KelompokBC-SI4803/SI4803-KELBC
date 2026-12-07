@@ -50,6 +50,17 @@ async function login(email, password = 'Password123!') {
   return r.body;
 }
 
+function todayInJakarta() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 async function run() {
   console.log('='.repeat(70));
   console.log('VAXCHAIN ID - PRODUCTION BACKEND API & ISOLATION TEST SUITE');
@@ -115,6 +126,60 @@ async function run() {
         assert.equal(res.user.role, expectedRole);
         tokens[key] = res.token;
       }
+    });
+
+    await test('Stock dashboard returns scoped warehouse/facility data and rejects cross-location access', async () => {
+      const warehouseStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.gudangSby
+      );
+      assert.equal(warehouseStock.status, 200);
+      assert.ok(warehouseStock.body.data.batches.every((batch) => batch.warehouse_id === 1));
+
+      const otherWarehouse = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=2',
+        null,
+        tokens.gudangSby
+      );
+      assert.equal(otherWarehouse.status, 403);
+
+      const facilityStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=facility&location_id=1',
+        null,
+        tokens.pkmWnk
+      );
+      assert.equal(facilityStock.status, 200);
+      assert.ok(facilityStock.body.data.batches.every((batch) => batch.facility_id === 1));
+
+      const otherFacility = await api(
+        'GET',
+        '/stock-dashboard?location_type=facility&location_id=2',
+        null,
+        tokens.pkmWnk
+      );
+      assert.equal(otherFacility.status, 403);
+
+      const provinceStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=all',
+        null,
+        tokens.dinkes1
+      );
+      assert.equal(provinceStock.status, 200);
+      assert.ok(provinceStock.body.data.locations.some((location) => location.name === 'UPTD Gudang Farmasi Surabaya'));
+      assert.ok(provinceStock.body.data.batches.length > 0);
+
+      const producerStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.prodBio
+      );
+      assert.equal(producerStock.status, 403);
     });
 
     // 4. Registration & Admin Approval Entity Enforcement
@@ -350,6 +415,102 @@ async function run() {
       }, tokens.pkmWnk);
       assert.equal(wnkBast.status, 201);
       assert.ok(wnkBast.body.data.bast.bast_number.startsWith('BAST-'));
+    });
+
+    await test('Puskesmas usage requires received facility stock and replaces same-day entries without double-counting', async () => {
+      const date = todayInJakarta();
+      const deniedList = await api('GET', `/facility-usage?date=${date}`, null, tokens.gudangSby);
+      assert.equal(deniedList.status, 403);
+      const deniedSave = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: 1,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.gudangSby);
+      assert.equal(deniedSave.status, 403);
+
+      const usageList = await api('GET', `/facility-usage?date=${date}`, null, tokens.pkmWnk);
+      assert.equal(usageList.status, 200);
+      const batch = usageList.body.data.batches.find((item) => item.received_doses > 1);
+      assert.ok(batch, 'Expected a batch from a completed, full BAST for Wonokromo');
+
+      const crossFacilitySave = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.pkmTbs);
+      assert.equal(crossFacilitySave.status, 403);
+
+      const futureDateSave = await api('POST', '/facility-usage', {
+        immunization_date: '2999-12-31',
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.pkmWnk);
+      assert.equal(futureDateSave.status, 400);
+
+      const missingReason = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 0,
+        wasted_doses: 1
+      }, tokens.pkmWnk);
+      assert.equal(missingReason.status, 400);
+
+      const created = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 9,
+        wasted_doses: 1,
+        wastage_reason: 'vial_pecah'
+      }, tokens.pkmWnk);
+      assert.equal(created.status, 201);
+      assert.equal(created.body.data.wastage_rate, 10);
+
+      const syncedDashboardMid = await api('GET', '/stock-dashboard?location_type=facility&location_id=1', null, tokens.pkmWnk);
+      assert.equal(syncedDashboardMid.status, 200);
+      const midBatchRow = syncedDashboardMid.body.data.batches.find((item) => item.id === batch.batch_id);
+      assert.ok(midBatchRow, 'Facility stock dashboard must reflect received BAST batches');
+      assert.equal(midBatchRow.quantity_doses, batch.received_doses - 10);
+
+      const replaced = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: batch.received_doses - 1,
+        wastage_reason: 'vial_pecah'
+      }, tokens.pkmWnk);
+      assert.equal(replaced.status, 200);
+      assert.equal(replaced.body.data.total_opened_doses, batch.received_doses);
+      assert.equal(
+        replaced.body.data.wastage_rate,
+        Number((((batch.received_doses - 1) / batch.received_doses) * 100).toFixed(2))
+      );
+
+      const overBalance = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: batch.received_doses + 1,
+        wasted_doses: 0
+      }, tokens.pkmWnk);
+      assert.equal(overBalance.status, 422);
+
+      const refreshed = await api('GET', `/facility-usage?date=${date}`, null, tokens.pkmWnk);
+      const savedRecords = refreshed.body.data.records.filter((record) => record.batch_id === batch.batch_id);
+      assert.equal(savedRecords.length, 1);
+      assert.equal(savedRecords[0].total_opened_doses, batch.received_doses);
+      assert.equal(
+        refreshed.body.data.batches.find((item) => item.batch_id === batch.batch_id).available_doses,
+        0
+      );
+
+      const syncedDashboardEnd = await api('GET', '/stock-dashboard?location_type=facility&location_id=1', null, tokens.dinkes1);
+      assert.equal(syncedDashboardEnd.status, 200);
+      assert.equal(
+        syncedDashboardEnd.body.data.batches.some((item) => item.id === batch.batch_id),
+        false
+      );
     });
 
     // 8. Simulator Breach, Targeted Notification Isolation & Quarantine Block
@@ -1889,7 +2050,7 @@ async function run() {
         SELECT COUNT(*) AS count FROM sqlite_master
         WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
       `).get().count;
-      assert.equal(coreTableCount, 23);
+      assert.equal(coreTableCount, 24);
 
       const warehouse = db.prepare(`
         SELECT warehouse_id FROM users

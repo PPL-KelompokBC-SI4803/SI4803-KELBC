@@ -1,7 +1,8 @@
 const { db } = require('../config/database');
-const { sendSuccess } = require('../services/errors');
+const { sendError, sendSuccess } = require('../services/errors');
 const { hydrateBoxes } = require('../services/boxService');
 const { getAllWarehouseCapacities } = require('../services/capacityService');
+const { getFacilityAvailableBatches } = require('./facilityUsageController');
 
 function attachCapacityFields(warehouses, capacityMap) {
   return warehouses.map((w) => {
@@ -170,7 +171,162 @@ function getOverview(req, res) {
   });
 }
 
+function getStockDashboard(req, res) {
+  const user = req.user;
+  const locationType = String(req.query.location_type || '');
+  const locationId = String(req.query.location_id || '');
+
+  if (!['warehouse', 'facility'].includes(locationType)) {
+    return sendError(res, 400, 'ERR_INVALID_INPUT', 'Jenis lokasi dashboard stok tidak valid.');
+  }
+
+  let selectedLocation;
+  if (locationType === 'warehouse') {
+    if (user.role === 'puskesmas') {
+      return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Akun Puskesmas hanya dapat melihat stok fasilitasnya.');
+    }
+
+    if (locationId === 'all' && user.role === 'dinkes') {
+      selectedLocation = { id: 'all', name: 'Semua Gudang', region_name: '' };
+    } else {
+      const warehouseId = Number(locationId || user.warehouse_id);
+      if (!Number.isSafeInteger(warehouseId) || warehouseId <= 0) {
+        return sendError(res, 400, 'ERR_INVALID_INPUT', 'Gudang dashboard stok tidak valid.');
+      }
+      if (user.role === 'gudang' && warehouseId !== user.warehouse_id) {
+        return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda tidak dapat melihat stok gudang wilayah lain.');
+      }
+      selectedLocation = db
+        .prepare(`
+          SELECT w.id, w.name, reg.region_name
+          FROM warehouses w
+          JOIN regions reg ON reg.id = w.region_id
+          WHERE w.id = ?
+        `)
+        .get(warehouseId);
+      if (!selectedLocation) {
+        return sendError(res, 404, 'ERR_NOT_FOUND', 'Gudang dashboard stok tidak ditemukan.');
+      }
+    }
+  } else {
+    if (user.role === 'gudang') {
+      return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Akun Gudang hanya dapat melihat stok gudangnya.');
+    }
+    const facilityId = Number(locationId || user.facility_id);
+    if (!Number.isSafeInteger(facilityId) || facilityId <= 0) {
+      return sendError(res, 400, 'ERR_INVALID_INPUT', 'Fasilitas dashboard stok tidak valid.');
+    }
+    if (user.role === 'puskesmas' && facilityId !== user.facility_id) {
+      return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda tidak dapat melihat stok fasilitas lain.');
+    }
+    selectedLocation = db
+      .prepare(`
+        SELECT f.id, f.name, reg.region_name
+        FROM facilities f
+        JOIN regions reg ON reg.id = f.region_id
+        WHERE f.id = ?
+      `)
+      .get(facilityId);
+    if (!selectedLocation) {
+      return sendError(res, 404, 'ERR_NOT_FOUND', 'Fasilitas dashboard stok tidak ditemukan.');
+    }
+  }
+
+  let batches;
+  if (locationType === 'warehouse') {
+    const whereWarehouse = selectedLocation.id === 'all' ? '' : 'AND b.warehouse_id = ?';
+    const params = selectedLocation.id === 'all' ? [] : [selectedLocation.id];
+    batches = db
+      .prepare(`
+        SELECT
+          b.id, b.vaccine_id, v.name AS vaccine_name, b.batch_code,
+          b.expiry_date, b.status, b.available_quantity AS quantity_doses,
+          b.warehouse_id, NULL AS facility_id, NULL AS box_code
+        FROM batches b
+        JOIN vaccines v ON v.id = b.vaccine_id
+        WHERE (b.available_quantity > 0 OR b.status = 'terkarantina')
+          ${whereWarehouse}
+        ORDER BY v.id ASC, b.expiry_date ASC, b.id ASC
+      `)
+      .all(...params);
+  } else {
+    const availableFacilityBatches = getFacilityAvailableBatches(selectedLocation.id)
+      .filter((batch) => batch.available_doses > 0)
+      .map((batch) => ({
+        id: batch.batch_id,
+        vaccine_id: batch.vaccine_id,
+        vaccine_name: batch.vaccine_name,
+        batch_code: batch.batch_code,
+        expiry_date: batch.expiry_date,
+        status: batch.status,
+        quantity_doses: batch.available_doses,
+        warehouse_id: null,
+        facility_id: selectedLocation.id,
+        box_code: null
+      }));
+
+    const quarantinedFacilityItems = db
+      .prepare(`
+        SELECT
+          b.id, b.vaccine_id, v.name AS vaccine_name, b.batch_code,
+          b.expiry_date, 'terkarantina' AS status,
+          bi.quantity_doses, NULL AS warehouse_id, cb.facility_id, cb.box_code
+        FROM box_items bi
+        JOIN cold_boxes cb ON cb.id = bi.box_id
+        JOIN batches b ON b.id = bi.batch_id
+        JOIN vaccines v ON v.id = bi.vaccine_id
+        WHERE cb.facility_id = ?
+          AND (
+            cb.custody_type = 'facility'
+            OR EXISTS (
+              SELECT 1 FROM bast_records br
+              WHERE br.shipment_id = cb.active_shipment_id AND br.facility_id = ?
+            )
+          )
+          AND (bi.status = 'terkarantina' OR cb.health_status = 'terkarantina')
+        ORDER BY v.id ASC, b.expiry_date ASC, b.id ASC
+      `)
+      .all(selectedLocation.id, selectedLocation.id);
+
+    batches = [...availableFacilityBatches, ...quarantinedFacilityItems].sort(
+      (a, b) => a.vaccine_id - b.vaccine_id || String(a.expiry_date).localeCompare(String(b.expiry_date)) || a.id - b.id
+    );
+  }
+
+  const locations =
+    user.role === 'dinkes'
+      ? [
+          { id: 'all', type: 'warehouse', name: 'Semua Gudang', region_name: '' },
+          ...db
+            .prepare(`
+              SELECT w.id, 'warehouse' AS type, w.name, reg.region_name
+              FROM warehouses w
+              JOIN regions reg ON reg.id = w.region_id
+              ORDER BY w.id ASC
+            `)
+            .all(),
+          ...db
+            .prepare(`
+              SELECT f.id, 'facility' AS type, f.name, reg.region_name
+              FROM facilities f
+              JOIN regions reg ON reg.id = f.region_id
+              ORDER BY f.id ASC
+            `)
+            .all()
+        ]
+      : locationType === 'warehouse'
+        ? [{ ...selectedLocation, type: 'warehouse' }]
+        : [{ ...selectedLocation, type: 'facility' }];
+
+  return sendSuccess(res, 200, 'Ringkasan kondisi stok berhasil dimuat.', {
+    location: { ...selectedLocation, type: locationType },
+    locations,
+    batches
+  });
+}
+
 module.exports = {
   getCatalog,
-  getOverview
+  getOverview,
+  getStockDashboard
 };
