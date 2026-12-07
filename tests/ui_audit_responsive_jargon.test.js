@@ -2203,6 +2203,7 @@ async function run() {
     const shipsAfterSchedule = await dinkesPage.evalJs(`document.getElementById('viewContainer').innerText`);
     scanBannedText(shipsAfterSchedule, 'shipmentsAfterSchedule');
     assert.ok(shipsAfterSchedule.includes('Aman Sebelum Habis'));
+    assert.ok(shipsAfterSchedule.includes('Menunggu pengemasan gudang'));
     assert.ok(shipsAfterSchedule.includes('Truk Pendingin Box 01') || shipsAfterSchedule.includes('L 8821 AB'));
 
     await dinkesPage.reload();

@@ -22,11 +22,15 @@ import {
 import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
 import { openShipmentScheduleModal } from '../components/shipmentScheduleModal.js';
 
+let shipmentsRenderSeq = 0;
+
 export async function renderShipmentsView(container) {
+  const seq = ++shipmentsRenderSeq;
   container.innerHTML = '<div class="empty-state">Memuat data pengiriman, jadwal armada, dan bukti serah terima...</div>';
 
   try {
     const res = await apiRequest('/shipments');
+    if (seq !== shipmentsRenderSeq || state.activeView !== 'shipments') return;
     const shipments = res.data || [];
     const role = state.user?.role;
     const q = state.searchQuery.trim().toLowerCase();
@@ -139,9 +143,13 @@ export async function renderShipmentsView(container) {
                         `
                         : '';
 
+                      const hasPackedBoxes = (s.boxes || []).length > 0;
                       const canStartDispatch =
                         s.status === 'siap_kirim' &&
+                        (s.shipment_type !== 'gudang_ke_puskesmas' || hasPackedBoxes) &&
                         (role === 'dinkes' || (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas'));
+                      const awaitingPacking =
+                        s.status === 'siap_kirim' && s.shipment_type === 'gudang_ke_puskesmas' && !hasPackedBoxes;
 
                       const canEditSchedule =
                         role === 'dinkes' &&
@@ -154,9 +162,19 @@ export async function renderShipmentsView(container) {
                           (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas') ||
                           (role === 'produsen' && s.shipment_type === 'pabrik_ke_gudang'));
 
+                      const isPrimaryPuskesmasStop =
+                        role === 'puskesmas' &&
+                        s.shipment_type === 'gudang_ke_puskesmas' &&
+                        Number(s.facility_id) === Number(state.user?.facility_id);
+                      const isSecondaryRouteStop =
+                        role === 'puskesmas' &&
+                        s.shipment_type === 'gudang_ke_puskesmas' &&
+                        ['dalam_perjalanan', 'tiba'].includes(s.status) &&
+                        Number(s.facility_id) !== Number(state.user?.facility_id);
+
                       const canSignBast =
                         ['dalam_perjalanan', 'tiba'].includes(s.status) &&
-                        ((role === 'puskesmas' && s.shipment_type === 'gudang_ke_puskesmas') ||
+                        (isPrimaryPuskesmasStop ||
                           (role === 'gudang' && s.shipment_type === 'pabrik_ke_gudang'));
 
                       const hasScheduleDoc = Boolean(s.fleet_name || s.cooling_durability_hours || stops.length > 0);
@@ -199,12 +217,20 @@ export async function renderShipmentsView(container) {
                                 ? `<button type="button" class="btn btn-primary btn-ship-depart" data-ship-id="${s.id}">Berangkatkan Armada</button>`
                                 : ''
                               }
+                              ${awaitingPacking
+                                ? '<span class="stat-hint">Menunggu pengemasan gudang</span>'
+                                : ''
+                              }
                               ${canMarkArrived
                                 ? `<button type="button" class="btn btn-secondary btn-ship-arrived" data-ship-id="${s.id}">Tandai Sudah Tiba</button>`
                                 : ''
                               }
                               ${canSignBast
                                 ? `<button type="button" class="btn btn-primary btn-ship-bast" data-ship-id="${s.id}">Konfirmasi Terima &amp; Cetak Bukti</button>`
+                                : ''
+                              }
+                              ${isSecondaryRouteStop
+                                ? '<span class="badge badge-neutral">Titik Rute Lanjutan</span>'
                                 : ''
                               }
                               ${hasScheduleDoc
@@ -309,6 +335,7 @@ export async function renderShipmentsView(container) {
       });
     });
   } catch (err) {
+    if (seq !== shipmentsRenderSeq || state.activeView !== 'shipments') return;
     container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
   }
 }
@@ -415,6 +442,8 @@ function openShipmentDetailModal(s) {
     `;
   }
 
+  const hasScheduleDoc = Boolean(s.fleet_name || s.cooling_durability_hours || stops.length > 0);
+
   openModal({
     title: `Rincian Pengiriman ${s.shipment_code}`,
     bodyHtml: `
@@ -449,7 +478,7 @@ function openShipmentDetailModal(s) {
     footerHtml: `
       <button type="button" id="shipDetCloseBtn" class="btn btn-secondary">Tutup</button>
       <button type="button" id="shipDetPrintSjBtn" class="btn btn-secondary">Cetak Surat Jalan</button>
-      <button type="button" id="shipDetDispatchDocBtn" class="btn btn-secondary">Pratinjau Surat Tugas</button>
+      ${hasScheduleDoc ? '<button type="button" id="shipDetDispatchDocBtn" class="btn btn-secondary">Pratinjau Surat Tugas</button>' : ''}
       ${s.bast ? '<button type="button" id="shipDetPreviewBastBtn" class="btn btn-primary">Pratinjau &amp; Cetak Bukti</button>' : ''}
     `,
     onMount: () => {

@@ -2536,6 +2536,13 @@ async function run() {
       assert.equal(updSched.body.data.fleet_name, 'Truk Pendingin Box 01');
       assert.equal(updSched.body.data.target_arrival_at, '2026-12-07 11:00');
 
+      // Cannot depart an unpacked scheduled shipment before warehouse packs cold boxes -> 422
+      const prematureDepart = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'dalam_perjalanan'
+      }, tokens.dinkes1);
+      assert.equal(prematureDepart.status, 422);
+      assert.equal(prematureDepart.body.error_code, 'ERR_DOMAIN_VALIDATION');
+
       // Gudang packs and dispatches order -> merges cleanly into existing scheduled shipment
       const fefoPrev = await api('POST', `/requisitions/${ordId}/fefo-preview`, null, tokens.gudangSby);
       assert.equal(fefoPrev.status, 200);
@@ -2563,6 +2570,27 @@ async function run() {
       assert.equal(mergedDisp.status, 201, `Unexpected pack-and-dispatch response: ${JSON.stringify(mergedDisp.body)}`);
       assert.equal(mergedDisp.body.data.id, ship.id);
       assert.equal(mergedDisp.body.data.status, 'dalam_perjalanan');
+
+      // Secondary route stop (PKM Tambaksari) cannot sign BAST -> 403, primary stop (PKM Wonokromo) can -> 201
+      const tbsBastDenied = await api('POST', `/shipments/${ship.id}/bast`, {
+        receiver_name: 'Petugas Tambaksari',
+        condition_status: 'baik_lengkap',
+        arrival_temp_c: 4.5
+      }, tokens.pkmTbs);
+      assert.equal(tbsBastDenied.status, 403);
+      assert.equal(tbsBastDenied.body.error_code, 'ERR_FORBIDDEN_SCOPE');
+
+      const wnkBastOk = await api('POST', `/shipments/${ship.id}/bast`, {
+        receiver_name: 'Petugas Wonokromo',
+        condition_status: 'baik_lengkap',
+        arrival_temp_c: 4.5
+      }, tokens.pkmWnk);
+      assert.equal(wnkBastOk.status, 201);
+
+      const completedShip = await api('GET', `/shipments/${ship.id}`, null, tokens.dinkes1);
+      assert.equal(completedShip.status, 200);
+      assert.equal(completedShip.body.data.status, 'diterima_bast');
+      assert.ok(completedShip.body.data.route_stops.every((st) => st.status === 'selesai'));
     });
   } finally {
     if (server) {

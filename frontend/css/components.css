@@ -1361,6 +1361,10 @@ textarea.form-control {
   gap: 14px;
 }
 
+.modal-body > * {
+  flex-shrink: 0;
+}
+
 .modal-footer {
   padding: 14px 20px;
   background: var(--bg-muted);

@@ -578,6 +578,30 @@ function ensurePbi13Columns() {
   }
 }
 
+function ensurePbi13FleetSeed() {
+  const fleetCount = db.prepare('SELECT COUNT(*) AS cnt FROM fleet_vehicles').get().cnt;
+  if (fleetCount > 0) return;
+
+  const warehouseIds = new Set(db.prepare('SELECT id FROM warehouses').all().map((w) => w.id));
+  const defaults = [
+    [1, 'ARM-SBY-01', 'Truk Pendingin Box 01', 'L 8821 AB', 'Agus Setiawan', '081234560099', 'Pendingin Aktif Kendaraan (24 Jam)', 24.0, 1],
+    [2, 'ARM-SBY-02', 'Truk Pendingin Box 02', 'L 9045 CD', 'Slamet Riyadi', '081234560122', 'Kotak Gel Pendingin (12 Jam)', 12.0, 1],
+    [3, 'ARM-MLG-01', 'Mobil Vaksin Lapangan 01', 'N 9124 AB', 'Bambang Sutrisno', '081234567801', 'Kotak Gel Pendingin (12 Jam)', 12.0, 2],
+    [4, 'ARM-JBR-01', 'Mobil Vaksin Lapangan 02', 'P 8812 CD', 'Eko Prasetyo', '081234567802', 'Kotak Es Pasif (8 Jam)', 8.0, 3]
+  ];
+  const insertFleet = db.prepare(`
+    INSERT OR IGNORE INTO fleet_vehicles (
+      id, code, name, vehicle_plate, default_driver_name, default_driver_phone,
+      cooling_type, cooling_durability_hours, warehouse_id, is_active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `);
+  for (const row of defaults) {
+    if (warehouseIds.has(row[8])) {
+      insertFleet.run(...row);
+    }
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 24-table production schema...');
@@ -590,6 +614,7 @@ function initDb({ forceReset = false } = {}) {
   ensurePbi17Columns();
   ensurePbi18Columns();
   ensurePbi13Columns();
+  ensurePbi13FleetSeed();
 }
 
 module.exports = {

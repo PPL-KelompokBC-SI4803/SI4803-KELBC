@@ -328,6 +328,19 @@ function updateShipmentStatus(req, res) {
   if (shipment.status === 'tiba' && nextStatus === 'dalam_perjalanan') {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Status pengiriman yang sudah tiba tidak dapat dikembalikan.');
   }
+  if (nextStatus === 'dalam_perjalanan' && shipment.shipment_type === 'gudang_ke_puskesmas') {
+    const packedCount = db
+      .prepare('SELECT COUNT(*) AS cnt FROM shipment_boxes WHERE shipment_id = ?')
+      .get(id).cnt;
+    if (packedCount === 0) {
+      return sendError(
+        res,
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        'Pengiriman belum memiliki kotak vaksin yang dikemas. Petugas gudang harus menyiapkan dan mengemas kotak terlebih dahulu.'
+      );
+    }
+  }
 
   let createdNotifs = [];
   db.transaction(() => {
@@ -794,6 +807,12 @@ function createBast(req, res) {
       SET status = ?, arrived_at = COALESCE(arrived_at, CURRENT_TIMESTAMP)
       WHERE id = ?
     `).run(isQuarantined ? 'terkarantina' : 'diterima_bast', shipment.id);
+
+    db.prepare(`
+      UPDATE shipment_route_stops
+      SET status = ?
+      WHERE shipment_id = ?
+    `).run(isQuarantined ? 'terkarantina' : 'selesai', shipment.id);
 
     if (shipment.requisition_id) {
       db.prepare(`
@@ -1290,6 +1309,14 @@ function updateShipmentSchedule(req, res) {
   const existing = db.prepare('SELECT * FROM shipments WHERE id = ?').get(id);
   if (!existing) {
     return sendError(res, 404, 'ERR_NOT_FOUND', 'Data pengiriman tidak ditemukan.');
+  }
+  if (existing.shipment_type !== 'gudang_ke_puskesmas') {
+    return sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      'Penjadwalan armada rute logistik hanya berlaku untuk pengiriman gudang ke Puskesmas.'
+    );
   }
   if (['diterima_bast', 'terkarantina'].includes(existing.status)) {
     return sendError(
