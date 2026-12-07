@@ -19,6 +19,7 @@ import { initAuthScreen } from './views/auth.js';
 import { renderApprovalsView } from './views/approvals.js';
 import { renderOverviewView } from './views/overview.js';
 import { renderInventoryView } from './views/inventory.js';
+import { renderFacilityUsageView } from './views/facilityUsage.js';
 import { renderOrderVaccinesView, getActiveOrderTab } from './views/orderVaccines.js';
 import { renderProcurementView } from './views/procurement.js';
 import { renderTemperatureMonitorView } from './views/temperatureMonitor.js';
@@ -110,6 +111,7 @@ function renderCurrentView() {
   if (view === 'approvals') return renderApprovalsView(container);
   if (view === 'overview') return renderOverviewView(container, navigateToView);
   if (view === 'inventory') return renderInventoryView(container);
+  if (view === 'facility-usage') return renderFacilityUsageView(container);
   if (view === 'order') return renderOrderVaccinesView(container);
   if (view === 'procurement') return renderProcurementView(container);
   if (view === 'temperature') return renderTemperatureMonitorView(container);

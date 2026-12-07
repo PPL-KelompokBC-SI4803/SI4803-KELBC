@@ -48,6 +48,7 @@ db.pragma('foreign_keys = ON');
 db.pragma('busy_timeout = 5000');
 
 const ALL_TABLES_DROP_ORDER = [
+  'facility_usage_records',
   'notifications',
   'temperature_alarms',
   'temperature_logs',
@@ -366,6 +367,28 @@ function createSchema() {
       signed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS facility_usage_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      facility_id INTEGER NOT NULL REFERENCES facilities(id),
+      batch_id INTEGER NOT NULL REFERENCES batches(id),
+      immunization_date TEXT NOT NULL,
+      administered_doses INTEGER NOT NULL CHECK(administered_doses >= 0),
+      wasted_doses INTEGER NOT NULL CHECK(wasted_doses >= 0),
+      wastage_reason VARCHAR(64),
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CHECK(administered_doses + wasted_doses > 0),
+      CHECK(
+        (wasted_doses = 0 AND wastage_reason IS NULL) OR
+        (wasted_doses > 0 AND wastage_reason IN (
+          'vial_pecah',
+          'sisa_vial_lewat_batas_waktu_vvm_berubah',
+          'suhu_kulkas_puskesmas_drop'
+        ))
+      ),
+      UNIQUE(facility_id, batch_id, immunization_date)
+    );
+
     CREATE TABLE IF NOT EXISTS temperature_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       box_id INTEGER NOT NULL REFERENCES cold_boxes(id),
@@ -499,7 +522,7 @@ function ensurePbi18Columns() {
 
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
-    console.log('[Database] Resetting/migrating to 21-table production schema...');
+    console.log('[Database] Resetting/migrating to 22-table production schema...');
     dropAllTables();
   }
   createSchema();

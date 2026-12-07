@@ -595,6 +595,7 @@ async function run() {
         email: 'puskesmas.wonokromo@surabaya.go.id',
         menus: [
           'Pesan Vaksin',
+          'Pemakaian & Dosis Rusak',
           'Pantau Suhu Kotak',
           'Status Pengiriman'
         ]
