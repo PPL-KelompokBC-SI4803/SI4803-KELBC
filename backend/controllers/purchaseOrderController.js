@@ -12,6 +12,8 @@ const {
   emitCreatedNotifications,
   getApprovedUserIdsByFilter
 } = require('../services/notificationService');
+const { resolveUniqueFleet } = require('../services/fleetService');
+const { evaluateCoolingHoldSchedule, saveShipmentRouteStops } = require('../services/routeScheduleService');
 const sseHub = require('../services/sseHub');
 
 function hydratePOs(rows) {
@@ -416,6 +418,7 @@ function dispatchPurchaseOrder(req, res) {
   const vehiclePlate = typeof body.vehicle_plate === 'string' ? body.vehicle_plate.trim().toUpperCase() : '';
   const driverPhone = typeof body.driver_phone === 'string' ? body.driver_phone.trim() : '';
   const etaDate = typeof body.eta_date === 'string' ? body.eta_date.trim() : '';
+  const routeName = typeof body.route_name === 'string' ? body.route_name.trim() : '';
 
   if (!courierName || !vehiclePlate || !driverPhone || !etaDate || !/^\d{4}-\d{2}-\d{2}$/.test(etaDate)) {
     return sendError(
@@ -425,6 +428,13 @@ function dispatchPurchaseOrder(req, res) {
       'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba (YYYY-MM-DD).'
     );
   }
+
+  const scheduleMeta = evaluateCoolingHoldSchedule({
+    scheduledDepartureAt: body.scheduled_departure_at,
+    etaDate,
+    coolingHoldHours: body.cooling_hold_hours,
+    enforceHoldLimit: Boolean(body.enforce_hold_limit)
+  });
 
   if (!Array.isArray(body.items) || body.items.length === 0) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Daftar batch vaksin yang dikirim wajib diisi.');
@@ -565,15 +575,26 @@ function dispatchPurchaseOrder(req, res) {
       grp.existingItemsCount = existingItems.length;
     }
 
-    // Create shipment
+    // Create shipment with guaranteed unique courier & plate
+    const uniqueFleet = resolveUniqueFleet(db, {
+      courierName,
+      vehiclePlate,
+      driverPhone,
+      type: 'produsen',
+      warehouseId: po.target_warehouse_id,
+      manufacturerId: po.manufacturer_id
+    });
+
     const shipmentCode = generateNextCode('KRM');
+    const defaultRouteName = routeName || `${po.manufacturer_name} → ${po.target_warehouse_name}`;
     const shipInfo = db
       .prepare(`
         INSERT INTO shipments (
           shipment_code, delivery_note_number, shipment_type,
           po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
-          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date, created_by_user_id
-        ) VALUES (?, ?, 'pabrik_ke_gudang', ?, NULL, ?, ?, ?, NULL, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?)
+          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date,
+          scheduled_departure_at, cooling_hold_hours, route_name, created_by_user_id
+        ) VALUES (?, ?, 'pabrik_ke_gudang', ?, NULL, ?, ?, ?, NULL, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)
       `)
       .run(
         shipmentCode,
@@ -582,13 +603,22 @@ function dispatchPurchaseOrder(req, res) {
         po.target_region_id,
         po.manufacturer_id,
         po.target_warehouse_id,
-        courierName,
-        vehiclePlate,
-        driverPhone,
+        uniqueFleet.courierName,
+        uniqueFleet.vehiclePlate,
+        uniqueFleet.driverPhone,
         etaDate,
+        scheduleMeta.scheduledDepartureAt,
+        scheduleMeta.coolingHoldHours,
+        defaultRouteName,
         user.id
       );
     const shipmentId = shipInfo.lastInsertRowid;
+
+    saveShipmentRouteStops(db, shipmentId, body.route_stops, {
+      warehouse_id: po.target_warehouse_id,
+      stop_label: po.target_warehouse_name,
+      estimated_arrival_at: etaDate
+    });
 
     const insertTransitBatch = db.prepare(`
       INSERT INTO batches (

@@ -80,6 +80,7 @@ export const PO_STATUS_MAP = {
 export const SHIPMENT_STATUS_MAP = {
   siap_kirim: { label: 'Siap Dikirim', badge: 'badge-neutral' },
   dalam_perjalanan: { label: 'Sedang Dikirim', badge: 'badge-info' },
+  terlambat: { label: 'Terlambat', badge: 'badge-warn' },
   tiba: { label: 'Sudah Tiba', badge: 'badge-safe' },
   diterima_bast: { label: 'Selesai Diterima', badge: 'badge-safe' },
   terkarantina: { label: 'Dikarantina', badge: 'badge-danger' }
@@ -107,4 +108,87 @@ export function getBoxHealthBadge(box) {
     return { label: 'Bahaya: Suhu Terlalu Dingin', badge: 'badge-danger' };
   }
   return { label: 'Suhu Aman', badge: 'badge-safe' };
+}
+
+export const FLEET_COURIER_CATALOG = [
+  // Gudang Surabaya (warehouse_id: 1)
+  { scope: 'wh_1', courier_name: 'Agus Setiawan', vehicle_plate: 'L 8821 AB', driver_phone: '081234560099' },
+  { scope: 'wh_1', courier_name: 'Fajar Nugroho', vehicle_plate: 'L 9042 CD', driver_phone: '081234560101' },
+  { scope: 'wh_1', courier_name: 'Dedi Kurniawan', vehicle_plate: 'L 9318 EF', driver_phone: '081234560102' },
+  { scope: 'wh_1', courier_name: 'Wahyu Hidayat', vehicle_plate: 'L 9574 GH', driver_phone: '081234560103' },
+  { scope: 'wh_1', courier_name: 'Surya Pratama', vehicle_plate: 'L 9721 JK', driver_phone: '081234560104' },
+  // Gudang Malang (warehouse_id: 2)
+  { scope: 'wh_2', courier_name: 'Bambang Sutrisno', vehicle_plate: 'N 9124 AB', driver_phone: '081234567801' },
+  { scope: 'wh_2', courier_name: 'Hendra Gunawan', vehicle_plate: 'N 8412 CD', driver_phone: '081334560201' },
+  { scope: 'wh_2', courier_name: 'Rendra Saputra', vehicle_plate: 'N 8659 EF', driver_phone: '081334560202' },
+  { scope: 'wh_2', courier_name: 'Ilham Permana', vehicle_plate: 'N 8930 GH', driver_phone: '081334560203' },
+  // Gudang Jember (warehouse_id: 3)
+  { scope: 'wh_3', courier_name: 'Eko Prasetyo', vehicle_plate: 'P 8812 CD', driver_phone: '081234567802' },
+  { scope: 'wh_3', courier_name: 'Taufik Rahman', vehicle_plate: 'P 9145 EF', driver_phone: '081534560301' },
+  { scope: 'wh_3', courier_name: 'Bayu Wibisono', vehicle_plate: 'P 9382 GH', driver_phone: '081534560302' },
+  { scope: 'wh_3', courier_name: 'Arif Budiman', vehicle_plate: 'P 9604 JK', driver_phone: '081534560303' },
+  // Pabrik Bio Farma (manufacturer_id: 1)
+  { scope: 'mfg_1', courier_name: 'Rudi Hartono', vehicle_plate: 'D 9045 BF', driver_phone: '081200008899' },
+  { scope: 'mfg_1', courier_name: 'Darmawan Putra', vehicle_plate: 'D 9182 BG', driver_phone: '081200008901' },
+  { scope: 'mfg_1', courier_name: 'Andika Mahendra', vehicle_plate: 'D 9340 BH', driver_phone: '081200008902' },
+  // Pabrik Kimia Farma (manufacturer_id: 2)
+  { scope: 'mfg_2', courier_name: 'Slamet Wahyudi', vehicle_plate: 'B 9128 KF', driver_phone: '081300007701' },
+  { scope: 'mfg_2', courier_name: 'Haryo Susanto', vehicle_plate: 'B 9274 KG', driver_phone: '081300007702' },
+  { scope: 'mfg_2', courier_name: 'Teguh Santoso', vehicle_plate: 'B 9416 KH', driver_phone: '081300007703' }
+];
+
+export function getUsedFleetSets(existingShipments = []) {
+  const usedCouriers = new Set();
+  const usedPlates = new Set();
+  for (const s of existingShipments || []) {
+    if (s?.courier_name) usedCouriers.add(String(s.courier_name).trim().toLowerCase());
+    if (s?.vehicle_plate) usedPlates.add(String(s.vehicle_plate).trim().toUpperCase());
+  }
+  return { usedCouriers, usedPlates };
+}
+
+export function pickUniqueCourierAssignment(existingShipments = [], options = {}) {
+  const { type = 'gudang', warehouseId = 1, manufacturerId = 1 } = options;
+  const preferredScope = type === 'produsen' ? `mfg_${manufacturerId || 1}` : `wh_${warehouseId || 1}`;
+  const { usedCouriers, usedPlates } = getUsedFleetSets(existingShipments);
+
+  const prioritized = [
+    ...FLEET_COURIER_CATALOG.filter((f) => f.scope === preferredScope),
+    ...FLEET_COURIER_CATALOG.filter((f) => f.scope !== preferredScope)
+  ];
+
+  const available = prioritized.find(
+    (f) => !usedCouriers.has(f.courier_name.toLowerCase()) && !usedPlates.has(f.vehicle_plate.toUpperCase())
+  );
+  if (available) {
+    return { ...available };
+  }
+
+  // Fallback generator guaranteed distinct from all existing shipments
+  const platePrefix =
+    type === 'produsen'
+      ? (Number(manufacturerId) === 2 ? 'B' : 'D')
+      : (Number(warehouseId) === 2 ? 'N' : Number(warehouseId) === 3 ? 'P' : 'L');
+  const firstNames = ['Bagas', 'Dimas', 'Galang', 'Iqbal', 'Naufal', 'Pras', 'Reza', 'Satrio', 'Yoga', 'Zaki'];
+  const lastNames = ['Wijaya', 'Saputra', 'Pratama', 'Hidayat', 'Santoso', 'Maulana', 'Ramadhan', 'Nugraha'];
+  let idx = (existingShipments?.length || 0) + 1;
+  while (idx < 999) {
+    const fn = firstNames[idx % firstNames.length];
+    const ln = lastNames[(idx * 3) % lastNames.length];
+    const courier_name = `${fn} ${ln} ${idx}`;
+    const numPart = String(8100 + ((idx * 37) % 1800));
+    const letters = String.fromCharCode(65 + (idx % 26)) + String.fromCharCode(65 + ((idx * 5) % 26));
+    const vehicle_plate = `${platePrefix} ${numPart} ${letters}`;
+    const driver_phone = `0812${String(34000000 + idx * 137).slice(0, 8)}`;
+    if (!usedCouriers.has(courier_name.toLowerCase()) && !usedPlates.has(vehicle_plate.toUpperCase())) {
+      return { scope: preferredScope, courier_name, vehicle_plate, driver_phone };
+    }
+    idx += 1;
+  }
+  return {
+    scope: preferredScope,
+    courier_name: `Pengantar ${Date.now()}`,
+    vehicle_plate: `${platePrefix} 9999 ZZ`,
+    driver_phone: '081299990000'
+  };
 }

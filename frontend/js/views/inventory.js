@@ -7,7 +7,9 @@ import {
   formatTemp,
   getTodayIso,
   BATCH_STATUS_MAP,
-  getBoxHealthBadge
+  getBoxHealthBadge,
+  pickUniqueCourierAssignment,
+  getUsedFleetSets
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
@@ -232,7 +234,7 @@ function renderStockTab(host, batches, refreshFn) {
                         <td><strong>${escapeHtml(b.batch_code)}</strong></td>
                         <td>
                           <strong>${escapeHtml(b.vaccine_name)}</strong>
-                          <div class="stat-hint">Batas aman: ${formatTemp(b.min_temp_c)} s.d. ${formatTemp(b.max_temp_c)}</div>
+                          <div class="stat-hint">${escapeHtml(b.manufacturer_name || '-')} • Batas aman: ${formatTemp(b.min_temp_c)} s.d. ${formatTemp(b.max_temp_c)}</div>
                         </td>
                         <td>${formatDateId(b.expiry_date)}</td>
                         <td><strong>${formatDoses(b.available_quantity)}</strong></td>
@@ -250,6 +252,57 @@ function renderStockTab(host, batches, refreshFn) {
                       </tr>
                     `;
                   })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+      }
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <h3 class="card-title" style="margin-bottom:0;">Riwayat Pencatatan Vaksin Masuk</h3>
+        <span class="badge badge-neutral">${batches.length} Catatan Penerimaan</span>
+      </div>
+      ${batches.length === 0
+        ? '<div class="empty-state">Belum ada riwayat pencatatan vaksin masuk.</div>'
+        : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Waktu Tercatat</th>
+                  <th>Kode Batch</th>
+                  <th>Vaksin &amp; Pabrik Produsen</th>
+                  <th>Gudang &amp; Lokasi</th>
+                  <th>Jumlah Awal</th>
+                  <th>Suhu Tiba</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${batches
+                  .slice()
+                  .sort((a, b) => Number(b.id) - Number(a.id))
+                  .slice(0, 10)
+                  .map(
+                    (b) => `
+                    <tr>
+                      <td>${formatDateId(b.created_at)}</td>
+                      <td><strong>${escapeHtml(b.batch_code)}</strong></td>
+                      <td>
+                        <strong>${escapeHtml(b.vaccine_name)}</strong>
+                        <div class="stat-hint">${escapeHtml(b.manufacturer_name || '-')}</div>
+                      </td>
+                      <td>
+                        ${escapeHtml(b.warehouse_name)}
+                        <div class="stat-hint">${escapeHtml(b.storage_location)}</div>
+                      </td>
+                      <td><strong>${formatDoses(b.initial_quantity)}</strong></td>
+                      <td><span class="badge badge-safe">${formatTemp(b.arrival_temp_c)}</span></td>
+                    </tr>
+                  `
+                  )
                   .join('')}
               </tbody>
             </table>
@@ -544,8 +597,12 @@ function renderSignalBars(signalDbm) {
 
 async function openPackDispatchWizard(orderId, refreshFn) {
   try {
-    const res = await apiRequest(`/requisitions/${orderId}/fefo-preview`, { method: 'POST' });
+    const [res, shipsRes] = await Promise.all([
+      apiRequest(`/requisitions/${orderId}/fefo-preview`, { method: 'POST' }),
+      apiRequest('/shipments').catch(() => ({ data: [] }))
+    ]);
     const plan = res.data;
+    const existingShipments = shipsRes?.data || [];
     const availableBoxes = plan.available_boxes || [];
 
     if (availableBoxes.length === 0) {
@@ -621,7 +678,24 @@ async function openPackDispatchWizard(orderId, refreshFn) {
       }
     }
 
+    const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+    const defaultDepartureLocal = nowLocal.toISOString().slice(0, 16);
     const todayPlus1 = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const allFacilities = state.catalog.facilities || [];
+    const primaryFacility = allFacilities.find((f) => Number(f.id) === Number(plan.facility_id));
+    const initialRouteStops = [
+      {
+        facility_id: Number(plan.facility_id) || primaryFacility?.id || null,
+        stop_label: plan.facility_name || primaryFacility?.name || 'Puskesmas Tujuan Utama',
+        isPrimary: true
+      }
+    ].filter((s) => s.facility_id);
+    const defaultRouteName = `${plan.warehouse_name || 'Gudang Farmasi'} → ${plan.facility_name || primaryFacility?.name || 'Puskesmas'}`;
+    const assignedCourier = pickUniqueCourierAssignment(existingShipments, {
+      type: 'gudang',
+      warehouseId: plan.warehouse_id
+    });
+    const { usedCouriers, usedPlates } = getUsedFleetSets(existingShipments);
     const skippedQuarCodes = plan.plan_items.flatMap((pi) => (pi.quarantined_skipped || []).map((qb) => qb.batch_code));
     const skippedExpCodes = plan.plan_items.flatMap((pi) => (pi.expired_skipped || []).map((eb) => eb.batch_code));
     const skippedNoticeParts = [];
@@ -714,27 +788,65 @@ async function openPackDispatchWizard(orderId, refreshFn) {
           <strong>Langkah 2:</strong> Anda dapat memasukkan lebih dari satu jenis vaksin ke dalam satu kotak pendingin selama suhu aman penyimpanannya sama.
         </p>
 
-        <div class="inline-alert info" style="margin-bottom:4px;">
-          <strong>Langkah 3: Data Pengantar &amp; Pengiriman</strong>
+        <div class="inline-alert info" style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong>Langkah 3: Jadwal Pengiriman, Ketahanan Pendingin &amp; Penugasan Armada</strong>
+            <div class="stat-hint" style="margin-top:2px;">Otomatis memilih pengantar dan pelat kendaraan unik serta memeriksa batas jam ketahanan pendingin.</div>
+          </div>
+          <button type="button" id="packNextCourierBtn" class="btn btn-secondary">Ganti Armada</button>
         </div>
+        <div id="packFleetDupWarn" class="inline-alert danger hidden"></div>
         <div class="form-row-2">
           <div class="form-group">
             <label for="packCourierName" class="form-label">Nama Pengantar</label>
-            <input type="text" id="packCourierName" class="form-control" value="Agus Setiawan" required />
+            <input type="text" id="packCourierName" class="form-control" value="${escapeHtml(assignedCourier.courier_name)}" required />
           </div>
           <div class="form-group">
             <label for="packVehiclePlate" class="form-label">Pelat Nomor Kendaraan</label>
-            <input type="text" id="packVehiclePlate" class="form-control" value="L 8821 AB" required />
+            <input type="text" id="packVehiclePlate" class="form-control" value="${escapeHtml(assignedCourier.vehicle_plate)}" required />
           </div>
         </div>
         <div class="form-row-2">
           <div class="form-group">
             <label for="packDriverPhone" class="form-label">Nomor Telepon Pengantar</label>
-            <input type="text" id="packDriverPhone" class="form-control" value="081234560099" required />
+            <input type="text" id="packDriverPhone" class="form-control" value="${escapeHtml(assignedCourier.driver_phone)}" required />
           </div>
+          <div class="form-group">
+            <label for="packScheduledDeparture" class="form-label">Jadwal Keberangkatan</label>
+            <input type="datetime-local" id="packScheduledDeparture" class="form-control" value="${defaultDepartureLocal}" required />
+          </div>
+        </div>
+        <div class="form-row-2">
           <div class="form-group">
             <label for="packEtaDate" class="form-label">Perkiraan Tanggal Tiba</label>
             <input type="date" id="packEtaDate" class="form-control" value="${todayPlus1}" required />
+          </div>
+          <div class="form-group">
+            <label for="packCoolingHoldHours" class="form-label">Batas Ketahanan Pendingin (Jam)</label>
+            <select id="packCoolingHoldHours" class="form-control">
+              <option value="24">24 jam (Jarak Dekat Dalam Kota)</option>
+              <option value="48" selected>48 jam (Standar Kotak Pendingin)</option>
+              <option value="72">72 jam (Rute Regional Jarak Menengah)</option>
+              <option value="96">96 jam (Kotak Pendingin Jarak Jauh)</option>
+            </select>
+          </div>
+        </div>
+        <div id="packCoolingHoldAlert" class="inline-alert info"></div>
+        <div class="form-group">
+          <label for="packRouteName" class="form-label">Nama Rute Logistik</label>
+          <input type="text" id="packRouteName" class="form-control" value="${escapeHtml(defaultRouteName)}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Langkah 4: Urutan Tujuan Pengantaran (Rute Multi-Titik)</label>
+          <div id="packRouteStopsList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="packExtraStopSelect" class="form-control" style="flex:1;min-width:200px;">
+              <option value="">-- Pilih Puskesmas tambahan dalam rute --</option>
+              ${allFacilities
+                .map((f) => `<option value="${f.id}">${escapeHtml(f.name)} (${escapeHtml(f.region_name || '')})</option>`)
+                .join('')}
+            </select>
+            <button type="button" id="packAddStopBtn" class="btn btn-secondary">+ Tambah Titik Tujuan</button>
           </div>
         </div>
         <div class="form-group">
@@ -795,6 +907,48 @@ async function openPackDispatchWizard(orderId, refreshFn) {
           sel.addEventListener('change', updateCompatBanner);
         });
 
+        const courierInp = document.getElementById('packCourierName');
+        const plateInp = document.getElementById('packVehiclePlate');
+        const phoneInp = document.getElementById('packDriverPhone');
+        const dupWarnEl = document.getElementById('packFleetDupWarn');
+        const virtualUsedList = [...existingShipments];
+
+        const updateFleetDupWarn = () => {
+          if (!dupWarnEl) return;
+          const curName = (courierInp?.value || '').trim().toLowerCase();
+          const curPlate = (plateInp?.value || '').trim().toUpperCase();
+          const dupReasons = [];
+          if (curName && usedCouriers.has(curName)) dupReasons.push('Nama pengantar sudah dipakai di pengiriman lain');
+          if (curPlate && usedPlates.has(curPlate)) dupReasons.push(`Pelat ${curPlate} sudah dipakai di pengiriman lain`);
+          if (dupReasons.length > 0) {
+            dupWarnEl.classList.remove('hidden');
+            dupWarnEl.textContent = `Peringatan: ${dupReasons.join(' & ')}. Klik "Ganti Armada" agar tetap unik.`;
+          } else {
+            dupWarnEl.classList.add('hidden');
+            dupWarnEl.textContent = '';
+          }
+        };
+        courierInp?.addEventListener('input', updateFleetDupWarn);
+        plateInp?.addEventListener('input', updateFleetDupWarn);
+        updateFleetDupWarn();
+
+        document.getElementById('packNextCourierBtn')?.addEventListener('click', () => {
+          if (courierInp?.value.trim() || plateInp?.value.trim()) {
+            virtualUsedList.push({
+              courier_name: courierInp?.value.trim(),
+              vehicle_plate: plateInp?.value.trim()
+            });
+          }
+          const next = pickUniqueCourierAssignment(virtualUsedList, {
+            type: 'gudang',
+            warehouseId: plan.warehouse_id
+          });
+          if (courierInp) courierInp.value = next.courier_name;
+          if (plateInp) plateInp.value = next.vehicle_plate;
+          if (phoneInp) phoneInp.value = next.driver_phone;
+          updateFleetDupWarn();
+        });
+
         document.getElementById('packQuickAddBoxBtn')?.addEventListener('click', async () => {
           const addBtn = document.getElementById('packQuickAddBoxBtn');
           addBtn.disabled = true;
@@ -816,12 +970,120 @@ async function openPackDispatchWizard(orderId, refreshFn) {
           }
         });
 
+        const routeStopsState = [...initialRouteStops];
+        const stopsListEl = document.getElementById('packRouteStopsList');
+        const holdAlertEl = document.getElementById('packCoolingHoldAlert');
+        const depInp = document.getElementById('packScheduledDeparture');
+        const etaInp = document.getElementById('packEtaDate');
+        const holdSel = document.getElementById('packCoolingHoldHours');
+        const routeNameInp = document.getElementById('packRouteName');
+
+        function renderRouteStopsList() {
+          if (!stopsListEl) return;
+          stopsListEl.innerHTML = routeStopsState
+            .map(
+              (stop, idx) => `
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">
+                <div>
+                  <strong>Titik ${idx + 1}: ${escapeHtml(stop.stop_label)}</strong>
+                  ${stop.isPrimary ? '<span class="badge badge-info" style="margin-left:6px;">Tujuan Pesanan</span>' : ''}
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-secondary pack-stop-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>Naik</button>
+                  <button type="button" class="btn btn-secondary pack-stop-down" data-idx="${idx}" ${idx === routeStopsState.length - 1 ? 'disabled' : ''}>Turun</button>
+                  ${!stop.isPrimary ? `<button type="button" class="btn btn-danger pack-stop-remove" data-idx="${idx}">Hapus</button>` : ''}
+                </div>
+              </div>
+            `
+            )
+            .join('');
+
+          stopsListEl.querySelectorAll('.pack-stop-up').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const idx = Number(btn.dataset.idx);
+              if (idx > 0) {
+                [routeStopsState[idx - 1], routeStopsState[idx]] = [routeStopsState[idx], routeStopsState[idx - 1]];
+                renderRouteStopsList();
+              }
+            });
+          });
+          stopsListEl.querySelectorAll('.pack-stop-down').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const idx = Number(btn.dataset.idx);
+              if (idx < routeStopsState.length - 1) {
+                [routeStopsState[idx + 1], routeStopsState[idx]] = [routeStopsState[idx], routeStopsState[idx + 1]];
+                renderRouteStopsList();
+              }
+            });
+          });
+          stopsListEl.querySelectorAll('.pack-stop-remove').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const idx = Number(btn.dataset.idx);
+              routeStopsState.splice(idx, 1);
+              renderRouteStopsList();
+            });
+          });
+        }
+
+        function updateCoolingHoldCheck() {
+          if (!holdAlertEl) return;
+          const depVal = depInp?.value;
+          const etaVal = etaInp?.value;
+          const holdHrs = Number(holdSel?.value || 48);
+          if (!depVal || !etaVal) {
+            holdAlertEl.className = 'inline-alert info';
+            holdAlertEl.textContent = `Ketahanan pendingin disetel ${holdHrs} jam.`;
+            return;
+          }
+          const startMs = new Date(depVal).getTime();
+          const endMs = new Date(`${etaVal}T18:00:00`).getTime();
+          const diffHours = Math.round((endMs - startMs) / 3600000);
+          if (diffHours < 1) {
+            holdAlertEl.className = 'inline-alert danger';
+            holdAlertEl.textContent = 'Perkiraan tanggal tiba harus setelah jadwal keberangkatan armada.';
+          } else if (diffHours > holdHrs) {
+            holdAlertEl.className = 'inline-alert danger';
+            holdAlertEl.textContent = `Peringatan: Perkiraan durasi perjalanan (${diffHours} jam) melebihi batas ketahanan pendingin (${holdHrs} jam).`;
+          } else {
+            holdAlertEl.className = 'inline-alert sukses';
+            holdAlertEl.textContent = `Ketahanan Pendingin Aman: Estimasi perjalanan ${diffHours} jam dari batas ${holdHrs} jam.`;
+          }
+        }
+
+        renderRouteStopsList();
+        updateCoolingHoldCheck();
+        depInp?.addEventListener('change', updateCoolingHoldCheck);
+        etaInp?.addEventListener('change', updateCoolingHoldCheck);
+        holdSel?.addEventListener('change', updateCoolingHoldCheck);
+
+        document.getElementById('packAddStopBtn')?.addEventListener('click', () => {
+          const sel = document.getElementById('packExtraStopSelect');
+          const facId = Number(sel?.value || 0);
+          if (!facId) return;
+          if (routeStopsState.some((s) => Number(s.facility_id) === facId)) {
+            showToast('Titik Sudah Ada', 'Puskesmas tersebut sudah masuk dalam urutan rute.', 'peringatan');
+            return;
+          }
+          const fac = allFacilities.find((f) => Number(f.id) === facId);
+          if (fac) {
+            routeStopsState.push({ facility_id: fac.id, stop_label: fac.name, isPrimary: false });
+            renderRouteStopsList();
+            if (routeNameInp) {
+              routeNameInp.value = `${plan.warehouse_name || 'Gudang'} → ${routeStopsState.map((s) => s.stop_label).join(' → ')}`;
+            }
+          }
+          if (sel) sel.value = '';
+        });
+
         document.getElementById('packCancelBtn')?.addEventListener('click', closeModal);
         document.getElementById('packSubmitBtn')?.addEventListener('click', async () => {
           const courierName = document.getElementById('packCourierName').value.trim();
           const vehiclePlate = document.getElementById('packVehiclePlate').value.trim();
           const driverPhone = document.getElementById('packDriverPhone').value.trim();
           const etaDate = document.getElementById('packEtaDate').value;
+          const scheduledDeparture = document.getElementById('packScheduledDeparture')?.value;
+          const coolingHoldHours = Number(document.getElementById('packCoolingHoldHours')?.value || 48);
+          const routeName = document.getElementById('packRouteName')?.value.trim() || undefined;
           if (!courierName || !vehiclePlate || !driverPhone || !etaDate) {
             showToast('Data Pengantar Belum Lengkap', 'Mohon lengkapi nama pengantar, pelat nomor, nomor telepon, dan tanggal tiba.', 'peringatan');
             return;
@@ -847,6 +1109,15 @@ async function openPackDispatchWizard(orderId, refreshFn) {
             vehicle_plate: vehiclePlate,
             driver_phone: driverPhone,
             eta_date: etaDate,
+            scheduled_departure_at: scheduledDeparture ? scheduledDeparture.replace('T', ' ') : undefined,
+            cooling_hold_hours: coolingHoldHours,
+            enforce_hold_limit: true,
+            route_name: routeName,
+            route_stops: routeStopsState.map((s, idx) => ({
+              stop_order: idx + 1,
+              facility_id: s.facility_id,
+              stop_label: s.stop_label
+            })),
             delivery_note_number: document.getElementById('packDeliveryNote').value.trim() || undefined
           };
 
@@ -876,9 +1147,11 @@ async function openPackDispatchWizard(orderId, refreshFn) {
 
 function openInboundBatchModal(refreshFn) {
   const vaccines = state.catalog.vaccines || [];
+  const manufacturers = state.catalog.manufacturers || [];
   const warehouses = state.catalog.warehouses || [];
   const userWhId = state.user?.warehouse_id;
   const isDinkes = state.user?.role === 'dinkes';
+  const defaultMfgId = vaccines[0]?.manufacturer_id || manufacturers[0]?.id || 1;
 
   openModal({
     title: 'Catat Vaksin Masuk ke Gudang',
@@ -889,13 +1162,21 @@ function openInboundBatchModal(refreshFn) {
           <input type="text" id="inbBatchCode" class="form-control" placeholder="Contoh: LOT-BCG-2026-01" required />
         </div>
         <div class="form-group">
-          <label for="inbVaccine" class="form-label">Jenis Vaksin</label>
-          <select id="inbVaccine" class="form-control">
-            ${vaccines
-              .map((v) => `<option value="${v.id}">${escapeHtml(v.name)} (${formatTemp(v.min_temp_c)} s.d. ${formatTemp(v.max_temp_c)})</option>`)
+          <label for="inbManufacturer" class="form-label">Pabrik Produsen</label>
+          <select id="inbManufacturer" class="form-control">
+            ${manufacturers
+              .map((m) => `<option value="${m.id}" ${m.id === defaultMfgId ? 'selected' : ''}>${escapeHtml(m.name)}</option>`)
               .join('')}
           </select>
         </div>
+      </div>
+      <div class="form-group">
+        <label for="inbVaccine" class="form-label">Jenis Vaksin</label>
+        <select id="inbVaccine" class="form-control">
+          ${vaccines
+            .map((v) => `<option value="${v.id}">${escapeHtml(v.name)} (${formatTemp(v.min_temp_c)} s.d. ${formatTemp(v.max_temp_c)})</option>`)
+            .join('')}
+        </select>
       </div>
       ${isDinkes
         ? `
@@ -935,12 +1216,18 @@ function openInboundBatchModal(refreshFn) {
     `,
     onMount: () => {
       const inbVaccineEl = document.getElementById('inbVaccine');
+      const inbMfgEl = document.getElementById('inbManufacturer');
       const inbTempEl = document.getElementById('inbTemp');
       inbVaccineEl?.addEventListener('change', () => {
         const selectedVax = vaccines.find((v) => v.id === Number(inbVaccineEl.value));
-        if (selectedVax && inbTempEl) {
-          const midTemp = ((Number(selectedVax.min_temp_c) + Number(selectedVax.max_temp_c)) / 2).toFixed(1);
-          inbTempEl.value = midTemp;
+        if (selectedVax) {
+          if (inbMfgEl && selectedVax.manufacturer_id) {
+            inbMfgEl.value = String(selectedVax.manufacturer_id);
+          }
+          if (inbTempEl) {
+            const midTemp = ((Number(selectedVax.min_temp_c) + Number(selectedVax.max_temp_c)) / 2).toFixed(1);
+            inbTempEl.value = midTemp;
+          }
         }
       });
 
@@ -949,6 +1236,7 @@ function openInboundBatchModal(refreshFn) {
         const payload = {
           batch_code: document.getElementById('inbBatchCode').value.trim(),
           vaccine_id: Number(document.getElementById('inbVaccine').value),
+          manufacturer_id: inbMfgEl ? Number(inbMfgEl.value) : undefined,
           warehouse_id: isDinkes ? Number(document.getElementById('inbWarehouse').value) : userWhId,
           quantity: parseInt(document.getElementById('inbQuantity').value, 10),
           expiry_date: document.getElementById('inbExpiry').value,

@@ -15,6 +15,8 @@ const {
   emitCreatedNotifications,
   getApprovedUserIdsByFilter
 } = require('../services/notificationService');
+const { resolveUniqueFleet } = require('../services/fleetService');
+const { evaluateCoolingHoldSchedule, saveShipmentRouteStops } = require('../services/routeScheduleService');
 const sseHub = require('../services/sseHub');
 
 function hydrateRequisitions(rows) {
@@ -757,6 +759,9 @@ function fefoPreview(req, res) {
     requisition_id: reqRow.id,
     order_number: reqRow.order_number,
     warehouse_id: reqRow.warehouse_id,
+    warehouse_name: reqRow.warehouse_name,
+    facility_id: reqRow.facility_id,
+    facility_name: reqRow.facility_name,
     plan_items: planItems,
     available_boxes: availableBoxes
   });
@@ -794,6 +799,7 @@ function packAndDispatch(req, res) {
   const driverPhone = typeof body.driver_phone === 'string' ? body.driver_phone.trim() : '';
   const etaDate = typeof body.eta_date === 'string' ? body.eta_date.trim() : '';
   const rawNoteNo = typeof body.delivery_note_number === 'string' ? body.delivery_note_number.trim().toUpperCase() : '';
+  const routeName = typeof body.route_name === 'string' ? body.route_name.trim() : '';
 
   if (!Array.isArray(body.box_allocations) || body.box_allocations.length === 0) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Daftar kotak pendingin dan isi vaksin wajib ditentukan.');
@@ -806,6 +812,13 @@ function packAndDispatch(req, res) {
       'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba (YYYY-MM-DD).'
     );
   }
+
+  const scheduleMeta = evaluateCoolingHoldSchedule({
+    scheduledDepartureAt: body.scheduled_departure_at,
+    etaDate,
+    coolingHoldHours: body.cooling_hold_hours,
+    enforceHoldLimit: Boolean(body.enforce_hold_limit)
+  });
 
   let shipmentResult;
   let createdNotifs = [];
@@ -1037,15 +1050,28 @@ function packAndDispatch(req, res) {
       }
     }
 
-    // Create shipment first
+    // Create shipment first with guaranteed unique courier & plate
+    const uniqueFleet = resolveUniqueFleet(db, {
+      courierName,
+      vehiclePlate,
+      driverPhone,
+      type: 'gudang',
+      warehouseId: reqRow.warehouse_id
+    });
+    const finalCourierName = uniqueFleet.courierName;
+    const finalVehiclePlate = uniqueFleet.vehiclePlate;
+    const finalDriverPhone = uniqueFleet.driverPhone;
+
     const shipmentCode = generateNextCode('KRM');
+    const defaultRouteName = routeName || `${reqRow.warehouse_name} → ${reqRow.facility_name}`;
     const shipInfo = db
       .prepare(`
         INSERT INTO shipments (
           shipment_code, delivery_note_number, shipment_type,
           po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
-          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date, created_by_user_id
-        ) VALUES (?, ?, 'gudang_ke_puskesmas', NULL, ?, ?, NULL, ?, ?, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?)
+          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date,
+          scheduled_departure_at, cooling_hold_hours, route_name, created_by_user_id
+        ) VALUES (?, ?, 'gudang_ke_puskesmas', NULL, ?, ?, NULL, ?, ?, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)
       `)
       .run(
         shipmentCode,
@@ -1054,13 +1080,22 @@ function packAndDispatch(req, res) {
         reqRow.region_id,
         reqRow.warehouse_id,
         reqRow.facility_id,
-        courierName,
-        vehiclePlate,
-        driverPhone,
+        finalCourierName,
+        finalVehiclePlate,
+        finalDriverPhone,
         etaDate,
+        scheduleMeta.scheduledDepartureAt,
+        scheduleMeta.coolingHoldHours,
+        defaultRouteName,
         user.id
       );
     const shipmentId = shipInfo.lastInsertRowid;
+
+    saveShipmentRouteStops(db, shipmentId, body.route_stops, {
+      facility_id: reqRow.facility_id,
+      stop_label: reqRow.facility_name,
+      estimated_arrival_at: etaDate
+    });
 
     const deductBatchStmt = db.prepare(`
       UPDATE batches
@@ -1133,7 +1168,7 @@ function packAndDispatch(req, res) {
       category: 'pengiriman',
       severity: 'info',
       title: `Pengiriman Dikirim: ${shipmentCode} (${reqRow.order_number})`,
-      message: `${reqRow.warehouse_name} telah mengirim kotak ${boxesLabel} menuju ${reqRow.facility_name} (Pengantar: ${courierName}).`,
+      message: `${reqRow.warehouse_name} telah mengirim kotak ${boxesLabel} menuju ${reqRow.facility_name} (Pengantar: ${finalCourierName}).`,
       reference_type: 'shipment',
       reference_id: shipmentId
     });

@@ -477,6 +477,23 @@ function ensurePbi11Columns() {
   }
 }
 
+function ensurePbi13Columns() {
+  db.exec('DROP TABLE IF EXISTS shipment_route_stops;');
+  const shipmentColumns = new Set(db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name));
+  if (!shipmentColumns.has('scheduled_departure_at')) {
+    db.exec('ALTER TABLE shipments ADD COLUMN scheduled_departure_at TEXT');
+  }
+  if (!shipmentColumns.has('cooling_hold_hours')) {
+    db.exec('ALTER TABLE shipments ADD COLUMN cooling_hold_hours INTEGER NOT NULL DEFAULT 48');
+  }
+  if (!shipmentColumns.has('route_name')) {
+    db.exec('ALTER TABLE shipments ADD COLUMN route_name VARCHAR(150)');
+  }
+  if (!shipmentColumns.has('route_stops_json')) {
+    db.exec('ALTER TABLE shipments ADD COLUMN route_stops_json TEXT');
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 21-table production schema...');
@@ -486,6 +503,9 @@ function initDb({ forceReset = false } = {}) {
   addColdBoxSensorColumns();
   addBastSignatureColumns();
   ensurePbi11Columns();
+  ensurePbi13Columns();
+  const { deduplicateExistingShipments } = require('../services/fleetService');
+  deduplicateExistingShipments(db);
 }
 
 module.exports = {

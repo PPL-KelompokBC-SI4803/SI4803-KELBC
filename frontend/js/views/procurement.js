@@ -5,7 +5,9 @@ import {
   formatDoses,
   formatDateTimeId,
   formatTemp,
-  PO_STATUS_MAP
+  PO_STATUS_MAP,
+  pickUniqueCourierAssignment,
+  getUsedFleetSets
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
@@ -15,12 +17,14 @@ export async function renderProcurementView(container) {
   container.innerHTML = '<div class="empty-state">Memuat daftar pesanan ke pabrik...</div>';
 
   try {
-    const [poRes, boxesRes] = await Promise.all([
+    const [poRes, boxesRes, shipsRes] = await Promise.all([
       apiRequest('/purchase-orders'),
-      state.user?.role === 'produsen' ? apiRequest('/cold-boxes') : Promise.resolve({ data: [] })
+      state.user?.role === 'produsen' ? apiRequest('/cold-boxes') : Promise.resolve({ data: [] }),
+      state.user?.role === 'produsen' ? apiRequest('/shipments').catch(() => ({ data: [] })) : Promise.resolve({ data: [] })
     ]);
     const orders = poRes.data || [];
     const mfgBoxes = boxesRes.data || [];
+    const existingShipments = shipsRes?.data || [];
     const role = state.user?.role;
     const q = state.searchQuery.trim().toLowerCase();
 
@@ -151,7 +155,7 @@ export async function renderProcurementView(container) {
     container.querySelectorAll('.btn-open-po-detail').forEach((btn) => {
       btn.addEventListener('click', () => {
         const po = orders.find((o) => o.id === Number(btn.dataset.poId));
-        if (po) openPoDetailModal(po, mfgBoxes, () => renderProcurementView(container));
+        if (po) openPoDetailModal(po, mfgBoxes, existingShipments, () => renderProcurementView(container));
       });
     });
 
@@ -266,7 +270,11 @@ function openCreatePoModal(refreshFn) {
   });
 }
 
-function openPoDetailModal(po, mfgBoxes, refreshFn) {
+function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
+  if (typeof existingShipments === 'function') {
+    refreshFn = existingShipments;
+    existingShipments = [];
+  }
   const isProdusen = state.user?.role === 'produsen';
   const canValidate = isProdusen && po.status === 'menunggu_konfirmasi';
   const canDispatch = isProdusen && ['diproses_pabrik', 'siap_kirim'].includes(po.status);
@@ -274,6 +282,11 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
   const readyBoxes = (mfgBoxes || []).filter((b) => b.custody_type === 'manufacturer' && b.health_status === 'normal');
   const defaultReadyDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const defaultEtaDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const assignedCourier = pickUniqueCourierAssignment(existingShipments || [], {
+    type: 'produsen',
+    manufacturerId: po.manufacturer_id
+  });
+  const { usedCouriers, usedPlates } = getUsedFleetSets(existingShipments || []);
 
   let actionSectionHtml = '';
   if (canValidate) {
@@ -378,20 +391,25 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
           </div>
         </div>
 
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;">
+          <span class="stat-hint" style="margin-top:0;">Pengantar &amp; pelat kendaraan dipilih otomatis agar berbeda tiap pengiriman.</span>
+          <button type="button" id="poDispNextCourierBtn" class="btn btn-secondary">Ganti Armada</button>
+        </div>
+        <div id="poDispDupWarn" class="inline-alert danger hidden" style="margin-top:8px;"></div>
         <div class="form-row-2" style="margin-top:8px;">
           <div class="form-group">
             <label for="poDispCourier" class="form-label">Nama Pengantar</label>
-            <input type="text" id="poDispCourier" class="form-control" value="Armada Khusus Rantai Dingin" required />
+            <input type="text" id="poDispCourier" class="form-control" value="${escapeHtml(assignedCourier.courier_name)}" required />
           </div>
           <div class="form-group">
             <label for="poDispPlate" class="form-label">Pelat Nomor Kendaraan</label>
-            <input type="text" id="poDispPlate" class="form-control" value="D 9045 XY" required />
+            <input type="text" id="poDispPlate" class="form-control" value="${escapeHtml(assignedCourier.vehicle_plate)}" required />
           </div>
         </div>
         <div class="form-row-2" style="margin-top:8px;">
           <div class="form-group">
             <label for="poDispPhone" class="form-label">Nomor Telepon Pengantar</label>
-            <input type="text" id="poDispPhone" class="form-control" value="081200008899" required />
+            <input type="text" id="poDispPhone" class="form-control" value="${escapeHtml(assignedCourier.driver_phone)}" required />
           </div>
           <div class="form-group">
             <label for="poDispEta" class="form-label">Perkiraan Tanggal Tiba</label>
@@ -550,6 +568,48 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
       });
       document.querySelectorAll('.po-disp-item-box').forEach((sel) => {
         sel.addEventListener('change', updatePoDispCompatBanner);
+      });
+
+      const poCourierInp = document.getElementById('poDispCourier');
+      const poPlateInp = document.getElementById('poDispPlate');
+      const poPhoneInp = document.getElementById('poDispPhone');
+      const poDupWarnEl = document.getElementById('poDispDupWarn');
+      const poVirtualUsed = [...(existingShipments || [])];
+
+      const updatePoFleetDupWarn = () => {
+        if (!poDupWarnEl) return;
+        const curName = (poCourierInp?.value || '').trim().toLowerCase();
+        const curPlate = (poPlateInp?.value || '').trim().toUpperCase();
+        const dupReasons = [];
+        if (curName && usedCouriers.has(curName)) dupReasons.push('Nama pengantar sudah dipakai pengiriman lain');
+        if (curPlate && usedPlates.has(curPlate)) dupReasons.push(`Pelat ${curPlate} sudah dipakai pengiriman lain`);
+        if (dupReasons.length > 0) {
+          poDupWarnEl.classList.remove('hidden');
+          poDupWarnEl.textContent = `Peringatan: ${dupReasons.join(' & ')}. Klik "Ganti Armada" agar tetap unik.`;
+        } else {
+          poDupWarnEl.classList.add('hidden');
+          poDupWarnEl.textContent = '';
+        }
+      };
+      poCourierInp?.addEventListener('input', updatePoFleetDupWarn);
+      poPlateInp?.addEventListener('input', updatePoFleetDupWarn);
+      updatePoFleetDupWarn();
+
+      document.getElementById('poDispNextCourierBtn')?.addEventListener('click', () => {
+        if (poCourierInp?.value.trim() || poPlateInp?.value.trim()) {
+          poVirtualUsed.push({
+            courier_name: poCourierInp?.value.trim(),
+            vehicle_plate: poPlateInp?.value.trim()
+          });
+        }
+        const next = pickUniqueCourierAssignment(poVirtualUsed, {
+          type: 'produsen',
+          manufacturerId: po.manufacturer_id
+        });
+        if (poCourierInp) poCourierInp.value = next.courier_name;
+        if (poPlateInp) poPlateInp.value = next.vehicle_plate;
+        if (poPhoneInp) poPhoneInp.value = next.driver_phone;
+        updatePoFleetDupWarn();
       });
 
       document.getElementById('poDispSubmitBtn')?.addEventListener('click', async () => {

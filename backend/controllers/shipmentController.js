@@ -7,6 +7,12 @@ const {
   emitCreatedNotifications,
   getApprovedUserIdsByFilter
 } = require('../services/notificationService');
+const { resolveUniqueFleet } = require('../services/fleetService');
+const {
+  evaluateCoolingHoldSchedule,
+  saveShipmentRouteStops,
+  getShipmentRouteStops
+} = require('../services/routeScheduleService');
 const sseHub = require('../services/sseHub');
 
 function isValidSignatureData(value) {
@@ -109,8 +115,43 @@ function hydrateShipments(rows) {
       }
       bast = { ...bastRow, box_temps: boxTemps };
     }
+    let routeStops = getShipmentRouteStops(db, s.id);
+    if (routeStops.length === 0) {
+      routeStops = [
+        {
+          stop_order: 1,
+          facility_id: s.facility_id || null,
+          warehouse_id: s.facility_id ? null : s.warehouse_id || null,
+          stop_label: s.facility_name || s.warehouse_name || 'Tujuan Pengiriman',
+          estimated_arrival_at: s.eta_date,
+          stop_status: s.status === 'diterima_bast' ? 'selesai' : s.status === 'tiba' ? 'tiba' : 'dalam_perjalanan',
+          notes: null
+        }
+      ];
+    }
+
+    let scheduleInfo = {
+      coolingHoldHours: Number(s.cooling_hold_hours || 48),
+      estimatedTransitHours: 6,
+      exceedsHoldLimit: false
+    };
+    try {
+      scheduleInfo = evaluateCoolingHoldSchedule({
+        scheduledDepartureAt: s.scheduled_departure_at || s.dispatched_at,
+        etaDate: s.eta_date,
+        coolingHoldHours: s.cooling_hold_hours || 48,
+        enforceHoldLimit: false
+      });
+    } catch (_) {
+      // Preserve safe fallback metadata for historical/seeded shipments
+    }
+
     return {
       ...s,
+      cooling_hold_hours: scheduleInfo.coolingHoldHours,
+      estimated_transit_hours: scheduleInfo.estimatedTransitHours,
+      exceeds_hold_limit: scheduleInfo.exceedsHoldLimit,
+      route_stops: routeStops,
       boxes,
       bast
     };
@@ -249,14 +290,14 @@ function updateShipmentStatus(req, res) {
   }
 
   const nextStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
-  if (!['dalam_perjalanan', 'tiba'].includes(nextStatus)) {
+  if (!['dalam_perjalanan', 'terlambat', 'tiba'].includes(nextStatus)) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Status pengiriman tidak valid.');
   }
 
   if (['diterima_bast', 'terkarantina'].includes(shipment.status)) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Pengiriman ini sudah selesai atau dikarantina.');
   }
-  if (shipment.status === 'tiba' && nextStatus === 'dalam_perjalanan') {
+  if (shipment.status === 'tiba' && ['dalam_perjalanan', 'terlambat'].includes(nextStatus)) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Status pengiriman yang sudah tiba tidak dapat dikembalikan.');
   }
 
@@ -293,6 +334,23 @@ function updateShipmentStatus(req, res) {
         severity: 'sukses',
         title: `Kiriman Pabrik Sudah Tiba (${shipment.shipment_code})`,
         message: `Kiriman vaksin dari pabrik sudah tiba di ${shipment.warehouse_name}. Silakan periksa suhu kedatangan.`,
+        reference_type: 'shipment',
+        reference_id: shipment.id
+      });
+    } else if (nextStatus === 'terlambat') {
+      const targetIds =
+        shipment.shipment_type === 'gudang_ke_puskesmas' && shipment.facility_id
+          ? getApprovedUserIdsByFilter({ roles: ['puskesmas'], facilityId: shipment.facility_id })
+          : getApprovedUserIdsByFilter({ roles: ['gudang'], warehouseId: shipment.warehouse_id });
+      const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
+      const destLabel =
+        shipment.shipment_type === 'gudang_ke_puskesmas' ? shipment.facility_name : shipment.warehouse_name;
+      createdNotifs = createNotificationsForUsers([...targetIds, ...dinkesIds], {
+        region_id: shipment.region_id,
+        category: 'pengiriman',
+        severity: 'peringatan',
+        title: `Kiriman Vaksin Terlambat (${shipment.shipment_code})`,
+        message: `Pengiriman menuju ${destLabel} mengalami keterlambatan di rute perjalanan. Pantau suhu kotak pendingin secara berkala.`,
         reference_type: 'shipment',
         reference_id: shipment.id
       });
@@ -354,7 +412,7 @@ function createBast(req, res) {
   if (shipment.status === 'diterima_bast') {
     return sendError(res, 409, 'ERR_CONFLICT', 'Bukti Serah Terima (BAST) untuk pengiriman ini sudah pernah diterbitkan.');
   }
-  if (!['dalam_perjalanan', 'tiba'].includes(shipment.status)) {
+  if (!['dalam_perjalanan', 'terlambat', 'tiba'].includes(shipment.status)) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Pengiriman ini tidak dapat diterima karena sudah dikarantina atau belum dikirim.');
   }
 
@@ -780,9 +838,149 @@ function createBast(req, res) {
   );
 }
 
+function updateShipmentRouteSchedule(req, res) {
+  const user = req.user;
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID pengiriman tidak valid.');
+  }
+
+  const shipment = db
+    .prepare(`
+      SELECT s.*, w.name AS warehouse_name, f.name AS facility_name, m.name AS manufacturer_name
+      FROM shipments s
+      JOIN warehouses w ON s.warehouse_id = w.id
+      LEFT JOIN facilities f ON s.facility_id = f.id
+      LEFT JOIN manufacturers m ON s.manufacturer_id = m.id
+      WHERE s.id = ?
+    `)
+    .get(id);
+
+  if (!shipment) {
+    return sendError(res, 404, 'ERR_NOT_FOUND', 'Data pengiriman tidak ditemukan.');
+  }
+
+  if (user.role === 'gudang') {
+    if (shipment.shipment_type !== 'gudang_ke_puskesmas' || shipment.warehouse_id !== user.warehouse_id) {
+      return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda tidak memiliki akses mengatur jadwal pengiriman wilayah lain.');
+    }
+  } else if (user.role === 'produsen') {
+    if (shipment.shipment_type !== 'pabrik_ke_gudang' || shipment.manufacturer_id !== user.manufacturer_id) {
+      return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda tidak memiliki akses mengatur jadwal pengiriman pabrik lain.');
+    }
+  }
+
+  if (['diterima_bast', 'terkarantina'].includes(shipment.status)) {
+    return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Jadwal rute pengiriman yang sudah selesai atau dikarantina tidak dapat diubah.');
+  }
+
+  const body = req.body || {};
+  const courierName = typeof body.courier_name === 'string' && body.courier_name.trim()
+    ? body.courier_name.trim()
+    : shipment.courier_name;
+  const vehiclePlate = typeof body.vehicle_plate === 'string' && body.vehicle_plate.trim()
+    ? body.vehicle_plate.trim().toUpperCase()
+    : shipment.vehicle_plate;
+  const driverPhone = typeof body.driver_phone === 'string' && body.driver_phone.trim()
+    ? body.driver_phone.trim()
+    : shipment.driver_phone;
+  const etaDate = typeof body.eta_date === 'string' && body.eta_date.trim()
+    ? body.eta_date.trim()
+    : shipment.eta_date;
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(etaDate)) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Tanggal perkiraan tiba harus berformat YYYY-MM-DD.');
+  }
+
+  const scheduleMeta = evaluateCoolingHoldSchedule({
+    scheduledDepartureAt: body.scheduled_departure_at !== undefined ? body.scheduled_departure_at : shipment.scheduled_departure_at,
+    etaDate,
+    coolingHoldHours: body.cooling_hold_hours !== undefined ? body.cooling_hold_hours : shipment.cooling_hold_hours,
+    enforceHoldLimit: body.enforce_hold_limit !== false
+  });
+
+  const routeName = typeof body.route_name === 'string' && body.route_name.trim()
+    ? body.route_name.trim()
+    : (shipment.route_name || `${shipment.warehouse_name} → ${shipment.facility_name || shipment.warehouse_name}`);
+
+  db.transaction(() => {
+    const uniqueFleet = resolveUniqueFleet(db, {
+      courierName,
+      vehiclePlate,
+      driverPhone,
+      type: shipment.shipment_type === 'pabrik_ke_gudang' ? 'produsen' : 'gudang',
+      warehouseId: shipment.warehouse_id,
+      manufacturerId: shipment.manufacturer_id || 1,
+      excludeShipmentId: shipment.id
+    });
+
+    db.prepare(`
+      UPDATE shipments
+      SET courier_name = ?,
+          vehicle_plate = ?,
+          driver_phone = ?,
+          eta_date = ?,
+          scheduled_departure_at = ?,
+          cooling_hold_hours = ?,
+          route_name = ?
+      WHERE id = ?
+    `).run(
+      uniqueFleet.courierName,
+      uniqueFleet.vehiclePlate,
+      uniqueFleet.driverPhone,
+      etaDate,
+      scheduleMeta.scheduledDepartureAt,
+      scheduleMeta.coolingHoldHours,
+      routeName,
+      shipment.id
+    );
+
+    if (Array.isArray(body.route_stops)) {
+      saveShipmentRouteStops(db, shipment.id, body.route_stops, {
+        facility_id: shipment.facility_id || null,
+        warehouse_id: shipment.facility_id ? null : shipment.warehouse_id,
+        stop_label: shipment.facility_name || shipment.warehouse_name,
+        estimated_arrival_at: etaDate
+      });
+    }
+  })();
+
+  const updatedRow = db
+    .prepare(`
+      SELECT
+        s.*,
+        reg.region_name,
+        m.name AS manufacturer_name,
+        w.name AS warehouse_name, w.code AS warehouse_code,
+        f.name AS facility_name, f.code AS facility_code, f.address AS facility_address,
+        r.order_number,
+        po.po_number,
+        u.name AS created_by_name
+      FROM shipments s
+      JOIN regions reg ON s.region_id = reg.id
+      LEFT JOIN manufacturers m ON s.manufacturer_id = m.id
+      JOIN warehouses w ON s.warehouse_id = w.id
+      LEFT JOIN facilities f ON s.facility_id = f.id
+      LEFT JOIN requisitions r ON s.requisition_id = r.id
+      LEFT JOIN purchase_orders po ON s.po_id = po.id
+      JOIN users u ON s.created_by_user_id = u.id
+      WHERE s.id = ?
+    `)
+    .get(shipment.id);
+
+  const [hydrated] = hydrateShipments([updatedRow]);
+  sseHub.broadcastOrderUpdate(
+    (u) => canAccessShipment(u, shipment),
+    { type: 'shipment_route_updated', shipment: hydrated }
+  );
+
+  return sendSuccess(res, 200, `Jadwal rute dan armada ${shipment.shipment_code} berhasil diperbarui.`, hydrated);
+}
+
 module.exports = {
   getShipments,
   getShipmentById,
   updateShipmentStatus,
+  updateShipmentRouteSchedule,
   createBast
 };
