@@ -2536,12 +2536,18 @@ async function run() {
       assert.equal(updSched.body.data.fleet_name, 'Truk Pendingin Box 01');
       assert.equal(updSched.body.data.target_arrival_at, '2026-12-07 11:00');
 
-      // Cannot depart an unpacked scheduled shipment before warehouse packs cold boxes -> 422
+      // Cannot depart or mark terlambat on an unpacked scheduled shipment before warehouse packs cold boxes -> 422
       const prematureDepart = await api('PATCH', `/shipments/${ship.id}/status`, {
         status: 'dalam_perjalanan'
       }, tokens.dinkes1);
       assert.equal(prematureDepart.status, 422);
       assert.equal(prematureDepart.body.error_code, 'ERR_DOMAIN_VALIDATION');
+
+      const prematureDelay = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'terlambat'
+      }, tokens.gudangSby);
+      assert.equal(prematureDelay.status, 422);
+      assert.equal(prematureDelay.body.error_code, 'ERR_DOMAIN_VALIDATION');
 
       // Gudang packs and dispatches order -> merges cleanly into existing scheduled shipment
       const fefoPrev = await api('POST', `/requisitions/${ordId}/fefo-preview`, null, tokens.gudangSby);
@@ -2570,6 +2576,40 @@ async function run() {
       assert.equal(mergedDisp.status, 201, `Unexpected pack-and-dispatch response: ${JSON.stringify(mergedDisp.body)}`);
       assert.equal(mergedDisp.body.data.id, ship.id);
       assert.equal(mergedDisp.body.data.status, 'dalam_perjalanan');
+
+      // PBI 14: Mark shipment terlambat -> 200, keeps active schedule guard (409), can return to dalam_perjalanan & still allow BAST from terlambat
+      const markDelayed = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'terlambat'
+      }, tokens.gudangSby);
+      assert.equal(markDelayed.status, 200);
+      assert.equal(markDelayed.body.data.status, 'terlambat');
+
+      const dupSchedWhileDelayed = await api('POST', '/shipments/schedule', {
+        warehouse_id: 1,
+        requisition_id: ordId,
+        fleet_vehicle_id: 1,
+        departure_at: '2026-12-07 10:00',
+        travel_duration_minutes: 60,
+        cooling_durability_hours: 12,
+        route_stops: [{ facility_id: 1, distance_km: 15, segment_minutes: 60 }]
+      }, tokens.dinkes1);
+      assert.equal(dupSchedWhileDelayed.status, 422);
+
+      const overviewDelayed = await api('GET', '/overview', null, tokens.dinkes1);
+      assert.equal(overviewDelayed.status, 200);
+      assert.ok(overviewDelayed.body.data.summary.in_transit_shipments >= 1);
+
+      const resumeTransit = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'dalam_perjalanan'
+      }, tokens.gudangSby);
+      assert.equal(resumeTransit.status, 200);
+      assert.equal(resumeTransit.body.data.status, 'dalam_perjalanan');
+
+      const markDelayedAgain = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'terlambat'
+      }, tokens.dinkes1);
+      assert.equal(markDelayedAgain.status, 200);
+      assert.equal(markDelayedAgain.body.data.status, 'terlambat');
 
       // Secondary route stop (PKM Tambaksari) cannot sign BAST -> 403, primary stop (PKM Wonokromo) can -> 201
       const tbsBastDenied = await api('POST', `/shipments/${ship.id}/bast`, {

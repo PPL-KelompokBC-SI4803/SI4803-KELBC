@@ -153,7 +153,7 @@ function hydrateShipments(rows) {
       } else if (s.shipment_type === 'pabrik_ke_gudang' && s.po_id) {
         items = getPoBoxItemsStmt.all(b.id, s.po_id);
       }
-      if (items.length === 0 && ['siap_kirim', 'dalam_perjalanan', 'tiba'].includes(s.status)) {
+      if (items.length === 0 && ['siap_kirim', 'dalam_perjalanan', 'terlambat', 'tiba'].includes(s.status)) {
         items = getActiveBoxItemsStmt.all(b.id);
       }
       return {
@@ -318,15 +318,23 @@ function updateShipmentStatus(req, res) {
   }
 
   const nextStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
-  if (!['dalam_perjalanan', 'tiba'].includes(nextStatus)) {
+  if (!['dalam_perjalanan', 'terlambat', 'tiba'].includes(nextStatus)) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Status pengiriman tidak valid.');
   }
 
   if (['diterima_bast', 'terkarantina'].includes(shipment.status)) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Pengiriman ini sudah selesai atau dikarantina.');
   }
-  if (shipment.status === 'tiba' && nextStatus === 'dalam_perjalanan') {
+  if (shipment.status === 'tiba' && ['dalam_perjalanan', 'terlambat'].includes(nextStatus)) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Status pengiriman yang sudah tiba tidak dapat dikembalikan.');
+  }
+  if (nextStatus === 'terlambat' && !['dalam_perjalanan', 'terlambat'].includes(shipment.status)) {
+    return sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      'Status terlambat hanya dapat diterapkan pada pengiriman yang sedang dalam perjalanan.'
+    );
   }
   if (nextStatus === 'dalam_perjalanan' && shipment.shipment_type === 'gudang_ke_puskesmas') {
     const packedCount = db
@@ -390,6 +398,23 @@ function updateShipmentStatus(req, res) {
         reference_type: 'shipment',
         reference_id: shipment.id
       });
+    } else if (nextStatus === 'terlambat') {
+      const targetIds =
+        shipment.shipment_type === 'gudang_ke_puskesmas' && shipment.facility_id
+          ? getApprovedUserIdsByFilter({ roles: ['puskesmas'], facilityId: shipment.facility_id })
+          : getApprovedUserIdsByFilter({ roles: ['gudang'], warehouseId: shipment.warehouse_id });
+      const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
+      const destLabel =
+        shipment.shipment_type === 'gudang_ke_puskesmas' ? shipment.facility_name : shipment.warehouse_name;
+      createdNotifs = createNotificationsForUsers([...targetIds, ...dinkesIds], {
+        region_id: shipment.region_id,
+        category: 'pengiriman',
+        severity: 'peringatan',
+        title: `Kiriman Vaksin Terlambat (${shipment.shipment_code})`,
+        message: `Pengiriman menuju ${destLabel} mengalami keterlambatan di rute perjalanan. Pantau suhu kotak pendingin secara berkala.`,
+        reference_type: 'shipment',
+        reference_id: shipment.id
+      });
     }
   })();
 
@@ -448,7 +473,7 @@ function createBast(req, res) {
   if (shipment.status === 'diterima_bast') {
     return sendError(res, 409, 'ERR_CONFLICT', 'Bukti Serah Terima (BAST) untuk pengiriman ini sudah pernah diterbitkan.');
   }
-  if (!['dalam_perjalanan', 'tiba'].includes(shipment.status)) {
+  if (!['dalam_perjalanan', 'terlambat', 'tiba'].includes(shipment.status)) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Pengiriman ini tidak dapat diterima karena sudah dikarantina atau belum dikirim.');
   }
 
@@ -915,7 +940,7 @@ function parseAndValidateSchedulePayload(body, existingShipment = null) {
       );
     }
     const existingActiveForReq = db
-      .prepare("SELECT id, shipment_code FROM shipments WHERE requisition_id = ? AND status IN ('siap_kirim', 'dalam_perjalanan', 'tiba')")
+      .prepare("SELECT id, shipment_code FROM shipments WHERE requisition_id = ? AND status IN ('siap_kirim', 'dalam_perjalanan', 'terlambat', 'tiba')")
       .get(reqId);
     if (existingActiveForReq) {
       throw new AppError(
@@ -1368,7 +1393,7 @@ function updateShipmentSchedule(req, res) {
     );
 
     db.prepare('DELETE FROM shipment_route_stops WHERE shipment_id = ?').run(id);
-    const stopStatus = existing.status === 'tiba' ? 'tiba' : existing.status === 'dalam_perjalanan' ? 'dalam_perjalanan' : 'terjadwal';
+    const stopStatus = existing.status === 'tiba' ? 'tiba' : ['dalam_perjalanan', 'terlambat'].includes(existing.status) ? 'dalam_perjalanan' : 'terjadwal';
     const insertStop = db.prepare(`
       INSERT INTO shipment_route_stops (
         shipment_id, stop_order, facility_id, requisition_id, stop_name, stop_address,

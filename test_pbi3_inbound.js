@@ -1,108 +1,42 @@
-const fs = require('fs');
-const path = require('path');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
-console.log('=== TEST SUITE: PBI 3 (Inbound Batch Receipt) & Katalon Studio Test Files ===');
+console.log('=== VERIFIKASI PBI 3 (Pencatatan Inbound Gudang) — Arsitektur Baru ===');
 
-// 1. Verify HTML DOM elements for PBI 3
-const html = fs.readFileSync('index.html', 'utf8');
-const requiredIds = [
-  'inboundModal',
-  'inboundBatchCode',
-  'inboundManufacturer',
-  'inboundVaccineName',
-  'inboundChamber',
-  'inboundExpiryDate',
-  'inboundQty',
-  'inboundArrivalTemp',
-  'fefoTableBody',
-  'kpiTotalStok'
+const invJs = fs.readFileSync(path.resolve('frontend/js/views/inventory.js'), 'utf8');
+const batchCtrl = fs.readFileSync(path.resolve('backend/controllers/batchController.js'), 'utf8');
+
+// 1. UI Form Fields (AC 1: batch, pabrik produsen, expired date, suhu tiba)
+const uiChecks = [
+  ['Tombol Catat Vaksin Masuk', 'id="openInboundModalBtn"'],
+  ['Input Nomor Batch', 'id="inbBatchCode"'],
+  ['Pilihan Pabrik Produsen', 'id="inbManufacturer"'],
+  ['Pilihan Jenis Vaksin', 'id="inbVaccine"'],
+  ['Input Jumlah Dosis', 'id="inbQuantity"'],
+  ['Input Tanggal Kedaluwarsa', 'id="inbExpiry"'],
+  ['Input Suhu Kedatangan', 'id="inbTemp"'],
+  ['Input Lokasi Lemari Pendingin', 'id="inbLocation"'],
+  ['Payload menyertakan manufacturer_id', 'manufacturer_id:'],
+  ['Riwayat Pencatatan Vaksin Masuk (Audit Log)', 'Riwayat Pencatatan Vaksin Masuk']
 ];
 
-console.log('\n[1/4] Verifikasi Elemen DOM PBI 3 di index.html:');
-for (const id of requiredIds) {
-  const present = html.includes(`id="${id}"`);
-  console.log(`  - #${id}: ${present ? 'OK' : 'MISSING'}`);
-  if (!present) {
-    console.error(`FAIL: Elemen #${id} tidak ditemukan di index.html`);
-    process.exit(1);
-  }
+for (const [label, needle] of uiChecks) {
+  assert.ok(invJs.includes(needle), `PBI 3 UI gagal: ${label} (${needle}) tidak ditemukan`);
+  console.log(`  ✓ ${label}: OK`);
 }
 
-// 2. Test cold chain range validation logic
-console.log('\n[2/4] Verifikasi Logika Validasi Suhu Fisik (+2.0°C s.d +8.0°C):');
-function validateArrivalTemp(temp) {
-  const val = parseFloat(temp);
-  if (isNaN(val) || val < 2.0 || val > 8.0) {
-    return { valid: false, reason: 'Di luar ambang batas aman (+2°C s.d +8°C)' };
-  }
-  return { valid: true, reason: 'Suhu aman cold chain' };
-}
-
-const tempTests = [
-  { temp: 4.5, expected: true },
-  { temp: 2.0, expected: true },
-  { temp: 8.0, expected: true },
-  { temp: 1.5, expected: false },
-  { temp: 9.2, expected: false },
-  { temp: 'invalid', expected: false }
+// 2. Backend Validation & Persistence (AC 2 & AC 3)
+const apiChecks = [
+  ['Endpoint createInboundBatch', 'function createInboundBatch(req, res)'],
+  ['Validasi suhu kedatangan dalam rentang aman vaksin', 'arrivalTemp < vaccine.min_temp_c || arrivalTemp > vaccine.max_temp_c'],
+  ['Simpan ke tabel batches SQLite', 'INSERT INTO batches'],
+  ['Dukungan manufacturer_id dari request', 'body.manufacturer_id']
 ];
 
-for (const t of tempTests) {
-  const res = validateArrivalTemp(t.temp);
-  console.log(`  - Suhu ${t.temp}°C -> valid: ${res.valid} (${res.reason})`);
-  if (res.valid !== t.expected) {
-    console.error(`FAIL: Validasi suhu ${t.temp}°C tidak sesuai ekspektasi!`);
-    process.exit(1);
-  }
+for (const [label, needle] of apiChecks) {
+  assert.ok(batchCtrl.includes(needle), `PBI 3 Backend gagal: ${label} (${needle}) tidak ditemukan`);
+  console.log(`  ✓ ${label}: OK`);
 }
 
-// 3. Verify Katalon Studio project files
-console.log('\n[3/4] Verifikasi Struktur Proyek Katalon Studio:');
-const requiredKatalonFiles = [
-  'katalon/VaxChain-Testing.prj',
-  'katalon/.project',
-  'katalon/.classpath',
-  'katalon/Profiles/default.glbl',
-  'katalon/Test Cases/Sprint1/TC01_Login_Admin_Dinkes.tc',
-  'katalon/Test Cases/Sprint1/TC02_Login_Gudang_Redirect_FEFO.tc',
-  'katalon/Test Cases/Sprint1/TC03_Login_Invalid_Password_Rejection.tc',
-  'katalon/Test Cases/Sprint1/TC04_Inbound_Batch_Registration_PBI3.tc',
-  'katalon/Test Cases/Sprint1/TC05_RouteGuard_Unauthorized_Access.tc',
-  'katalon/Scripts/Sprint1/TC01_Login_Admin_Dinkes/Script.groovy',
-  'katalon/Scripts/Sprint1/TC02_Login_Gudang_Redirect_FEFO/Script.groovy',
-  'katalon/Scripts/Sprint1/TC03_Login_Invalid_Password_Rejection/Script.groovy',
-  'katalon/Scripts/Sprint1/TC04_Inbound_Batch_Registration_PBI3/Script.groovy',
-  'katalon/Scripts/Sprint1/TC05_RouteGuard_Unauthorized_Access/Script.groovy',
-  'katalon/Test Suites/TS_Sprint1_Regression.ts',
-  'katalon/Test Suites/TS_Authentication.ts',
-  'katalon/Object Repository/Page_Login/input_Email.rs',
-  'katalon/Object Repository/Page_Login/input_Password.rs',
-  'katalon/Object Repository/Page_Login/btn_LoginSubmit.rs',
-  'katalon/Object Repository/Page_Inbound/btn_OpenInboundModal.rs',
-  'katalon/Object Repository/Page_Inbound/input_BatchCode.rs',
-  'katalon/Object Repository/Page_Inbound/select_Manufacturer.rs',
-  'katalon/Object Repository/Page_Inbound/input_ArrivalTemp.rs',
-  'katalon/README_KATALON.md',
-  'run_katalon_tests.bat',
-  'run_katalon_tests.ps1'
-];
-
-for (const f of requiredKatalonFiles) {
-  const exists = fs.existsSync(f);
-  console.log(`  - ${f}: ${exists ? 'OK' : 'MISSING'}`);
-  if (!exists) {
-    console.error(`FAIL: File Katalon ${f} tidak ditemukan!`);
-    process.exit(1);
-  }
-}
-
-// 4. Verify Katalon XML Well-Formedness
-console.log('\n[4/4] Verifikasi Format XML Katalon:');
-const prjContent = fs.readFileSync('katalon/VaxChain-Testing.prj', 'utf8');
-if (!prjContent.includes('<name>VaxChain-Testing</name>') || !prjContent.includes('<type>WEB</type>')) {
-  console.error('FAIL: VaxChain-Testing.prj tidak valid');
-  process.exit(1);
-}
-console.log('  - VaxChain-Testing.prj valid!');
-
-console.log('\n✅ SEMUA PENGUJIAN PBI 3 & PROYEK KATALON STUDIO 100% SUKSES!');
+console.log('\n✅ SEMUA VERIFIKASI PBI 3 BERHASIL!');

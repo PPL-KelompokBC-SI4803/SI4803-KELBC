@@ -7,7 +7,9 @@ import {
   formatTemp,
   getTodayIso,
   BATCH_STATUS_MAP,
-  getBoxHealthBadge
+  getBoxHealthBadge,
+  pickUniqueCourierAssignment,
+  getUsedFleetSets
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
@@ -338,7 +340,7 @@ function renderStockTab(host, batches, refreshFn) {
                         <td><strong>${escapeHtml(b.batch_code)}</strong></td>
                         <td>
                           <strong>${escapeHtml(b.vaccine_name)}</strong>
-                          <div class="stat-hint">Batas aman: ${formatTemp(b.min_temp_c)} s.d. ${formatTemp(b.max_temp_c)}</div>
+                          <div class="stat-hint">${escapeHtml(b.manufacturer_name || '-')} • Batas aman: ${formatTemp(b.min_temp_c)} s.d. ${formatTemp(b.max_temp_c)}</div>
                         </td>
                         <td>${formatDateId(b.expiry_date)}</td>
                         <td><strong>${formatDoses(b.available_quantity)}</strong></td>
@@ -355,6 +357,61 @@ function renderStockTab(host, batches, refreshFn) {
                         </td>
                       </tr>
                     `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+      }
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <h3 class="card-title" style="margin-bottom:0;">Riwayat Pencatatan Vaksin Masuk</h3>
+        <span class="badge badge-neutral">${batches.length} Catatan Penerimaan</span>
+      </div>
+      ${batches.length === 0
+        ? '<div class="empty-state">Belum ada riwayat pencatatan vaksin masuk.</div>'
+        : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Waktu Tercatat</th>
+                  <th>Kode Batch</th>
+                  <th>Vaksin &amp; Pabrik Produsen</th>
+                  <th>Gudang &amp; Lokasi</th>
+                  <th>Jumlah Awal</th>
+                  <th>Suhu Tiba</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${batches
+                  .slice()
+                  .sort((a, b) => Number(b.id) - Number(a.id))
+                  .slice(0, 10)
+                  .map((b) => {
+                    const st = BATCH_STATUS_MAP[b.status] || { label: b.status, badge: 'badge-neutral' };
+                    return `
+                    <tr>
+                      <td>${formatDateId(b.created_at)}</td>
+                      <td><strong>${escapeHtml(b.batch_code)}</strong></td>
+                      <td>
+                        <strong>${escapeHtml(b.vaccine_name)}</strong>
+                        <div class="stat-hint">${escapeHtml(b.manufacturer_name || '-')}</div>
+                      </td>
+                      <td>
+                        ${escapeHtml(b.warehouse_name)}
+                        <div class="stat-hint">${escapeHtml(b.storage_location)}</div>
+                      </td>
+                      <td><strong>${formatDoses(b.initial_quantity)}</strong></td>
+                      <td>
+                        <span class="badge badge-safe">${formatTemp(b.arrival_temp_c)}</span>
+                        <div style="margin-top:4px;"><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></div>
+                      </td>
+                    </tr>
+                  `;
                   })
                   .join('')}
               </tbody>
@@ -461,6 +518,61 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
                 `;
               })
               .join('')}
+          </div>
+        `
+      }
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <h3 class="card-title" style="margin-bottom:0;">Riwayat Pencatatan Vaksin Masuk</h3>
+        <span class="badge badge-neutral">${batches.length} Catatan Penerimaan</span>
+      </div>
+      ${batches.length === 0
+        ? '<div class="empty-state">Belum ada riwayat pencatatan vaksin masuk.</div>'
+        : `
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Waktu Tercatat</th>
+                  <th>Kode Batch</th>
+                  <th>Vaksin &amp; Pabrik Produsen</th>
+                  <th>Gudang &amp; Lokasi</th>
+                  <th>Jumlah Awal</th>
+                  <th>Suhu Tiba</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${batches
+                  .slice()
+                  .sort((a, b) => Number(b.id) - Number(a.id))
+                  .slice(0, 10)
+                  .map((b) => {
+                    const st = BATCH_STATUS_MAP[b.status] || { label: b.status, badge: 'badge-neutral' };
+                    return `
+                    <tr>
+                      <td>${formatDateId(b.created_at)}</td>
+                      <td><strong>${escapeHtml(b.batch_code)}</strong></td>
+                      <td>
+                        <strong>${escapeHtml(b.vaccine_name)}</strong>
+                        <div class="stat-hint">${escapeHtml(b.manufacturer_name || '-')}</div>
+                      </td>
+                      <td>
+                        ${escapeHtml(b.warehouse_name)}
+                        <div class="stat-hint">${escapeHtml(b.storage_location)}</div>
+                      </td>
+                      <td><strong>${formatDoses(b.initial_quantity)}</strong></td>
+                      <td>
+                        <span class="badge badge-safe">${formatTemp(b.arrival_temp_c)}</span>
+                        <div style="margin-top:4px;"><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></div>
+                      </td>
+                    </tr>
+                  `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
           </div>
         `
       }
@@ -650,8 +762,15 @@ function renderSignalBars(signalDbm) {
 
 async function openPackDispatchWizard(orderId, refreshFn) {
   try {
-    const res = await apiRequest(`/requisitions/${orderId}/fefo-preview`, { method: 'POST' });
+    const [res, shipsRes] = await Promise.all([
+      apiRequest(`/requisitions/${orderId}/fefo-preview`, { method: 'POST' }),
+      apiRequest('/shipments').catch(() => ({ data: [] }))
+    ]);
     const plan = res.data;
+    const existingShipments = shipsRes?.data || [];
+    const otherShipments = plan.scheduled_shipment
+      ? existingShipments.filter((s) => Number(s.id) !== Number(plan.scheduled_shipment.id))
+      : existingShipments;
     const availableBoxes = plan.available_boxes || [];
 
     if (availableBoxes.length === 0) {
@@ -728,6 +847,11 @@ async function openPackDispatchWizard(orderId, refreshFn) {
     }
 
     const todayPlus1 = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const assignedCourier = pickUniqueCourierAssignment(otherShipments, {
+      type: 'gudang',
+      warehouseId: plan.warehouse_id
+    });
+    const { usedCouriers, usedPlates } = getUsedFleetSets(otherShipments);
     const skippedQuarCodes = plan.plan_items.flatMap((pi) => (pi.quarantined_skipped || []).map((qb) => qb.batch_code));
     const skippedExpCodes = plan.plan_items.flatMap((pi) => (pi.expired_skipped || []).map((eb) => eb.batch_code));
     const skippedNoticeParts = [];
@@ -820,27 +944,34 @@ async function openPackDispatchWizard(orderId, refreshFn) {
           <strong>Langkah 2:</strong> Anda dapat memasukkan lebih dari satu jenis vaksin ke dalam satu kotak pendingin selama suhu aman penyimpanannya sama.
         </p>
 
-        <div class="inline-alert info" style="margin-bottom:4px;">
-          <strong>Langkah 3: Data Pengantar &amp; Pengiriman</strong>
-          ${plan.scheduled_shipment
-            ? `<div style="margin-top:4px;">Menggunakan jadwal armada dari Dinas Kesehatan (<strong>${escapeHtml(plan.scheduled_shipment.fleet_name || 'Armada Terjadwal')}</strong> &bull; ${escapeHtml(plan.scheduled_shipment.shipment_code)}).</div>`
+        <div class="inline-alert info" style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong>Langkah 3: Data Pengantar &amp; Pengiriman</strong>
+            ${plan.scheduled_shipment
+              ? `<div style="margin-top:4px;">Menggunakan jadwal armada dari Dinas Kesehatan (<strong>${escapeHtml(plan.scheduled_shipment.fleet_name || 'Armada Terjadwal')}</strong> &bull; ${escapeHtml(plan.scheduled_shipment.shipment_code)}).</div>`
+              : '<div class="stat-hint" style="margin-top:2px;">Pengantar dan pelat kendaraan dipilih otomatis agar berbeda tiap pengiriman aktif.</div>'
+            }
+          </div>
+          ${!plan.scheduled_shipment
+            ? '<button type="button" id="packNextCourierBtn" class="btn btn-secondary">Ganti Armada</button>'
             : ''
           }
         </div>
+        <div id="packFleetDupWarn" class="inline-alert danger hidden"></div>
         <div class="form-row-2">
           <div class="form-group">
             <label for="packCourierName" class="form-label">Nama Pengantar</label>
-            <input type="text" id="packCourierName" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.courier_name || 'Agus Setiawan')}" required />
+            <input type="text" id="packCourierName" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.courier_name || assignedCourier.courier_name)}" required />
           </div>
           <div class="form-group">
             <label for="packVehiclePlate" class="form-label">Pelat Nomor Kendaraan</label>
-            <input type="text" id="packVehiclePlate" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.vehicle_plate || 'L 8821 AB')}" required />
+            <input type="text" id="packVehiclePlate" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.vehicle_plate || assignedCourier.vehicle_plate)}" required />
           </div>
         </div>
         <div class="form-row-2">
           <div class="form-group">
             <label for="packDriverPhone" class="form-label">Nomor Telepon Pengantar</label>
-            <input type="text" id="packDriverPhone" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.driver_phone || '081234560099')}" required />
+            <input type="text" id="packDriverPhone" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.driver_phone || assignedCourier.driver_phone)}" required />
           </div>
           <div class="form-group">
             <label for="packEtaDate" class="form-label">Perkiraan Tanggal Tiba</label>
@@ -903,6 +1034,51 @@ async function openPackDispatchWizard(orderId, refreshFn) {
         updateCompatBanner();
         document.querySelectorAll('.pack-box-select').forEach((sel) => {
           sel.addEventListener('change', updateCompatBanner);
+        });
+
+        const courierInp = document.getElementById('packCourierName');
+        const plateInp = document.getElementById('packVehiclePlate');
+        const phoneInp = document.getElementById('packDriverPhone');
+        const dupWarnEl = document.getElementById('packFleetDupWarn');
+        const virtualUsedList = [...otherShipments];
+
+        const updateFleetDupWarn = () => {
+          if (!dupWarnEl) return;
+          const curName = (courierInp?.value || '').trim().toLowerCase();
+          const curPlate = (plateInp?.value || '').trim().toUpperCase();
+          const dupReasons = [];
+          if (curName && usedCouriers.has(curName)) dupReasons.push('Nama pengantar sedang dipakai di pengiriman aktif lain');
+          if (curPlate && usedPlates.has(curPlate)) dupReasons.push(`Pelat ${curPlate} sedang dipakai di pengiriman aktif lain`);
+          if (dupReasons.length > 0) {
+            dupWarnEl.classList.remove('hidden');
+            dupWarnEl.textContent = `Peringatan: ${dupReasons.join(' & ')}. Klik "Ganti Armada" agar tetap unik.`;
+          } else {
+            dupWarnEl.classList.add('hidden');
+            dupWarnEl.textContent = '';
+          }
+        };
+        if (!plan.scheduled_shipment) {
+          courierInp?.addEventListener('input', updateFleetDupWarn);
+          plateInp?.addEventListener('input', updateFleetDupWarn);
+          updateFleetDupWarn();
+        }
+
+        document.getElementById('packNextCourierBtn')?.addEventListener('click', () => {
+          if (courierInp?.value.trim() || plateInp?.value.trim()) {
+            virtualUsedList.push({
+              status: 'dalam_perjalanan',
+              courier_name: courierInp?.value.trim(),
+              vehicle_plate: plateInp?.value.trim()
+            });
+          }
+          const next = pickUniqueCourierAssignment(virtualUsedList, {
+            type: 'gudang',
+            warehouseId: plan.warehouse_id
+          });
+          if (courierInp) courierInp.value = next.courier_name;
+          if (plateInp) plateInp.value = next.vehicle_plate;
+          if (phoneInp) phoneInp.value = next.driver_phone;
+          updateFleetDupWarn();
         });
 
         document.getElementById('packQuickAddBoxBtn')?.addEventListener('click', async () => {
@@ -986,9 +1162,11 @@ async function openPackDispatchWizard(orderId, refreshFn) {
 
 function openInboundBatchModal(refreshFn) {
   const vaccines = state.catalog.vaccines || [];
+  const manufacturers = state.catalog.manufacturers || [];
   const warehouses = state.catalog.warehouses || [];
   const userWhId = state.user?.warehouse_id;
   const isDinkes = state.user?.role === 'dinkes';
+  const defaultMfgId = vaccines[0]?.manufacturer_id || manufacturers[0]?.id || 1;
 
   openModal({
     title: 'Catat Vaksin Masuk ke Gudang',
@@ -1021,13 +1199,21 @@ function openInboundBatchModal(refreshFn) {
           </div>
         </div>
         <div class="form-group">
-          <label for="inbVaccine" class="form-label">Jenis Vaksin</label>
-          <select id="inbVaccine" class="form-control">
-            ${vaccines
-              .map((v) => `<option value="${v.id}">${escapeHtml(v.name)} (${formatTemp(v.min_temp_c)} s.d. ${formatTemp(v.max_temp_c)})</option>`)
+          <label for="inbManufacturer" class="form-label">Pabrik Produsen</label>
+          <select id="inbManufacturer" class="form-control">
+            ${manufacturers
+              .map((m) => `<option value="${m.id}" ${m.id === defaultMfgId ? 'selected' : ''}>${escapeHtml(m.name)}</option>`)
               .join('')}
           </select>
         </div>
+      </div>
+      <div class="form-group">
+        <label for="inbVaccine" class="form-label">Jenis Vaksin</label>
+        <select id="inbVaccine" class="form-control">
+          ${vaccines
+            .map((v) => `<option value="${v.id}">${escapeHtml(v.name)} (${formatTemp(v.min_temp_c)} s.d. ${formatTemp(v.max_temp_c)})</option>`)
+            .join('')}
+        </select>
       </div>
       ${isDinkes
         ? `
@@ -1409,12 +1595,18 @@ function openInboundBatchModal(refreshFn) {
       }
 
       const inbVaccineEl = document.getElementById('inbVaccine');
+      const inbMfgEl = document.getElementById('inbManufacturer');
       const inbTempEl = document.getElementById('inbTemp');
       inbVaccineEl?.addEventListener('change', () => {
         const selectedVax = vaccines.find((v) => v.id === Number(inbVaccineEl.value));
-        if (selectedVax && inbTempEl) {
-          const midTemp = ((Number(selectedVax.min_temp_c) + Number(selectedVax.max_temp_c)) / 2).toFixed(1);
-          inbTempEl.value = midTemp;
+        if (selectedVax) {
+          if (inbMfgEl && selectedVax.manufacturer_id) {
+            inbMfgEl.value = String(selectedVax.manufacturer_id);
+          }
+          if (inbTempEl) {
+            const midTemp = ((Number(selectedVax.min_temp_c) + Number(selectedVax.max_temp_c)) / 2).toFixed(1);
+            inbTempEl.value = midTemp;
+          }
         }
       });
 
@@ -1427,6 +1619,7 @@ function openInboundBatchModal(refreshFn) {
         const payload = {
           batch_code: document.getElementById('inbBatchCode').value.trim(),
           vaccine_id: Number(document.getElementById('inbVaccine').value),
+          manufacturer_id: inbMfgEl ? Number(inbMfgEl.value) : undefined,
           warehouse_id: isDinkes ? Number(document.getElementById('inbWarehouse').value) : userWhId,
           quantity: parseInt(document.getElementById('inbQuantity').value, 10),
           expiry_date: document.getElementById('inbExpiry').value,

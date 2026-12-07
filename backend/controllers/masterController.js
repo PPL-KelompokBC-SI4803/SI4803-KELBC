@@ -109,7 +109,7 @@ function getOverview(req, res) {
     .prepare("SELECT COUNT(*) AS cnt FROM temperature_alarms WHERE status IN ('aktif', 'diketahui')")
     .get().cnt;
   const inTransitShipments = db
-    .prepare("SELECT COUNT(*) AS cnt FROM shipments WHERE status IN ('siap_kirim', 'dalam_perjalanan', 'tiba')")
+    .prepare("SELECT COUNT(*) AS cnt FROM shipments WHERE status IN ('siap_kirim', 'dalam_perjalanan', 'terlambat', 'tiba')")
     .get().cnt;
   const pendingUsers = db
     .prepare("SELECT COUNT(*) AS cnt FROM users WHERE status = 'pending'")

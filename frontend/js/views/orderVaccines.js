@@ -533,7 +533,7 @@ function renderTrackOrders(host, orders, refreshFn) {
       const isRejectedOrQuar = o.status === 'ditolak' || o.status === 'terkarantina_pengiriman';
       const boxes = o.shipment?.boxes || [];
       const canReceiveBast =
-        o.shipment && ['dalam_perjalanan', 'tiba'].includes(o.shipment.status);
+        o.shipment && ['dalam_perjalanan', 'terlambat', 'tiba'].includes(o.shipment.status);
 
       return `
         <div class="card">

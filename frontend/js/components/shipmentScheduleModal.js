@@ -51,7 +51,7 @@ export async function openShipmentScheduleModal({ mode = 'create', shipment = nu
       ]);
       const activeReqIds = new Set(
         (shipRes.data || [])
-          .filter((s) => s.requisition_id && ['siap_kirim', 'dalam_perjalanan', 'tiba'].includes(s.status))
+          .filter((s) => s.requisition_id && ['siap_kirim', 'dalam_perjalanan', 'terlambat', 'tiba'].includes(s.status))
           .map((s) => Number(s.requisition_id))
       );
       approvedOrders = (reqRes.data || []).filter((r) => !activeReqIds.has(Number(r.id)));
