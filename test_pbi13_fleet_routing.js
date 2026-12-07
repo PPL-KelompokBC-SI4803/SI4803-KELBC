@@ -15,7 +15,7 @@ const auditJs = fs.readFileSync(path.resolve('tests/ui_audit_responsive_jargon.t
 
 // 1. Static UI & Backend Coverage (AC 1, AC 2, AC 3)
 const staticChecks = [
-  ['Kolom multi-titik route_stops_json menjaga 21 tabel inti', dbJs.includes('route_stops_json')],
+  ['Tabel multi-titik shipment_route_stops pada skema 24 tabel', dbJs.includes('CREATE TABLE IF NOT EXISTS shipment_route_stops')],
   ['Kolom jadwal & ketahanan pendingin di shipments', dbJs.includes('scheduled_departure_at') && dbJs.includes('cooling_hold_hours') && dbJs.includes('route_name')],
   ['Validasi batas ketahanan pendingin (ERR_COOLING_HOLD_EXCEEDED)', routeSvc.includes('ERR_COOLING_HOLD_EXCEEDED')],
   ['Endpoint PATCH /:id/route-schedule di backend', shipCtrl.includes('function updateShipmentRouteSchedule(req, res)')],

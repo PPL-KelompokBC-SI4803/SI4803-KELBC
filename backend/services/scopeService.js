@@ -65,7 +65,12 @@ function canAccessShipment(user, shipment) {
   if (user.role === 'dinkes') return true;
   if (user.role === 'gudang') return shipment.warehouse_id === user.warehouse_id;
   if (user.role === 'puskesmas') {
-    return shipment.shipment_type === 'gudang_ke_puskesmas' && shipment.facility_id === user.facility_id;
+    if (shipment.shipment_type !== 'gudang_ke_puskesmas') return false;
+    if (shipment.facility_id === user.facility_id) return true;
+    const stopMatch = db
+      .prepare('SELECT 1 FROM shipment_route_stops WHERE shipment_id = ? AND facility_id = ? LIMIT 1')
+      .get(shipment.id, user.facility_id);
+    return Boolean(stopMatch);
   }
   if (user.role === 'produsen') {
     return shipment.shipment_type === 'pabrik_ke_gudang' && shipment.manufacturer_id === user.manufacturer_id;

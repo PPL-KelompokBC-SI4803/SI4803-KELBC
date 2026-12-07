@@ -9,7 +9,9 @@ import {
   SHIPMENT_STATUS_MAP,
   getBoxHealthBadge,
   pickUniqueCourierAssignment,
-  getUsedFleetSets
+  getUsedFleetSets,
+  formatDurationMinutes,
+  getRetentionBadgeInfo
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
@@ -17,9 +19,13 @@ import {
   printBastDocument,
   openBastPreviewModal,
   signatureFieldHtml,
-  initializeSignatureCanvas
+  initializeSignatureCanvas,
+  openDispatchOrderPreviewModal
 } from '../components/bastPrint.js';
 import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
+import { openShipmentScheduleModal } from '../components/shipmentScheduleModal.js';
+
+let shipmentsRenderSeq = 0;
 
 let activeStatusFilter = 'all';
 let mapZoomLevel = 1.0;
@@ -746,9 +752,14 @@ function buildSelectedShipmentTrackerHtml(s, role) {
       (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas') ||
       (role === 'produsen' && s.shipment_type === 'pabrik_ke_gudang'));
 
+  const isPrimaryPuskesmasStop =
+    role === 'puskesmas' &&
+    s.shipment_type === 'gudang_ke_puskesmas' &&
+    Number(s.facility_id) === Number(state.user?.facility_id);
+
   const canSignBast =
     ['dalam_perjalanan', 'terlambat', 'tiba'].includes(s.status) &&
-    ((role === 'puskesmas' && s.shipment_type === 'gudang_ke_puskesmas') ||
+    (isPrimaryPuskesmasStop ||
       (role === 'gudang' && s.shipment_type === 'pabrik_ke_gudang'));
 
   const canEditSchedule =
@@ -760,7 +771,7 @@ function buildSelectedShipmentTrackerHtml(s, role) {
   const routeStops = Array.isArray(s.route_stops) && s.route_stops.length > 0
     ? s.route_stops
     : [{ stop_order: 1, stop_label: dest, estimated_arrival_at: s.eta_date }];
-  const routeChainText = routeStops.map((rs) => `${rs.stop_order}. ${escapeHtml(rs.stop_label)}`).join(' &rarr; ');
+  const routeChainText = routeStops.map((rs) => `${rs.stop_order}. ${escapeHtml(rs.stop_label || rs.stop_name || dest)}`).join(' &rarr; ');
   const holdHours = Number(s.cooling_hold_hours || 48);
   const estHours = Number(s.estimated_transit_hours || 6);
   const holdBadgeCls = s.exceeds_hold_limit ? 'badge-danger' : 'badge-safe';
@@ -919,7 +930,8 @@ function buildSelectedShipmentTrackerHtml(s, role) {
 
 export async function renderShipmentsView(container) {
   stopAutoTrackIfLeftView();
-  container.innerHTML = '<div class="empty-state">Memuat peta rute, pelacakan pengiriman, dan bukti serah terima...</div>';
+  const seq = ++shipmentsRenderSeq;
+  container.innerHTML = '<div class="empty-state">Memuat peta rute, jadwal armada, dan bukti serah terima...</div>';
 
   try {
     const role = state.user?.role;
@@ -929,7 +941,9 @@ export async function renderShipmentsView(container) {
         ? apiRequest('/requisitions').catch(() => ({ data: [] }))
         : Promise.resolve({ data: [] })
     ]);
+    if (seq !== shipmentsRenderSeq || state.activeView !== 'shipments') return;
     const allShipments = res.data || [];
+    const shipments = allShipments;
     const allRequisitions = reqsRes?.data || [];
     const q = state.searchQuery.trim().toLowerCase();
 
@@ -937,7 +951,8 @@ export async function renderShipmentsView(container) {
       if (!q) return true;
       const stLabel = SHIPMENT_STATUS_MAP[s.status]?.label || s.status;
       const boxCodes = (s.boxes || []).map((b) => b.box_code).join(' ');
-      return `${s.shipment_code} ${s.delivery_note_number} ${s.warehouse_name} ${s.facility_name || ''} ${s.manufacturer_name || ''} ${s.courier_name} ${s.status} ${stLabel} ${s.bast?.bast_number || ''} ${s.order_number || ''} ${s.po_number || ''} ${boxCodes}`.toLowerCase().includes(q);
+      const stopNames = (s.route_stops || []).map((st) => st.stop_name).join(' ');
+      return `${s.shipment_code} ${s.delivery_note_number} ${s.warehouse_name} ${s.facility_name || ''} ${s.manufacturer_name || ''} ${s.fleet_name || ''} ${s.courier_name} ${s.vehicle_plate} ${s.status} ${stLabel} ${s.bast?.bast_number || ''} ${s.order_number || ''} ${s.po_number || ''} ${boxCodes} ${stopNames}`.toLowerCase().includes(q);
     });
 
     const statusCounts = {
@@ -948,6 +963,14 @@ export async function renderShipmentsView(container) {
       diterima_bast: searchFiltered.filter((s) => s.status === 'diterima_bast').length,
       terkarantina: searchFiltered.filter((s) => s.status === 'terkarantina').length
     };
+
+    const scheduledCount = shipments.filter((s) => s.status === 'siap_kirim').length;
+    const inTransitCount = shipments.filter((s) => s.status === 'dalam_perjalanan').length;
+    const safeCoolingCount = shipments.filter((s) => {
+      if (!['siap_kirim', 'dalam_perjalanan'].includes(s.status)) return false;
+      const ret = getRetentionBadgeInfo(s);
+      return ret && ret.badge === 'badge-safe';
+    }).length;
 
     const filtered = searchFiltered.filter((s) =>
       activeStatusFilter === 'all' ? true : s.status === activeStatusFilter
@@ -972,9 +995,13 @@ export async function renderShipmentsView(container) {
       <div class="section-header">
         <div>
           <h2 class="section-title">Lacak Pengiriman, Peta Lokasi &amp; Bukti Serah Terima</h2>
-          <p class="section-subtitle">Pantau rute armada pada peta Jawa Timur, riwayat perjalanan lengkap, sisa waktu tiba, dan suhu kotak pendingin</p>
+          <p class="section-subtitle">Susun jadwal armada, pantau rute pada peta Jawa Timur, riwayat perjalanan lengkap, ketahanan pendingin, dan bukti serah terima</p>
         </div>
         <div class="section-actions">
+          ${role === 'dinkes'
+            ? '<button type="button" id="openScheduleModalBtn" class="btn btn-primary">Susun Jadwal &amp; Armada</button>'
+            : ''
+          }
           ${['dinkes', 'gudang'].includes(role)
             ? '<button type="button" id="goScheduleQueueBtn" class="btn btn-secondary">Susun Jadwal Pesanan</button>'
             : ''
@@ -985,6 +1012,29 @@ export async function renderShipmentsView(container) {
           <button type="button" id="refreshGpsPosBtn" class="btn btn-primary">
             Perbarui Posisi Pengiriman
           </button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Total Pengiriman</div>
+          <div class="stat-value">${shipments.length}</div>
+          <div class="stat-hint">Seluruh jadwal dan kiriman tercatat</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Terjadwal Siap Kirim</div>
+          <div class="stat-value">${scheduledCount}</div>
+          <div class="stat-hint">Menunggu keberangkatan armada</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Sedang Dalam Perjalanan</div>
+          <div class="stat-value">${inTransitCount}</div>
+          <div class="stat-hint">Armada aktif menuju tujuan</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Ketahanan Pendingin Aman</div>
+          <div class="stat-value">${safeCoolingCount}</div>
+          <div class="stat-hint">Jadwal aktif dengan cadangan cukup</div>
         </div>
       </div>
 
@@ -1048,7 +1098,7 @@ export async function renderShipmentsView(container) {
 
       <!-- TABEL DAFTAR SEMUA PENGIRIMAN -->
       <div class="card">
-        <h3 class="card-title">Daftar Pengiriman (${filtered.length})</h3>
+        <h3 class="card-title">Daftar Jadwal &amp; Pengiriman (${filtered.length})</h3>
         ${filtered.length === 0
           ? '<div class="empty-state">Belum ada data pengiriman yang sesuai saat ini.</div>'
           : `
@@ -1057,9 +1107,9 @@ export async function renderShipmentsView(container) {
                 <thead>
                   <tr>
                     <th>Kode &amp; Surat Jalan</th>
-                    <th>Asal &rarr; Tujuan</th>
-                    <th>Kotak &amp; Suhu</th>
-                    <th>Pengantar &amp; Perkiraan Tiba</th>
+                    <th>Rute Asal &rarr; Tujuan</th>
+                    <th>Kotak &amp; Ketahanan Pendingin</th>
+                    <th>Armada &amp; Jadwal Tiba</th>
                     <th>Status</th>
                     <th>Tindakan</th>
                   </tr>
@@ -1072,6 +1122,13 @@ export async function renderShipmentsView(container) {
                       const origin = s.shipment_type === 'pabrik_ke_gudang' ? s.manufacturer_name : s.warehouse_name;
                       const dest = s.shipment_type === 'pabrik_ke_gudang' ? s.warehouse_name : s.facility_name;
                       const isRowSelected = s.id === focusedShipmentId;
+                      const stops = Array.isArray(s.route_stops) ? s.route_stops : [];
+                      const routeHtml =
+                        stops.length > 0
+                          ? stops
+                              .map((stItem, i) => `<div class="stat-hint">${stops.length > 1 ? `${i + 1}. ` : '&rarr; '}${escapeHtml(stItem.stop_name || stItem.stop_label || dest)}</div>`)
+                              .join('')
+                          : `<div class="stat-hint">&rarr; ${escapeHtml(dest || '-')}</div>`;
                       const boxesText = (s.boxes || [])
                         .map((b) => {
                           const vaxCount = (b.items || []).length;
@@ -1084,46 +1141,110 @@ export async function renderShipmentsView(container) {
                         })
                         .join('<br/>');
 
+                      const retInfo = getRetentionBadgeInfo(s);
+                      const retentionHtml = retInfo
+                        ? `
+                          <div style="margin-top:6px;">
+                            <span class="badge ${retInfo.badge}">${escapeHtml(retInfo.label)}</span>
+                            <div class="stat-hint">${escapeHtml(s.cooling_type || `${s.cooling_durability_hours} jam`)} &bull; ${escapeHtml(retInfo.marginText)}</div>
+                            ${retInfo.liveRemainingText ? `<div class="stat-hint">${escapeHtml(retInfo.liveRemainingText)}</div>` : ''}
+                          </div>
+                        `
+                        : '';
+
+                      const hasPackedBoxes = (s.boxes || []).length > 0;
+                      const canStartDispatch =
+                        s.status === 'siap_kirim' &&
+                        (s.shipment_type !== 'gudang_ke_puskesmas' || hasPackedBoxes) &&
+                        (role === 'dinkes' || (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas'));
+                      const awaitingPacking =
+                        s.status === 'siap_kirim' && s.shipment_type === 'gudang_ke_puskesmas' && !hasPackedBoxes;
+
+                      const canEditSchedule =
+                        role === 'dinkes' &&
+                        s.shipment_type === 'gudang_ke_puskesmas' &&
+                        ['siap_kirim', 'dalam_perjalanan'].includes(s.status);
+
                       const canMarkArrived =
                         ['dalam_perjalanan', 'terlambat'].includes(s.status) &&
                         (role === 'dinkes' ||
                           (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas') ||
                           (role === 'produsen' && s.shipment_type === 'pabrik_ke_gudang'));
 
+                      const isPrimaryPuskesmasStop =
+                        role === 'puskesmas' &&
+                        s.shipment_type === 'gudang_ke_puskesmas' &&
+                        Number(s.facility_id) === Number(state.user?.facility_id);
+                      const isSecondaryRouteStop =
+                        role === 'puskesmas' &&
+                        s.shipment_type === 'gudang_ke_puskesmas' &&
+                        ['dalam_perjalanan', 'tiba'].includes(s.status) &&
+                        Number(s.facility_id) !== Number(state.user?.facility_id);
+
                       const canSignBast =
                         ['dalam_perjalanan', 'terlambat', 'tiba'].includes(s.status) &&
-                        ((role === 'puskesmas' && s.shipment_type === 'gudang_ke_puskesmas') ||
+                        (isPrimaryPuskesmasStop ||
                           (role === 'gudang' && s.shipment_type === 'pabrik_ke_gudang'));
+
+                      const hasScheduleDoc = Boolean(s.fleet_name || s.cooling_durability_hours || stops.length > 0);
 
                       return `
                         <tr class="${isRowSelected ? 'ship-row-selected' : ''}" data-ship-row-id="${s.id}">
                           <td>
                             <strong>${escapeHtml(s.shipment_code)}</strong>
                             <div class="stat-hint">Surat Jalan: ${escapeHtml(s.delivery_note_number)}</div>
+                            ${s.order_number ? `<div class="stat-hint">Pesanan: ${escapeHtml(s.order_number)}</div>` : ''}
                             ${s.bast ? `<div class="stat-hint">BAST: <strong>${escapeHtml(s.bast.bast_number)}</strong></div>` : ''}
                           </td>
                           <td>
                             <div><strong>${escapeHtml(origin)}</strong></div>
-                            <div class="stat-hint">&rarr; ${(Array.isArray(s.route_stops) && s.route_stops.length > 1)
-                              ? s.route_stops.map((rs) => `${rs.stop_order}. ${escapeHtml(rs.stop_label)}`).join(' &rarr; ')
-                              : escapeHtml(dest)}</div>
+                            ${routeHtml}
+                            ${s.route_distance_km ? `<div class="stat-hint">Jarak total: ${Number(s.route_distance_km).toFixed(1)} km</div>` : ''}
                           </td>
-                          <td>${boxesText || '-'}</td>
                           <td>
+                            ${boxesText || '<span class="stat-hint">Kotak disiapkan gudang</span>'}
+                            ${retentionHtml}
+                          </td>
+                          <td>
+                            ${s.fleet_name ? `<div><strong>${escapeHtml(s.fleet_name)}</strong></div>` : ''}
                             <div>${escapeHtml(s.courier_name)} (${escapeHtml(s.vehicle_plate)})</div>
-                            <div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)} • ${escapeHtml(tr.remainingText)} • Ketahanan ${Number(s.cooling_hold_hours || 48)} jam</div>
+                            ${s.departure_at ? `<div class="stat-hint">Berangkat: ${formatDateTimeId(s.departure_at)}</div>` : ''}
+                            ${s.target_arrival_at
+                              ? `<div class="stat-hint">Target tiba: ${formatDateTimeId(s.target_arrival_at)} • ${escapeHtml(tr.remainingText)}</div>`
+                              : `<div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` • ${escapeHtml(s.eta_time)} WIB` : ''} • ${escapeHtml(tr.remainingText)} • Ketahanan ${Number(s.cooling_durability_hours || s.cooling_hold_hours || 48)} jam</div>`
+                            }
                           </td>
                           <td><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></td>
                           <td>
                             <div class="row-actions">
                               <button type="button" class="btn btn-secondary btn-focus-map" data-ship-id="${s.id}">Lacak</button>
                               <button type="button" class="btn btn-secondary btn-ship-detail" data-ship-id="${s.id}">Detail</button>
+                              ${canEditSchedule
+                                ? `<button type="button" class="btn btn-secondary btn-ship-edit-sched" data-ship-id="${s.id}">Atur Jadwal</button>`
+                                : ''
+                              }
+                              ${canStartDispatch
+                                ? `<button type="button" class="btn btn-primary btn-ship-depart" data-ship-id="${s.id}">Berangkatkan Armada</button>`
+                                : ''
+                              }
+                              ${awaitingPacking
+                                ? '<span class="stat-hint">Menunggu pengemasan gudang</span>'
+                                : ''
+                              }
                               ${canMarkArrived
                                 ? `<button type="button" class="btn btn-secondary btn-ship-arrived" data-ship-id="${s.id}">Tandai Sudah Tiba</button>`
                                 : ''
                               }
                               ${canSignBast
                                 ? `<button type="button" class="btn btn-primary btn-ship-bast" data-ship-id="${s.id}">Konfirmasi Terima &amp; Cetak Bukti</button>`
+                                : ''
+                              }
+                              ${isSecondaryRouteStop
+                                ? '<span class="badge badge-neutral">Titik Rute Lanjutan</span>'
+                                : ''
+                              }
+                              ${hasScheduleDoc
+                                ? `<button type="button" class="btn btn-secondary btn-ship-dispatch-doc" data-ship-id="${s.id}">Surat Tugas</button>`
                                 : ''
                               }
                               ${s.bast
@@ -1144,6 +1265,7 @@ export async function renderShipmentsView(container) {
       </div>
     `;
 
+<<<<<<< HEAD
     // Filter tabs
     container.querySelectorAll('.ship-filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1406,10 +1528,46 @@ export async function renderShipmentsView(container) {
       });
     });
 
+    document.getElementById('openScheduleModalBtn')?.addEventListener('click', () => {
+      openShipmentScheduleModal({
+        mode: 'create',
+        onSaved: () => renderShipmentsView(container)
+      });
+    });
+
     container.querySelectorAll('.btn-ship-detail').forEach((btn) => {
       btn.addEventListener('click', () => {
         const s = allShipments.find((x) => x.id === Number(btn.dataset.shipId));
         if (s) openShipmentDetailModal(s);
+      });
+    });
+
+    container.querySelectorAll('.btn-ship-edit-sched').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = shipments.find((x) => x.id === Number(btn.dataset.shipId));
+        if (s) {
+          openShipmentScheduleModal({
+            mode: 'edit',
+            shipment: s,
+            onSaved: () => renderShipmentsView(container)
+          });
+        }
+      });
+    });
+
+    container.querySelectorAll('.btn-ship-depart').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const shipId = Number(btn.dataset.shipId);
+        try {
+          const upd = await apiRequest(`/shipments/${shipId}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'dalam_perjalanan' })
+          });
+          showToast('Armada Diberangkatkan', upd.message, 'sukses');
+          renderShipmentsView(container);
+        } catch (err) {
+          showToast('Gagal Memperbarui Status', err.message, 'bahaya');
+        }
       });
     });
 
@@ -1436,6 +1594,13 @@ export async function renderShipmentsView(container) {
       });
     });
 
+    container.querySelectorAll('.btn-ship-dispatch-doc').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = shipments.find((x) => x.id === Number(btn.dataset.shipId));
+        if (s) openDispatchOrderPreviewModal(s);
+      });
+    });
+
     container.querySelectorAll('.btn-ship-reprint').forEach((btn) => {
       btn.addEventListener('click', () => {
         const s = allShipments.find((x) => x.id === Number(btn.dataset.shipId));
@@ -1443,6 +1608,7 @@ export async function renderShipmentsView(container) {
       });
     });
   } catch (err) {
+    if (seq !== shipmentsRenderSeq || state.activeView !== 'shipments') return;
     container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
   }
 }
@@ -1792,6 +1958,66 @@ function openShipmentDetailModal(s) {
     )
     .join('');
 
+  const stops = Array.isArray(s.route_stops) ? s.route_stops : [];
+  const originName = s.shipment_type === 'pabrik_ke_gudang' ? s.manufacturer_name : s.warehouse_name;
+  const routeTimelineHtml = `
+    <div class="card" style="margin-bottom:0;">
+      <h3 class="card-title" style="margin-bottom:10px;">Rute Logistik &amp; Urutan Titik Pemberhentian</h3>
+      <div class="route-timeline">
+        <div class="route-stop-item">
+          <span class="route-stop-dot origin"></span>
+          <div><strong>Titik Asal: ${escapeHtml(originName)}</strong></div>
+          <div class="stat-hint">${s.departure_at ? `Keberangkatan: ${formatDateTimeId(s.departure_at)}` : 'Gudang Pengirim'}</div>
+        </div>
+        ${stops.length > 0
+          ? stops
+              .map(
+                (stItem) => `
+                <div class="route-stop-item">
+                  <span class="route-stop-dot ${stItem.status === 'selesai' || stItem.status === 'tiba' ? 'done' : ''}"></span>
+                  <div><strong>Titik ${Number(stItem.stop_order)}: ${escapeHtml(stItem.stop_name)}</strong></div>
+                  ${stItem.stop_address ? `<div class="stat-hint">${escapeHtml(stItem.stop_address)}</div>` : ''}
+                  <div class="stat-hint">
+                    Jarak: ${Number(stItem.distance_km || 0).toFixed(1)} km
+                    ${stItem.estimated_arrival_at ? ` &bull; Perkiraan tiba: ${formatDateTimeId(stItem.estimated_arrival_at)}` : ''}
+                  </div>
+                </div>
+              `
+              )
+              .join('')
+          : `
+            <div class="route-stop-item">
+              <span class="route-stop-dot ${['tiba', 'diterima_bast'].includes(s.status) ? 'done' : ''}"></span>
+              <div><strong>Tujuan: ${escapeHtml(s.facility_name || s.warehouse_name)}</strong></div>
+              <div class="stat-hint">Perkiraan tiba: ${s.target_arrival_at ? formatDateTimeId(s.target_arrival_at) : formatDateId(s.eta_date)}</div>
+            </div>
+          `
+        }
+      </div>
+    </div>
+  `;
+
+  const retInfo = getRetentionBadgeInfo(s);
+  const retentionHtml = retInfo
+    ? `
+      <div class="retention-box ${retInfo.badge === 'badge-danger' ? 'bahaya' : retInfo.badge === 'badge-warn' ? 'waspada' : 'aman'}">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <strong>Status Ketahanan Pendingin (${escapeHtml(s.cooling_type || `${s.cooling_durability_hours} jam`)})</strong>
+          <span class="badge ${retInfo.badge}">${escapeHtml(retInfo.label)}</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:14px;">
+          <span>Waktu Tempuh: <strong>${formatDurationMinutes(retInfo.travelMin)}</strong></span>
+          <span>Ketahanan Maksimal: <strong>${s.cooling_durability_hours} jam</strong></span>
+          <span>Selisih: <strong>${escapeHtml(retInfo.marginText)}</strong></span>
+        </div>
+        <div class="retention-meter-track">
+          <div class="retention-meter-fill ${retInfo.badge === 'badge-danger' ? 'bahaya' : retInfo.badge === 'badge-warn' ? 'waspada' : ''}" style="width:${retInfo.usedPercent}%;"></div>
+        </div>
+        ${retInfo.liveRemainingText ? `<div style="font-size:14px;font-weight:700;">${escapeHtml(retInfo.liveRemainingText)}</div>` : ''}
+      </div>
+    `
+    : '';
+
   const conditionLabels = {
     baik_lengkap: 'Baik dan Lengkap',
     suhu_bermasalah: 'Suhu Bermasalah (Dikarantina)',
@@ -1818,14 +2044,24 @@ function openShipmentDetailModal(s) {
     `;
   }
 
+  const hasScheduleDoc = Boolean(s.fleet_name || s.cooling_durability_hours || stops.length > 0);
+
   openModal({
     title: `Rincian Pengiriman ${s.shipment_code}`,
     bodyHtml: `
       <div class="inline-alert info">
         Surat Jalan: <strong>${escapeHtml(s.delivery_note_number)}</strong><br/>
-        Pengantar: ${escapeHtml(s.courier_name)} • ${escapeHtml(s.vehicle_plate)} • ${escapeHtml(s.driver_phone)}<br/>
-        Perkiraan Tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` pukul ${escapeHtml(s.eta_time)} WIB` : ''}
+        ${s.fleet_name ? `Armada: <strong>${escapeHtml(s.fleet_name)}</strong><br/>` : ''}
+        Pengemudi: ${escapeHtml(s.courier_name)} • ${escapeHtml(s.vehicle_plate)} • ${escapeHtml(s.driver_phone)}<br/>
+        ${s.departure_at ? `Keberangkatan: ${formatDateTimeId(s.departure_at)}<br/>` : ''}
+        ${s.target_arrival_at
+          ? `Target Tiba: ${formatDateTimeId(s.target_arrival_at)}`
+          : `Perkiraan Tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` pukul ${escapeHtml(s.eta_time)} WIB` : ''}`
+        }
+        ${s.schedule_notes ? `<br/>Catatan Rute: ${escapeHtml(s.schedule_notes)}` : ''}
       </div>
+      ${retentionHtml}
+      ${routeTimelineHtml}
       <div class="table-scroll">
         <table class="data-table">
           <thead>
@@ -1836,7 +2072,7 @@ function openShipmentDetailModal(s) {
               <th>Jumlah</th>
             </tr>
           </thead>
-          <tbody>${rows || '<tr><td colspan="4">Tidak ada rincian isi kotak.</td></tr>'}</tbody>
+          <tbody>${rows || '<tr><td colspan="4">Kotak pendingin belum dikemas oleh gudang.</td></tr>'}</tbody>
         </table>
       </div>
       ${bastSummaryHtml}
@@ -1844,12 +2080,16 @@ function openShipmentDetailModal(s) {
     footerHtml: `
       <button type="button" id="shipDetCloseBtn" class="btn btn-secondary">Tutup</button>
       <button type="button" id="shipDetPrintSjBtn" class="btn btn-secondary">Cetak Surat Jalan</button>
+      ${hasScheduleDoc ? '<button type="button" id="shipDetDispatchDocBtn" class="btn btn-secondary">Pratinjau Surat Tugas</button>' : ''}
       ${s.bast ? '<button type="button" id="shipDetPreviewBastBtn" class="btn btn-primary">Pratinjau &amp; Cetak Bukti</button>' : ''}
     `,
     onMount: () => {
       document.getElementById('shipDetCloseBtn')?.addEventListener('click', closeModal);
       document.getElementById('shipDetPrintSjBtn')?.addEventListener('click', () => {
         printSuratJalanDocument(s);
+      });
+      document.getElementById('shipDetDispatchDocBtn')?.addEventListener('click', () => {
+        openDispatchOrderPreviewModal(s);
       });
       document.getElementById('shipDetPreviewBastBtn')?.addEventListener('click', () => {
         if (s.bast) openBastPreviewModal(s, s.bast);

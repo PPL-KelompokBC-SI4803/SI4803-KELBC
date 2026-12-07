@@ -14,12 +14,14 @@ import { showToast } from '../components/toast.js';
 import { printBastDocument } from '../components/bastPrint.js';
 
 let activeOrderTab = 'catalog';
+let orderViewRenderSeq = 0;
 
 export function getActiveOrderTab() {
   return activeOrderTab;
 }
 
 export async function renderOrderVaccinesView(container) {
+  const seq = ++orderViewRenderSeq;
   container.innerHTML = '<div class="empty-state">Memuat daftar vaksin dan pesanan Anda...</div>';
 
   try {
@@ -27,6 +29,7 @@ export async function renderOrderVaccinesView(container) {
       apiRequest('/master/catalog'),
       apiRequest('/requisitions')
     ]);
+    if (seq !== orderViewRenderSeq || state.activeView !== 'order') return;
     state.catalog = catRes.data;
 
     const vaccines = state.catalog.vaccines || [];
@@ -93,6 +96,7 @@ export async function renderOrderVaccinesView(container) {
       renderTrackOrders(host, filteredOrders, () => renderOrderVaccinesView(container));
     }
   } catch (err) {
+    if (seq !== orderViewRenderSeq || state.activeView !== 'order') return;
     container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
   }
 }

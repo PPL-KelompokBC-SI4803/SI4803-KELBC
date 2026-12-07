@@ -9,6 +9,7 @@ export const state = {
     facilities: [],
     manufacturers: [],
     vaccines: [],
+    fleets: [],
     warehouse_stock: []
   },
   activeView: null,
@@ -44,6 +45,7 @@ export function clearSessionState() {
     facilities: [],
     manufacturers: [],
     vaccines: [],
+    fleets: [],
     warehouse_stock: []
   };
   state.activeView = null;
@@ -66,6 +68,7 @@ export function getRoleMenuConfig(role) {
       home: 'approvals',
       items: [
         { id: 'approvals', label: 'Persetujuan Pesanan' },
+        { id: 'view-stok', label: 'Dashboard Stok' },
         { id: 'overview', label: 'Ringkasan Wilayah' },
         { id: 'inventory', label: 'Stok & Kemas Kotak' },
         { id: 'procurement', label: 'Pesanan ke Pabrik' },
@@ -78,6 +81,7 @@ export function getRoleMenuConfig(role) {
       home: 'inventory',
       items: [
         { id: 'inventory', label: 'Stok & Kemas Kotak' },
+        { id: 'view-stok', label: 'Dashboard Stok' },
         { id: 'procurement', label: 'Pesanan ke Pabrik' },
         { id: 'temperature', label: 'Pantau Suhu Kotak' },
         { id: 'shipments', label: 'Status Pengiriman' }
@@ -87,6 +91,8 @@ export function getRoleMenuConfig(role) {
       home: 'order',
       items: [
         { id: 'order', label: 'Pesan Vaksin' },
+        { id: 'view-stok', label: 'Dashboard Stok' },
+        { id: 'facility-usage', label: 'Pemakaian & Dosis Rusak' },
         { id: 'temperature', label: 'Pantau Suhu Kotak' },
         { id: 'shipments', label: 'Status Pengiriman' }
       ]

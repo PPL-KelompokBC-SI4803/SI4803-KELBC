@@ -192,3 +192,68 @@ export function pickUniqueCourierAssignment(existingShipments = [], options = {}
     driver_phone: '081299990000'
   };
 }
+
+export function formatDurationMinutes(totalMinutes) {
+  const mins = Math.round(Number(totalMinutes));
+  if (!Number.isFinite(mins) || mins < 0) return '-';
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  if (hrs === 0) return `${rem} menit`;
+  if (rem === 0) return `${hrs} jam`;
+  return `${hrs} jam ${rem} mnt`;
+}
+
+export function getRetentionBadgeInfo(shipment) {
+  if (!shipment) return null;
+  const travelMin = Number(shipment.travel_duration_minutes);
+  const coolingHrs = Number(shipment.cooling_durability_hours);
+  if (!Number.isFinite(travelMin) || travelMin <= 0 || !Number.isFinite(coolingHrs) || coolingHrs <= 0) {
+    return null;
+  }
+
+  const capacityMin = Math.round(coolingHrs * 60);
+  const marginMin = capacityMin - Math.round(travelMin);
+  let badge = 'badge-safe';
+  let label = 'Aman Sebelum Habis';
+  if (marginMin < 0) {
+    badge = 'badge-danger';
+    label = 'Melebihi Batas Pendingin';
+  } else if (marginMin <= 120) {
+    badge = 'badge-warn';
+    label = 'Cadangan Waktu Tipis';
+  }
+
+  let liveRemainingText = '';
+  if (shipment.status === 'dalam_perjalanan' && shipment.departure_at) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/.exec(String(shipment.departure_at).trim());
+    if (m) {
+      const depDt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+      if (!isNaN(depDt.getTime())) {
+        const elapsedMin = Math.max(0, Math.round((Date.now() - depDt.getTime()) / 60000));
+        const remMin = capacityMin - elapsedMin;
+        liveRemainingText =
+          remMin > 0
+            ? `Sisa ketahanan pendingin: ${formatDurationMinutes(remMin)}`
+            : 'Batas ketahanan pendingin terlewati, segera periksa suhu kotak';
+        if (remMin <= 0) {
+          badge = 'badge-danger';
+          label = 'Batas Pendingin Habis';
+        } else if (remMin <= 120 && badge === 'badge-safe') {
+          badge = 'badge-warn';
+          label = 'Ketahanan Menipis';
+        }
+      }
+    }
+  }
+
+  return {
+    badge,
+    label,
+    capacityMin,
+    travelMin: Math.round(travelMin),
+    marginMin,
+    marginText: marginMin >= 0 ? `Cadangan ${formatDurationMinutes(marginMin)}` : `Kurang ${formatDurationMinutes(Math.abs(marginMin))}`,
+    usedPercent: Math.min(100, Math.max(4, Math.round((travelMin / capacityMin) * 100))),
+    liveRemainingText
+  };
+}

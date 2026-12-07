@@ -29,6 +29,64 @@ function isValidSignatureData(value) {
   return imageBytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
 }
 
+function parseLocalDateTime(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  const dt = new Date(year, month - 1, day, hour, minute, second, 0);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month - 1 ||
+    dt.getDate() !== day ||
+    dt.getHours() !== hour ||
+    dt.getMinutes() !== minute
+  ) {
+    return null;
+  }
+  return dt;
+}
+
+function formatLocalDateTime(dt) {
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mi = String(dt.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+}
+
+function computeRetentionSummary(travelMinutes, coolingHours) {
+  const travel = Number(travelMinutes);
+  const cooling = Number(coolingHours);
+  if (!Number.isFinite(travel) || travel <= 0 || !Number.isFinite(cooling) || cooling <= 0) {
+    return null;
+  }
+  const coolingCapacityMinutes = Math.round(cooling * 60);
+  const marginMinutes = coolingCapacityMinutes - Math.round(travel);
+  let status = 'aman';
+  if (marginMinutes < 0) {
+    status = 'melebihi_batas';
+  } else if (marginMinutes <= 120) {
+    status = 'waspada';
+  }
+  return {
+    cooling_capacity_minutes: coolingCapacityMinutes,
+    travel_duration_minutes: Math.round(travel),
+    margin_minutes: marginMinutes,
+    status
+  };
+}
+
 function hydrateShipments(rows) {
   if (!rows || rows.length === 0) return [];
 
@@ -85,6 +143,13 @@ function hydrateShipments(rows) {
     WHERE tl.shipment_id = ? AND tl.source = 'penerimaan'
     ORDER BY tl.id ASC
   `);
+  const getRouteStopsStmt = db.prepare(`
+    SELECT rs.*, f.code AS facility_code
+    FROM shipment_route_stops rs
+    LEFT JOIN facilities f ON rs.facility_id = f.id
+    WHERE rs.shipment_id = ?
+    ORDER BY rs.stop_order ASC, rs.id ASC
+  `);
 
   return rows.map((s) => {
     const boxes = getBoxesStmt.all(s.id).map((b) => {
@@ -115,31 +180,21 @@ function hydrateShipments(rows) {
       }
       bast = { ...bastRow, box_temps: boxTemps };
     }
-    let routeStops = getShipmentRouteStops(db, s.id);
-    if (routeStops.length === 0) {
-      routeStops = [
-        {
-          stop_order: 1,
-          facility_id: s.facility_id || null,
-          warehouse_id: s.facility_id ? null : s.warehouse_id || null,
-          stop_label: s.facility_name || s.warehouse_name || 'Tujuan Pengiriman',
-          estimated_arrival_at: s.eta_date,
-          stop_status: s.status === 'diterima_bast' ? 'selesai' : s.status === 'tiba' ? 'tiba' : 'dalam_perjalanan',
-          notes: null
-        }
-      ];
-    }
-
+    const routeStops = getRouteStopsStmt.all(s.id).map((rs) => ({
+      ...rs,
+      stop_label: rs.stop_name || rs.stop_label
+    }));
+    const retentionSummary = computeRetentionSummary(s.travel_duration_minutes, s.cooling_durability_hours);
     let scheduleInfo = {
-      coolingHoldHours: Number(s.cooling_hold_hours || 48),
+      coolingHoldHours: Number(s.cooling_hold_hours || s.cooling_durability_hours || 48),
       estimatedTransitHours: 6,
       exceedsHoldLimit: false
     };
     try {
       scheduleInfo = evaluateCoolingHoldSchedule({
-        scheduledDepartureAt: s.scheduled_departure_at || s.dispatched_at,
+        scheduledDepartureAt: s.scheduled_departure_at || s.departure_at || s.dispatched_at,
         etaDate: s.eta_date,
-        coolingHoldHours: s.cooling_hold_hours || 48,
+        coolingHoldHours: s.cooling_hold_hours || s.cooling_durability_hours || 48,
         enforceHoldLimit: false
       });
     } catch (_) {
@@ -151,9 +206,10 @@ function hydrateShipments(rows) {
       cooling_hold_hours: scheduleInfo.coolingHoldHours,
       estimated_transit_hours: scheduleInfo.estimatedTransitHours,
       exceeds_hold_limit: scheduleInfo.exceedsHoldLimit,
-      route_stops: routeStops,
       boxes,
-      bast
+      bast,
+      route_stops: routeStops,
+      retention_summary: retentionSummary
     };
   });
 }
@@ -188,8 +244,8 @@ function getShipments(req, res) {
     sql += ' AND s.warehouse_id = ?';
     params.push(user.warehouse_id);
   } else if (user.role === 'puskesmas') {
-    sql += " AND s.shipment_type = 'gudang_ke_puskesmas' AND s.facility_id = ?";
-    params.push(user.facility_id);
+    sql += " AND s.shipment_type = 'gudang_ke_puskesmas' AND (s.facility_id = ? OR EXISTS (SELECT 1 FROM shipment_route_stops rs WHERE rs.shipment_id = s.id AND rs.facility_id = ?))";
+    params.push(user.facility_id, user.facility_id);
   } else if (user.role === 'produsen') {
     sql += " AND s.shipment_type = 'pabrik_ke_gudang' AND s.manufacturer_id = ?";
     params.push(user.manufacturer_id);
@@ -300,15 +356,40 @@ function updateShipmentStatus(req, res) {
   if (shipment.status === 'tiba' && ['dalam_perjalanan', 'terlambat'].includes(nextStatus)) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Status pengiriman yang sudah tiba tidak dapat dikembalikan.');
   }
+  if (nextStatus === 'dalam_perjalanan' && shipment.shipment_type === 'gudang_ke_puskesmas') {
+    const packedCount = db
+      .prepare('SELECT COUNT(*) AS cnt FROM shipment_boxes WHERE shipment_id = ?')
+      .get(id).cnt;
+    if (packedCount === 0) {
+      return sendError(
+        res,
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        'Pengiriman belum memiliki kotak vaksin yang dikemas. Petugas gudang harus menyiapkan dan mengemas kotak terlebih dahulu.'
+      );
+    }
+  }
 
   let createdNotifs = [];
   db.transaction(() => {
     db.prepare(`
       UPDATE shipments
       SET status = ?,
+          dispatched_at = CASE WHEN ? = 'dalam_perjalanan' THEN COALESCE(dispatched_at, CURRENT_TIMESTAMP) ELSE dispatched_at END,
           arrived_at = CASE WHEN ? = 'tiba' THEN CURRENT_TIMESTAMP ELSE arrived_at END
       WHERE id = ?
-    `).run(nextStatus, nextStatus, id);
+    `).run(nextStatus, nextStatus, nextStatus, id);
+
+    db.prepare(`
+      UPDATE shipment_route_stops
+      SET status = ?
+      WHERE shipment_id = ?
+    `).run(nextStatus === 'tiba' ? 'tiba' : 'dalam_perjalanan', id);
+
+    if (nextStatus === 'dalam_perjalanan' && shipment.shipment_type === 'gudang_ke_puskesmas' && shipment.requisition_id) {
+      db.prepare("UPDATE requisitions SET status = 'dalam_perjalanan', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('disetujui_dinkes', 'sedang_dikemas')")
+        .run(shipment.requisition_id);
+    }
 
     if (nextStatus === 'tiba' && shipment.shipment_type === 'gudang_ke_puskesmas' && shipment.requisition_id) {
       db.prepare("UPDATE requisitions SET status = 'tiba_di_puskesmas', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
@@ -772,6 +853,12 @@ function createBast(req, res) {
       WHERE id = ?
     `).run(isQuarantined ? 'terkarantina' : 'diterima_bast', shipment.id);
 
+    db.prepare(`
+      UPDATE shipment_route_stops
+      SET status = ?
+      WHERE shipment_id = ?
+    `).run(isQuarantined ? 'terkarantina' : 'selesai', shipment.id);
+
     if (shipment.requisition_id) {
       db.prepare(`
         UPDATE requisitions
@@ -938,7 +1025,8 @@ function updateShipmentRouteSchedule(req, res) {
     if (Array.isArray(body.route_stops)) {
       saveShipmentRouteStops(db, shipment.id, body.route_stops, {
         facility_id: shipment.facility_id || null,
-        warehouse_id: shipment.facility_id ? null : shipment.warehouse_id,
+        requisition_id: shipment.requisition_id || null,
+        stop_name: shipment.facility_name || shipment.warehouse_name,
         stop_label: shipment.facility_name || shipment.warehouse_name,
         estimated_arrival_at: etaDate
       });
@@ -977,9 +1065,575 @@ function updateShipmentRouteSchedule(req, res) {
   return sendSuccess(res, 200, `Jadwal rute dan armada ${shipment.shipment_code} berhasil diperbarui.`, hydrated);
 }
 
+function parseAndValidateSchedulePayload(body, existingShipment = null) {
+  const payload = body && typeof body === 'object' ? body : {};
+
+  let reqRow = null;
+  const rawReqId = payload.requisition_id;
+  const reqId =
+    rawReqId !== undefined && rawReqId !== null && rawReqId !== ''
+      ? Number(rawReqId)
+      : existingShipment?.requisition_id || null;
+
+  if (rawReqId !== undefined && rawReqId !== null && rawReqId !== '' && (!Number.isInteger(reqId) || reqId <= 0)) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'ID pesanan Puskesmas tidak valid.');
+  }
+
+  if (reqId && !existingShipment) {
+    reqRow = db
+      .prepare(`
+        SELECT r.*, f.name AS facility_name, f.address AS facility_address, w.name AS warehouse_name
+        FROM requisitions r
+        JOIN facilities f ON r.facility_id = f.id
+        JOIN warehouses w ON r.warehouse_id = w.id
+        WHERE r.id = ?
+      `)
+      .get(reqId);
+    if (!reqRow) {
+      throw new AppError(404, 'ERR_NOT_FOUND', 'Pesanan Puskesmas tidak ditemukan.');
+    }
+    if (reqRow.status !== 'disetujui_dinkes') {
+      throw new AppError(
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Pesanan ${reqRow.order_number} harus berstatus Disetujui Dinas sebelum dijadwalkan.`
+      );
+    }
+    const existingActiveForReq = db
+      .prepare("SELECT id, shipment_code FROM shipments WHERE requisition_id = ? AND status IN ('siap_kirim', 'dalam_perjalanan', 'tiba')")
+      .get(reqId);
+    if (existingActiveForReq) {
+      throw new AppError(
+        409,
+        'ERR_CONFLICT',
+        `Pesanan ${reqRow.order_number} sudah memiliki jadwal pengiriman aktif (${existingActiveForReq.shipment_code}).`
+      );
+    }
+  }
+
+  const rawWarehouseId = payload.warehouse_id;
+  const warehouseId = existingShipment
+    ? existingShipment.warehouse_id
+    : rawWarehouseId !== undefined && rawWarehouseId !== null && rawWarehouseId !== ''
+      ? Number(rawWarehouseId)
+      : reqRow
+        ? reqRow.warehouse_id
+        : NaN;
+
+  if (!Number.isInteger(warehouseId) || warehouseId <= 0) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Gudang asal pengirim wajib dipilih.');
+  }
+  const warehouse = db.prepare('SELECT * FROM warehouses WHERE id = ? AND is_active = 1').get(warehouseId);
+  if (!warehouse) {
+    throw new AppError(404, 'ERR_NOT_FOUND', 'Gudang asal tidak ditemukan.');
+  }
+  if (reqRow && reqRow.warehouse_id !== warehouse.id) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', `Gudang pengirim harus sesuai dengan pesanan ${reqRow.order_number} (${reqRow.warehouse_name}).`);
+  }
+
+  let fleet = null;
+  if (payload.fleet_vehicle_id !== undefined && payload.fleet_vehicle_id !== null && payload.fleet_vehicle_id !== '') {
+    const fleetId = Number(payload.fleet_vehicle_id);
+    if (!Number.isInteger(fleetId) || fleetId <= 0) {
+      throw new AppError(400, 'ERR_BAD_REQUEST', 'Pilihan armada kendaraan tidak valid.');
+    }
+    fleet = db.prepare('SELECT * FROM fleet_vehicles WHERE id = ? AND is_active = 1').get(fleetId);
+    if (!fleet) {
+      throw new AppError(404, 'ERR_NOT_FOUND', 'Armada kendaraan pendingin tidak ditemukan.');
+    }
+  }
+
+  const fleetName =
+    (typeof payload.fleet_name === 'string' && payload.fleet_name.trim()) ||
+    fleet?.name ||
+    existingShipment?.fleet_name ||
+    '';
+  const courierName =
+    (typeof payload.courier_name === 'string' && payload.courier_name.trim()) ||
+    fleet?.default_driver_name ||
+    existingShipment?.courier_name ||
+    '';
+  const vehiclePlate =
+    (typeof payload.vehicle_plate === 'string' && payload.vehicle_plate.trim().toUpperCase()) ||
+    fleet?.vehicle_plate ||
+    existingShipment?.vehicle_plate ||
+    '';
+  const driverPhone =
+    (typeof payload.driver_phone === 'string' && payload.driver_phone.trim()) ||
+    fleet?.default_driver_phone ||
+    existingShipment?.driver_phone ||
+    '';
+
+  if (!fleetName) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Nama armada kendaraan pendingin wajib dipilih atau diisi.');
+  }
+  if (!courierName) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Nama pengemudi armada wajib diisi.');
+  }
+  if (!vehiclePlate) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Pelat nomor kendaraan armada wajib diisi.');
+  }
+  const phoneDigits = driverPhone.replace(/\D/g, '');
+  if (!driverPhone || !/^[0-9+\-\s]+$/.test(driverPhone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Nomor telepon pengemudi wajib diisi dengan format yang valid (8-15 digit).');
+  }
+
+  const departureDt = parseLocalDateTime(String(payload.departure_at || ''));
+  if (!departureDt) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Tanggal dan jam keberangkatan wajib diisi dengan format yang valid.');
+  }
+  const departureAt = formatLocalDateTime(departureDt);
+
+  const coolingType =
+    (typeof payload.cooling_type === 'string' && payload.cooling_type.trim()) ||
+    fleet?.cooling_type ||
+    existingShipment?.cooling_type ||
+    'Kotak Gel Pendingin (12 Jam)';
+
+  const rawCoolingHours = payload.cooling_durability_hours ?? fleet?.cooling_durability_hours;
+  const coolingHours =
+    rawCoolingHours !== undefined && rawCoolingHours !== null && rawCoolingHours !== '' && typeof rawCoolingHours !== 'boolean'
+      ? Number(rawCoolingHours)
+      : NaN;
+  if (!Number.isFinite(coolingHours) || coolingHours <= 0 || coolingHours > 168) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Batas ketahanan pendingin harus berupa angka antara 1 hingga 168 jam.');
+  }
+
+  const rawStops = Array.isArray(payload.route_stops) ? payload.route_stops : null;
+  const normalizedStops = [];
+  if (rawStops && rawStops.length > 0) {
+    for (let i = 0; i < rawStops.length; i++) {
+      const st = rawStops[i] || {};
+      const facId =
+        st.facility_id !== undefined && st.facility_id !== null && st.facility_id !== ''
+          ? Number(st.facility_id)
+          : null;
+      let facRow = null;
+      if (facId !== null) {
+        if (!Number.isInteger(facId) || facId <= 0) {
+          throw new AppError(400, 'ERR_BAD_REQUEST', `ID Puskesmas pada titik pemberhentian ke-${i + 1} tidak valid.`);
+        }
+        facRow = db.prepare('SELECT * FROM facilities WHERE id = ?').get(facId);
+        if (!facRow) {
+          throw new AppError(404, 'ERR_NOT_FOUND', `Puskesmas #${facId} pada titik pemberhentian ke-${i + 1} tidak ditemukan.`);
+        }
+      }
+      const stopName = (typeof st.stop_name === 'string' && st.stop_name.trim()) || facRow?.name || '';
+      if (!stopName) {
+        throw new AppError(400, 'ERR_BAD_REQUEST', `Nama tujuan pada titik pemberhentian ke-${i + 1} wajib diisi.`);
+      }
+      const stopAddress = (typeof st.stop_address === 'string' && st.stop_address.trim()) || facRow?.address || '';
+      const distKm = st.distance_km !== undefined && st.distance_km !== null && st.distance_km !== '' ? Number(st.distance_km) : 0;
+      if (!Number.isFinite(distKm) || distKm < 0) {
+        throw new AppError(400, 'ERR_BAD_REQUEST', `Jarak rute pada titik ke-${i + 1} tidak valid.`);
+      }
+      const segMinutes =
+        st.segment_minutes !== undefined && st.segment_minutes !== null && st.segment_minutes !== ''
+          ? Number(st.segment_minutes)
+          : null;
+      if (segMinutes !== null && (!Number.isFinite(segMinutes) || segMinutes < 0)) {
+        throw new AppError(400, 'ERR_BAD_REQUEST', `Estimasi waktu tempuh pada titik ke-${i + 1} tidak valid.`);
+      }
+      const stopReqId =
+        st.requisition_id !== undefined && st.requisition_id !== null && st.requisition_id !== ''
+          ? Number(st.requisition_id)
+          : i === 0 && reqRow
+            ? reqRow.id
+            : null;
+
+      normalizedStops.push({
+        stop_order: i + 1,
+        facility_id: facRow ? facRow.id : null,
+        requisition_id: Number.isInteger(stopReqId) && stopReqId > 0 ? stopReqId : null,
+        stop_name: stopName,
+        stop_address: stopAddress,
+        distance_km: Number(distKm.toFixed(1)),
+        segment_minutes: segMinutes !== null ? Math.round(segMinutes) : null
+      });
+    }
+  } else if (reqRow) {
+    const defaultDist = Number(payload.route_distance_km || 25);
+    normalizedStops.push({
+      stop_order: 1,
+      facility_id: reqRow.facility_id,
+      requisition_id: reqRow.id,
+      stop_name: reqRow.facility_name,
+      stop_address: reqRow.facility_address || '',
+      distance_km: Number.isFinite(defaultDist) && defaultDist >= 0 ? Number(defaultDist.toFixed(1)) : 25,
+      segment_minutes: null
+    });
+  } else if (existingShipment && existingShipment.facility_id) {
+    const existingFac = db.prepare('SELECT * FROM facilities WHERE id = ?').get(existingShipment.facility_id);
+    normalizedStops.push({
+      stop_order: 1,
+      facility_id: existingShipment.facility_id,
+      requisition_id: existingShipment.requisition_id || null,
+      stop_name: existingFac?.name || 'Puskesmas Tujuan',
+      stop_address: existingFac?.address || '',
+      distance_km: Number(payload.route_distance_km || existingShipment.route_distance_km || 25),
+      segment_minutes: null
+    });
+  } else {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Minimal satu titik tujuan rute pengiriman wajib dipilih.');
+  }
+
+  const sumStopMinutes = normalizedStops.reduce((acc, s) => acc + (s.segment_minutes || 0), 0);
+  const rawTravelMinutes = payload.travel_duration_minutes;
+  let travelDurationMinutes =
+    rawTravelMinutes !== undefined && rawTravelMinutes !== null && rawTravelMinutes !== '' && typeof rawTravelMinutes !== 'boolean'
+      ? Number(rawTravelMinutes)
+      : sumStopMinutes > 0
+        ? sumStopMinutes
+        : NaN;
+
+  if (!Number.isFinite(travelDurationMinutes) || travelDurationMinutes <= 0 || travelDurationMinutes > 10080) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Estimasi waktu tempuh perjalanan wajib lebih dari 0 menit.');
+  }
+  travelDurationMinutes = Math.round(travelDurationMinutes);
+
+  const retentionSummary = computeRetentionSummary(travelDurationMinutes, coolingHours);
+  if (retentionSummary.margin_minutes < 0) {
+    throw new AppError(
+      422,
+      'ERR_COOLING_CAPACITY_EXCEEDED',
+      `Estimasi waktu tempuh (${travelDurationMinutes} menit) melebihi batas ketahanan pendingin (${coolingHours} jam / ${retentionSummary.cooling_capacity_minutes} menit). Gunakan armada berkapasitas pendingin lebih lama atau sesuaikan rute.`
+    );
+  }
+
+  const hasAllStopSegs = normalizedStops.every((s) => s.segment_minutes !== null && s.segment_minutes > 0);
+  let cumulativeMinutes = 0;
+  for (let i = 0; i < normalizedStops.length; i++) {
+    const s = normalizedStops[i];
+    if (hasAllStopSegs && sumStopMinutes === travelDurationMinutes) {
+      cumulativeMinutes += s.segment_minutes;
+    } else if (hasAllStopSegs && sumStopMinutes > 0) {
+      cumulativeMinutes =
+        i === normalizedStops.length - 1
+          ? travelDurationMinutes
+          : Math.round(((i === 0 ? s.segment_minutes : normalizedStops.slice(0, i + 1).reduce((a, x) => a + x.segment_minutes, 0)) / sumStopMinutes) * travelDurationMinutes);
+    } else {
+      cumulativeMinutes =
+        i === normalizedStops.length - 1
+          ? travelDurationMinutes
+          : Math.round(((i + 1) / normalizedStops.length) * travelDurationMinutes);
+    }
+    s.eta_minutes_from_start = cumulativeMinutes;
+    s.estimated_arrival_at = formatLocalDateTime(new Date(departureDt.getTime() + cumulativeMinutes * 60000));
+  }
+
+  const rawTotalDist = payload.route_distance_km;
+  const stopsDistSum = normalizedStops.reduce((acc, s) => acc + (s.distance_km || 0), 0);
+  const routeDistanceKm =
+    rawTotalDist !== undefined && rawTotalDist !== null && rawTotalDist !== '' && Number.isFinite(Number(rawTotalDist)) && Number(rawTotalDist) >= 0
+      ? Number(Number(rawTotalDist).toFixed(1))
+      : Number(stopsDistSum.toFixed(1));
+
+  const targetArrivalAt = formatLocalDateTime(new Date(departureDt.getTime() + travelDurationMinutes * 60000));
+  const etaDate = targetArrivalAt.slice(0, 10);
+  const primaryFacilityId = normalizedStops[0]?.facility_id || reqRow?.facility_id || existingShipment?.facility_id || null;
+  const scheduleNotes = typeof payload.schedule_notes === 'string' ? payload.schedule_notes.trim() : '';
+
+  return {
+    reqRow,
+    warehouse,
+    fleet,
+    fleetName,
+    courierName,
+    vehiclePlate,
+    driverPhone,
+    departureAt,
+    targetArrivalAt,
+    etaDate,
+    travelDurationMinutes,
+    routeDistanceKm,
+    coolingType,
+    coolingHours,
+    primaryFacilityId,
+    scheduleNotes,
+    normalizedStops
+  };
+}
+
+function scheduleShipment(req, res) {
+  const user = req.user;
+  const parsed = parseAndValidateSchedulePayload(req.body);
+
+  let createdShipment;
+  let createdNotifs = [];
+
+  db.transaction(() => {
+    const shipmentCode = generateNextCode('KRM');
+    const deliveryNoteNumber =
+      (typeof req.body?.delivery_note_number === 'string' && req.body.delivery_note_number.trim().toUpperCase()) ||
+      generateNextCode('SJ');
+
+    const dupSj = db
+      .prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ?')
+      .get(deliveryNoteNumber);
+    if (dupSj) {
+      throw new AppError(409, 'ERR_CONFLICT', `Nomor Surat Jalan '${deliveryNoteNumber}' sudah digunakan.`);
+    }
+
+    const info = db
+      .prepare(`
+        INSERT INTO shipments (
+          shipment_code, delivery_note_number, shipment_type,
+          po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
+          fleet_vehicle_id, fleet_name, courier_name, vehicle_plate, driver_phone,
+          status, departure_at, eta_date, target_arrival_at,
+          travel_duration_minutes, route_distance_km, cooling_type, cooling_durability_hours, schedule_notes,
+          created_by_user_id
+        ) VALUES (?, ?, 'gudang_ke_puskesmas', NULL, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'siap_kirim', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        shipmentCode,
+        deliveryNoteNumber,
+        parsed.reqRow ? parsed.reqRow.id : null,
+        parsed.warehouse.region_id,
+        parsed.warehouse.id,
+        parsed.primaryFacilityId,
+        parsed.fleet ? parsed.fleet.id : null,
+        parsed.fleetName,
+        parsed.courierName,
+        parsed.vehiclePlate,
+        parsed.driverPhone,
+        parsed.departureAt,
+        parsed.etaDate,
+        parsed.targetArrivalAt,
+        parsed.travelDurationMinutes,
+        parsed.routeDistanceKm,
+        parsed.coolingType,
+        parsed.coolingHours,
+        parsed.scheduleNotes || null,
+        user.id
+      );
+
+    const shipmentId = info.lastInsertRowid;
+    const insertStop = db.prepare(`
+      INSERT INTO shipment_route_stops (
+        shipment_id, stop_order, facility_id, requisition_id, stop_name, stop_address,
+        distance_km, eta_minutes_from_start, estimated_arrival_at, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'terjadwal')
+    `);
+    for (const s of parsed.normalizedStops) {
+      insertStop.run(
+        shipmentId,
+        s.stop_order,
+        s.facility_id,
+        s.requisition_id,
+        s.stop_name,
+        s.stop_address || null,
+        s.distance_km,
+        s.eta_minutes_from_start,
+        s.estimated_arrival_at
+      );
+    }
+
+    const row = db
+      .prepare(`
+        SELECT
+          s.*,
+          reg.region_name,
+          m.name AS manufacturer_name,
+          w.name AS warehouse_name, w.code AS warehouse_code,
+          f.name AS facility_name, f.code AS facility_code, f.address AS facility_address,
+          r.order_number,
+          po.po_number,
+          u.name AS created_by_name
+        FROM shipments s
+        JOIN regions reg ON s.region_id = reg.id
+        LEFT JOIN manufacturers m ON s.manufacturer_id = m.id
+        JOIN warehouses w ON s.warehouse_id = w.id
+        LEFT JOIN facilities f ON s.facility_id = f.id
+        LEFT JOIN requisitions r ON s.requisition_id = r.id
+        LEFT JOIN purchase_orders po ON s.po_id = po.id
+        JOIN users u ON s.created_by_user_id = u.id
+        WHERE s.id = ?
+      `)
+      .get(shipmentId);
+    [createdShipment] = hydrateShipments([row]);
+
+    const gudangIds = getApprovedUserIdsByFilter({ roles: ['gudang'], warehouseId: parsed.warehouse.id });
+    const stopFacilityIds = [...new Set(parsed.normalizedStops.map((s) => s.facility_id).filter(Boolean))];
+    const pkmIds = stopFacilityIds.flatMap((fId) =>
+      getApprovedUserIdsByFilter({ roles: ['puskesmas'], facilityId: fId })
+    );
+    const stopsText = parsed.normalizedStops.map((s) => s.stop_name).join(' -> ');
+
+    createdNotifs = createNotificationsForUsers([...new Set([...gudangIds, ...pkmIds])], {
+      region_id: parsed.warehouse.region_id,
+      category: 'pengiriman',
+      severity: 'info',
+      title: `Jadwal Pengiriman & Armada Disusun (${shipmentCode})`,
+      message: `${parsed.fleetName} (${parsed.vehiclePlate}) ditugaskan untuk rute ${parsed.warehouse.name} -> ${stopsText}. Berangkat ${parsed.departureAt}.`,
+      reference_type: 'shipment',
+      reference_id: shipmentId
+    });
+  })();
+
+  emitCreatedNotifications(createdNotifs);
+  sseHub.broadcastOrderUpdate(
+    (u) => canAccessShipment(u, createdShipment),
+    { type: 'shipment_scheduled', shipment: createdShipment }
+  );
+
+  return sendSuccess(
+    res,
+    201,
+    `Jadwal pengiriman ${createdShipment.shipment_code} dengan armada ${createdShipment.fleet_name} berhasil disimpan.`,
+    createdShipment
+  );
+}
+
+function updateShipmentSchedule(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID pengiriman tidak valid.');
+  }
+
+  const existing = db.prepare('SELECT * FROM shipments WHERE id = ?').get(id);
+  if (!existing) {
+    return sendError(res, 404, 'ERR_NOT_FOUND', 'Data pengiriman tidak ditemukan.');
+  }
+  if (existing.shipment_type !== 'gudang_ke_puskesmas') {
+    return sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      'Penjadwalan armada rute logistik hanya berlaku untuk pengiriman gudang ke Puskesmas.'
+    );
+  }
+  if (['diterima_bast', 'terkarantina'].includes(existing.status)) {
+    return sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      'Jadwal pengiriman yang sudah selesai diterima atau dikarantina tidak dapat diubah.'
+    );
+  }
+
+  const parsed = parseAndValidateSchedulePayload(req.body, existing);
+  let updatedShipment;
+  let createdNotifs = [];
+
+  db.transaction(() => {
+    db.prepare(`
+      UPDATE shipments
+      SET facility_id = ?,
+          fleet_vehicle_id = ?,
+          fleet_name = ?,
+          courier_name = ?,
+          vehicle_plate = ?,
+          driver_phone = ?,
+          departure_at = ?,
+          eta_date = ?,
+          target_arrival_at = ?,
+          travel_duration_minutes = ?,
+          route_distance_km = ?,
+          cooling_type = ?,
+          cooling_durability_hours = ?,
+          schedule_notes = ?
+      WHERE id = ?
+    `).run(
+      parsed.primaryFacilityId,
+      parsed.fleet ? parsed.fleet.id : null,
+      parsed.fleetName,
+      parsed.courierName,
+      parsed.vehiclePlate,
+      parsed.driverPhone,
+      parsed.departureAt,
+      parsed.etaDate,
+      parsed.targetArrivalAt,
+      parsed.travelDurationMinutes,
+      parsed.routeDistanceKm,
+      parsed.coolingType,
+      parsed.coolingHours,
+      parsed.scheduleNotes || null,
+      id
+    );
+
+    db.prepare('DELETE FROM shipment_route_stops WHERE shipment_id = ?').run(id);
+    const stopStatus = existing.status === 'tiba' ? 'tiba' : existing.status === 'dalam_perjalanan' ? 'dalam_perjalanan' : 'terjadwal';
+    const insertStop = db.prepare(`
+      INSERT INTO shipment_route_stops (
+        shipment_id, stop_order, facility_id, requisition_id, stop_name, stop_address,
+        distance_km, eta_minutes_from_start, estimated_arrival_at, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const s of parsed.normalizedStops) {
+      insertStop.run(
+        id,
+        s.stop_order,
+        s.facility_id,
+        s.requisition_id,
+        s.stop_name,
+        s.stop_address || null,
+        s.distance_km,
+        s.eta_minutes_from_start,
+        s.estimated_arrival_at,
+        stopStatus
+      );
+    }
+
+    const row = db
+      .prepare(`
+        SELECT
+          s.*,
+          reg.region_name,
+          m.name AS manufacturer_name,
+          w.name AS warehouse_name, w.code AS warehouse_code,
+          f.name AS facility_name, f.code AS facility_code, f.address AS facility_address,
+          r.order_number,
+          po.po_number,
+          u.name AS created_by_name
+        FROM shipments s
+        JOIN regions reg ON s.region_id = reg.id
+        LEFT JOIN manufacturers m ON s.manufacturer_id = m.id
+        JOIN warehouses w ON s.warehouse_id = w.id
+        LEFT JOIN facilities f ON s.facility_id = f.id
+        LEFT JOIN requisitions r ON s.requisition_id = r.id
+        LEFT JOIN purchase_orders po ON s.po_id = po.id
+        JOIN users u ON s.created_by_user_id = u.id
+        WHERE s.id = ?
+      `)
+      .get(id);
+    [updatedShipment] = hydrateShipments([row]);
+
+    const gudangIds = getApprovedUserIdsByFilter({ roles: ['gudang'], warehouseId: parsed.warehouse.id });
+    const stopFacilityIds = [...new Set(parsed.normalizedStops.map((s) => s.facility_id).filter(Boolean))];
+    const pkmIds = stopFacilityIds.flatMap((fId) =>
+      getApprovedUserIdsByFilter({ roles: ['puskesmas'], facilityId: fId })
+    );
+    createdNotifs = createNotificationsForUsers([...new Set([...gudangIds, ...pkmIds])], {
+      region_id: parsed.warehouse.region_id,
+      category: 'pengiriman',
+      severity: 'info',
+      title: `Pembaruan Jadwal Armada (${existing.shipment_code})`,
+      message: `Jadwal armada ${parsed.fleetName} (${parsed.vehiclePlate}) diperbarui. Perkiraan tiba: ${parsed.targetArrivalAt}.`,
+      reference_type: 'shipment',
+      reference_id: id
+    });
+  })();
+
+  emitCreatedNotifications(createdNotifs);
+  sseHub.broadcastOrderUpdate(
+    (u) => canAccessShipment(u, updatedShipment),
+    { type: 'shipment_schedule_updated', shipment: updatedShipment }
+  );
+
+  return sendSuccess(
+    res,
+    200,
+    `Jadwal & penugasan armada untuk ${updatedShipment.shipment_code} berhasil diperbarui.`,
+    updatedShipment
+  );
+}
+
 module.exports = {
   getShipments,
   getShipmentById,
+  scheduleShipment,
+  updateShipmentSchedule,
   updateShipmentStatus,
   updateShipmentRouteSchedule,
   createBast

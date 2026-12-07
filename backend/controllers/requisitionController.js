@@ -755,6 +755,10 @@ function fefoPreview(req, res) {
     `)
     .all(reqRow.warehouse_id);
 
+  const scheduledShipment = db
+    .prepare("SELECT * FROM shipments WHERE requisition_id = ? AND status = 'siap_kirim' ORDER BY id DESC LIMIT 1")
+    .get(reqRow.id) || null;
+
   return sendSuccess(res, 200, 'Rencana pemilihan batch (kedaluwarsa terdekat didahulukan) berhasil dibuat.', {
     requisition_id: reqRow.id,
     order_number: reqRow.order_number,
@@ -763,7 +767,8 @@ function fefoPreview(req, res) {
     facility_id: reqRow.facility_id,
     facility_name: reqRow.facility_name,
     plan_items: planItems,
-    available_boxes: availableBoxes
+    available_boxes: availableBoxes,
+    scheduled_shipment: scheduledShipment
   });
 }
 
@@ -825,10 +830,18 @@ function packAndDispatch(req, res) {
   const todayIso = getLocalTodayIso();
 
   db.transaction(() => {
-    const deliveryNoteNumber = rawNoteNo || generateNextCode('SJ');
-    const dupSj = db
-      .prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ?')
-      .get(deliveryNoteNumber);
+    const existingScheduled = db
+      .prepare("SELECT * FROM shipments WHERE requisition_id = ? AND status = 'siap_kirim' ORDER BY id DESC LIMIT 1")
+      .get(reqRow.id);
+
+    const deliveryNoteNumber = rawNoteNo || existingScheduled?.delivery_note_number || generateNextCode('SJ');
+    const dupSj = existingScheduled
+      ? db
+          .prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ? AND id != ?')
+          .get(deliveryNoteNumber, existingScheduled.id)
+      : db
+          .prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ?')
+          .get(deliveryNoteNumber);
     if (dupSj) {
       throw new AppError(409, 'ERR_CONFLICT', `Nomor Surat Jalan '${deliveryNoteNumber}' sudah digunakan.`);
     }
@@ -1050,52 +1063,90 @@ function packAndDispatch(req, res) {
       }
     }
 
-    // Create shipment first with guaranteed unique courier & plate
     const uniqueFleet = resolveUniqueFleet(db, {
       courierName,
       vehiclePlate,
       driverPhone,
       type: 'gudang',
-      warehouseId: reqRow.warehouse_id
+      warehouseId: reqRow.warehouse_id,
+      excludeShipmentId: existingScheduled?.id || null
     });
     const finalCourierName = uniqueFleet.courierName;
     const finalVehiclePlate = uniqueFleet.vehiclePlate;
     const finalDriverPhone = uniqueFleet.driverPhone;
 
-    const shipmentCode = generateNextCode('KRM');
-    const defaultRouteName = routeName || `${reqRow.warehouse_name} → ${reqRow.facility_name}`;
-    const shipInfo = db
-      .prepare(`
-        INSERT INTO shipments (
-          shipment_code, delivery_note_number, shipment_type,
-          po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
-          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date,
-          scheduled_departure_at, cooling_hold_hours, route_name, created_by_user_id
-        ) VALUES (?, ?, 'gudang_ke_puskesmas', NULL, ?, ?, NULL, ?, ?, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        shipmentCode,
+    // Reuse scheduled shipment if Dinkes already created one, otherwise create a fresh shipment
+    let shipmentCode;
+    let shipmentId;
+    if (existingScheduled) {
+      shipmentCode = existingScheduled.shipment_code;
+      shipmentId = existingScheduled.id;
+      db.prepare(`
+        UPDATE shipments
+        SET delivery_note_number = ?,
+            courier_name = ?,
+            vehicle_plate = ?,
+            driver_phone = ?,
+            status = 'dalam_perjalanan',
+            dispatched_at = CURRENT_TIMESTAMP,
+            eta_date = ?
+        WHERE id = ?
+      `).run(
         deliveryNoteNumber,
-        reqRow.id,
-        reqRow.region_id,
-        reqRow.warehouse_id,
-        reqRow.facility_id,
         finalCourierName,
         finalVehiclePlate,
         finalDriverPhone,
         etaDate,
-        scheduleMeta.scheduledDepartureAt,
-        scheduleMeta.coolingHoldHours,
-        defaultRouteName,
-        user.id
+        shipmentId
       );
-    const shipmentId = shipInfo.lastInsertRowid;
+      if (Array.isArray(body.route_stops) && body.route_stops.length > 0) {
+        saveShipmentRouteStops(db, shipmentId, body.route_stops, {
+          facility_id: reqRow.facility_id,
+          requisition_id: reqRow.id,
+          stop_name: reqRow.facility_name,
+          stop_label: reqRow.facility_name,
+          estimated_arrival_at: etaDate
+        });
+      }
+      db.prepare("UPDATE shipment_route_stops SET status = 'dalam_perjalanan' WHERE shipment_id = ?").run(shipmentId);
+    } else {
+      shipmentCode = generateNextCode('KRM');
+      const defaultRouteName = routeName || `${reqRow.warehouse_name} → ${reqRow.facility_name}`;
+      const shipInfo = db
+        .prepare(`
+          INSERT INTO shipments (
+            shipment_code, delivery_note_number, shipment_type,
+            po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
+            courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date,
+            scheduled_departure_at, cooling_hold_hours, route_name, created_by_user_id
+          ) VALUES (?, ?, 'gudang_ke_puskesmas', NULL, ?, ?, NULL, ?, ?, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          shipmentCode,
+          deliveryNoteNumber,
+          reqRow.id,
+          reqRow.region_id,
+          reqRow.warehouse_id,
+          reqRow.facility_id,
+          finalCourierName,
+          finalVehiclePlate,
+          finalDriverPhone,
+          etaDate,
+          scheduleMeta.scheduledDepartureAt,
+          scheduleMeta.coolingHoldHours,
+          defaultRouteName,
+          user.id
+        );
+      shipmentId = shipInfo.lastInsertRowid;
 
-    saveShipmentRouteStops(db, shipmentId, body.route_stops, {
-      facility_id: reqRow.facility_id,
-      stop_label: reqRow.facility_name,
-      estimated_arrival_at: etaDate
-    });
+      saveShipmentRouteStops(db, shipmentId, body.route_stops, {
+        facility_id: reqRow.facility_id,
+        requisition_id: reqRow.id,
+        stop_name: reqRow.facility_name,
+        stop_label: reqRow.facility_name,
+        estimated_arrival_at: etaDate
+      });
+    }
 
     const deductBatchStmt = db.prepare(`
       UPDATE batches

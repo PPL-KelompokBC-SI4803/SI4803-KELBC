@@ -50,6 +50,17 @@ async function login(email, password = 'Password123!') {
   return r.body;
 }
 
+function todayInJakarta() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 async function run() {
   console.log('='.repeat(70));
   console.log('VAXCHAIN ID - PRODUCTION BACKEND API & ISOLATION TEST SUITE');
@@ -115,6 +126,60 @@ async function run() {
         assert.equal(res.user.role, expectedRole);
         tokens[key] = res.token;
       }
+    });
+
+    await test('Stock dashboard returns scoped warehouse/facility data and rejects cross-location access', async () => {
+      const warehouseStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.gudangSby
+      );
+      assert.equal(warehouseStock.status, 200);
+      assert.ok(warehouseStock.body.data.batches.every((batch) => batch.warehouse_id === 1));
+
+      const otherWarehouse = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=2',
+        null,
+        tokens.gudangSby
+      );
+      assert.equal(otherWarehouse.status, 403);
+
+      const facilityStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=facility&location_id=1',
+        null,
+        tokens.pkmWnk
+      );
+      assert.equal(facilityStock.status, 200);
+      assert.ok(facilityStock.body.data.batches.every((batch) => batch.facility_id === 1));
+
+      const otherFacility = await api(
+        'GET',
+        '/stock-dashboard?location_type=facility&location_id=2',
+        null,
+        tokens.pkmWnk
+      );
+      assert.equal(otherFacility.status, 403);
+
+      const provinceStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=all',
+        null,
+        tokens.dinkes1
+      );
+      assert.equal(provinceStock.status, 200);
+      assert.ok(provinceStock.body.data.locations.some((location) => location.name === 'UPTD Gudang Farmasi Surabaya'));
+      assert.ok(provinceStock.body.data.batches.length > 0);
+
+      const producerStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.prodBio
+      );
+      assert.equal(producerStock.status, 403);
     });
 
     // 4. Registration & Admin Approval Entity Enforcement
@@ -350,6 +415,102 @@ async function run() {
       }, tokens.pkmWnk);
       assert.equal(wnkBast.status, 201);
       assert.ok(wnkBast.body.data.bast.bast_number.startsWith('BAST-'));
+    });
+
+    await test('Puskesmas usage requires received facility stock and replaces same-day entries without double-counting', async () => {
+      const date = todayInJakarta();
+      const deniedList = await api('GET', `/facility-usage?date=${date}`, null, tokens.gudangSby);
+      assert.equal(deniedList.status, 403);
+      const deniedSave = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: 1,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.gudangSby);
+      assert.equal(deniedSave.status, 403);
+
+      const usageList = await api('GET', `/facility-usage?date=${date}`, null, tokens.pkmWnk);
+      assert.equal(usageList.status, 200);
+      const batch = usageList.body.data.batches.find((item) => item.received_doses > 1);
+      assert.ok(batch, 'Expected a batch from a completed, full BAST for Wonokromo');
+
+      const crossFacilitySave = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.pkmTbs);
+      assert.equal(crossFacilitySave.status, 403);
+
+      const futureDateSave = await api('POST', '/facility-usage', {
+        immunization_date: '2999-12-31',
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: 0
+      }, tokens.pkmWnk);
+      assert.equal(futureDateSave.status, 400);
+
+      const missingReason = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 0,
+        wasted_doses: 1
+      }, tokens.pkmWnk);
+      assert.equal(missingReason.status, 400);
+
+      const created = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 9,
+        wasted_doses: 1,
+        wastage_reason: 'vial_pecah'
+      }, tokens.pkmWnk);
+      assert.equal(created.status, 201);
+      assert.equal(created.body.data.wastage_rate, 10);
+
+      const syncedDashboardMid = await api('GET', '/stock-dashboard?location_type=facility&location_id=1', null, tokens.pkmWnk);
+      assert.equal(syncedDashboardMid.status, 200);
+      const midBatchRow = syncedDashboardMid.body.data.batches.find((item) => item.id === batch.batch_id);
+      assert.ok(midBatchRow, 'Facility stock dashboard must reflect received BAST batches');
+      assert.equal(midBatchRow.quantity_doses, batch.received_doses - 10);
+
+      const replaced = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: 1,
+        wasted_doses: batch.received_doses - 1,
+        wastage_reason: 'vial_pecah'
+      }, tokens.pkmWnk);
+      assert.equal(replaced.status, 200);
+      assert.equal(replaced.body.data.total_opened_doses, batch.received_doses);
+      assert.equal(
+        replaced.body.data.wastage_rate,
+        Number((((batch.received_doses - 1) / batch.received_doses) * 100).toFixed(2))
+      );
+
+      const overBalance = await api('POST', '/facility-usage', {
+        immunization_date: date,
+        batch_id: batch.batch_id,
+        administered_doses: batch.received_doses + 1,
+        wasted_doses: 0
+      }, tokens.pkmWnk);
+      assert.equal(overBalance.status, 422);
+
+      const refreshed = await api('GET', `/facility-usage?date=${date}`, null, tokens.pkmWnk);
+      const savedRecords = refreshed.body.data.records.filter((record) => record.batch_id === batch.batch_id);
+      assert.equal(savedRecords.length, 1);
+      assert.equal(savedRecords[0].total_opened_doses, batch.received_doses);
+      assert.equal(
+        refreshed.body.data.batches.find((item) => item.batch_id === batch.batch_id).available_doses,
+        0
+      );
+
+      const syncedDashboardEnd = await api('GET', '/stock-dashboard?location_type=facility&location_id=1', null, tokens.dinkes1);
+      assert.equal(syncedDashboardEnd.status, 200);
+      assert.equal(
+        syncedDashboardEnd.body.data.batches.some((item) => item.id === batch.batch_id),
+        false
+      );
     });
 
     // 8. Simulator Breach, Targeted Notification Isolation & Quarantine Block
@@ -1889,7 +2050,7 @@ async function run() {
         SELECT COUNT(*) AS count FROM sqlite_master
         WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
       `).get().count;
-      assert.equal(coreTableCount, 21);
+      assert.equal(coreTableCount, 24);
 
       const warehouse = db.prepare(`
         SELECT warehouse_id FROM users
@@ -2281,6 +2442,155 @@ async function run() {
       assert.equal(ovMlgAfter.reserved_doses, ovMlgBefore.reserved_doses);
       assert.equal(ovMlgAfter.used_doses, ovMlgBefore.used_doses + 1500);
       assert.equal(ovMlgAfter.remaining_capacity_doses, ovMlgBefore.remaining_capacity_doses - 1500);
+    });
+
+    // 20. PBI 13 (PPLBC-13): Delivery Scheduling, Fleet Assignment, Multi-Drop Route & Cooling Durability
+    await test('PBI 13: Dinkes schedule creation, RBAC guard, cooling capacity check, multi-drop visibility & pack merge', async () => {
+      const cat = await api('GET', '/master/catalog', null, tokens.dinkes1);
+      assert.equal(cat.status, 200);
+      assert.ok(Array.isArray(cat.body.data.fleets) && cat.body.data.fleets.length >= 4);
+
+      // Create and approve a Surabaya requisition for Wonokromo (facility_id = 1)
+      const pbi13OrdRes = await api('POST', '/requisitions', {
+        urgency: 'mendesak',
+        notes: 'Pesanan uji jadwal pengiriman PBI 13',
+        items: [{ vaccine_id: 1, requested_doses: 200 }]
+      }, tokens.pkmWnk);
+      assert.equal(pbi13OrdRes.status, 201);
+      const ordId = pbi13OrdRes.body.data.id;
+      const ordItemId = pbi13OrdRes.body.data.items[0].id;
+
+      const appRes = await api('PATCH', `/requisitions/${ordId}/review`, { decision: 'approve' }, tokens.dinkes1);
+      assert.equal(appRes.status, 200);
+
+      // Non-dinkes cannot call POST /shipments/schedule -> 403
+      const gudangSchedFail = await api('POST', '/shipments/schedule', {
+        warehouse_id: 1,
+        requisition_id: ordId,
+        fleet_vehicle_id: 1,
+        departure_at: '2026-12-07 08:00',
+        travel_duration_minutes: 90,
+        cooling_durability_hours: 12,
+        route_stops: [{ facility_id: 1, distance_km: 20, segment_minutes: 90 }]
+      }, tokens.gudangSby);
+      assert.equal(gudangSchedFail.status, 403);
+
+      // Exceeding cooling durability -> 422 ERR_COOLING_CAPACITY_EXCEEDED
+      const exceedCooling = await api('POST', '/shipments/schedule', {
+        warehouse_id: 1,
+        requisition_id: ordId,
+        fleet_vehicle_id: 4,
+        departure_at: '2026-12-07 08:00',
+        travel_duration_minutes: 540,
+        cooling_durability_hours: 8,
+        route_stops: [{ facility_id: 1, distance_km: 150, segment_minutes: 540 }]
+      }, tokens.dinkes1);
+      assert.equal(exceedCooling.status, 422);
+      assert.equal(exceedCooling.body.error_code, 'ERR_COOLING_CAPACITY_EXCEEDED');
+
+      // Valid multi-drop schedule (Wonokromo -> Tambaksari) with 12-hour cooler & 135-min travel
+      const schedOk = await api('POST', '/shipments/schedule', {
+        warehouse_id: 1,
+        requisition_id: ordId,
+        fleet_vehicle_id: 2,
+        departure_at: '2026-12-07 08:00',
+        travel_duration_minutes: 135,
+        cooling_type: 'Kotak Gel Pendingin (12 Jam)',
+        cooling_durability_hours: 12,
+        schedule_notes: 'Rute Surabaya Selatan lalu Surabaya Timur',
+        route_stops: [
+          { facility_id: 1, requisition_id: ordId, distance_km: 18.5, segment_minutes: 75 },
+          { facility_id: 2, distance_km: 14.0, segment_minutes: 60 }
+        ]
+      }, tokens.dinkes1);
+      assert.equal(schedOk.status, 201);
+      const ship = schedOk.body.data;
+      assert.equal(ship.status, 'siap_kirim');
+      assert.equal(ship.fleet_name, 'Truk Pendingin Box 02');
+      assert.equal(ship.target_arrival_at, '2026-12-07 10:15');
+      assert.equal(ship.route_stops.length, 2);
+      assert.equal(ship.route_stops[0].estimated_arrival_at, '2026-12-07 09:15');
+      assert.equal(ship.route_stops[1].estimated_arrival_at, '2026-12-07 10:15');
+      assert.equal(ship.retention_summary.margin_minutes, 585);
+      assert.equal(ship.retention_summary.status, 'aman');
+
+      // Multi-drop stop #2 (PKM Tambaksari) can view shipment, while Malang PKM Kepanjen gets 403
+      const tbsView = await api('GET', `/shipments/${ship.id}`, null, tokens.pkmTbs);
+      assert.equal(tbsView.status, 200);
+      const kpjBlocked = await api('GET', `/shipments/${ship.id}`, null, tokens.pkmKpj);
+      assert.equal(kpjBlocked.status, 403);
+
+      // Update schedule to 24-hour active cooler -> 200
+      const updSched = await api('PATCH', `/shipments/${ship.id}/schedule`, {
+        fleet_vehicle_id: 1,
+        departure_at: '2026-12-07 09:00',
+        travel_duration_minutes: 120,
+        cooling_type: 'Pendingin Aktif Kendaraan (24 Jam)',
+        cooling_durability_hours: 24,
+        route_stops: [
+          { facility_id: 1, requisition_id: ordId, distance_km: 18.5, segment_minutes: 70 },
+          { facility_id: 2, distance_km: 14.0, segment_minutes: 50 }
+        ]
+      }, tokens.dinkes1);
+      assert.equal(updSched.status, 200);
+      assert.equal(updSched.body.data.fleet_name, 'Truk Pendingin Box 01');
+      assert.equal(updSched.body.data.target_arrival_at, '2026-12-07 11:00');
+
+      // Cannot depart an unpacked scheduled shipment before warehouse packs cold boxes -> 422
+      const prematureDepart = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'dalam_perjalanan'
+      }, tokens.dinkes1);
+      assert.equal(prematureDepart.status, 422);
+      assert.equal(prematureDepart.body.error_code, 'ERR_DOMAIN_VALIDATION');
+
+      // Gudang packs and dispatches order -> merges cleanly into existing scheduled shipment
+      const fefoPrev = await api('POST', `/requisitions/${ordId}/fefo-preview`, null, tokens.gudangSby);
+      assert.equal(fefoPrev.status, 200);
+      assert.equal(fefoPrev.body.data.scheduled_shipment.id, ship.id);
+
+      const boxRes = await api('POST', '/cold-boxes', {
+        box_code: `BOX-PBI13-${Date.now().toString(36).slice(-4).toUpperCase()}`,
+        label: 'Kotak Uji PBI 13',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby);
+      assert.equal(boxRes.status, 201);
+      const fefoItems = fefoPrev.body.data.plan_items[0].allocations.map((a) => ({
+        requisition_item_id: ordItemId,
+        batch_id: a.batch_id,
+        quantity_doses: a.quantity_doses
+      }));
+
+      const mergedDisp = await api('POST', `/requisitions/${ordId}/pack-and-dispatch`, {
+        box_allocations: [{ box_id: boxRes.body.data.id, items: fefoItems }],
+        courier_name: updSched.body.data.courier_name,
+        vehicle_plate: updSched.body.data.vehicle_plate,
+        driver_phone: updSched.body.data.driver_phone,
+        eta_date: updSched.body.data.eta_date
+      }, tokens.gudangSby);
+      assert.equal(mergedDisp.status, 201, `Unexpected pack-and-dispatch response: ${JSON.stringify(mergedDisp.body)}`);
+      assert.equal(mergedDisp.body.data.id, ship.id);
+      assert.equal(mergedDisp.body.data.status, 'dalam_perjalanan');
+
+      // Secondary route stop (PKM Tambaksari) cannot sign BAST -> 403, primary stop (PKM Wonokromo) can -> 201
+      const tbsBastDenied = await api('POST', `/shipments/${ship.id}/bast`, {
+        receiver_name: 'Petugas Tambaksari',
+        condition_status: 'baik_lengkap',
+        arrival_temp_c: 4.5
+      }, tokens.pkmTbs);
+      assert.equal(tbsBastDenied.status, 403);
+      assert.equal(tbsBastDenied.body.error_code, 'ERR_FORBIDDEN_SCOPE');
+
+      const wnkBastOk = await api('POST', `/shipments/${ship.id}/bast`, {
+        receiver_name: 'Petugas Wonokromo',
+        condition_status: 'baik_lengkap',
+        arrival_temp_c: 4.5
+      }, tokens.pkmWnk);
+      assert.equal(wnkBastOk.status, 201);
+
+      const completedShip = await api('GET', `/shipments/${ship.id}`, null, tokens.dinkes1);
+      assert.equal(completedShip.status, 200);
+      assert.equal(completedShip.body.data.status, 'diterima_bast');
+      assert.ok(completedShip.body.data.route_stops.every((st) => st.status === 'selesai'));
     });
   } finally {
     if (server) {
