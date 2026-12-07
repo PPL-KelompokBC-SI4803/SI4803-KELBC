@@ -6,6 +6,7 @@ const { roleGuard } = require('../middlewares/roleGuard');
 const { asyncHandler } = require('../services/errors');
 
 router.get('/', authMiddleware, roleGuard('dinkes', 'produsen', 'gudang'), asyncHandler(purchaseOrderController.getPurchaseOrders));
+router.get('/demand-summary', authMiddleware, roleGuard('dinkes'), asyncHandler(purchaseOrderController.getDemandSummary));
 router.get('/:id', authMiddleware, roleGuard('dinkes', 'produsen', 'gudang'), asyncHandler(purchaseOrderController.getPurchaseOrderById));
 router.post('/', authMiddleware, roleGuard('dinkes'), asyncHandler(purchaseOrderController.createPurchaseOrder));
 router.patch('/:id/validate', authMiddleware, roleGuard('produsen'), asyncHandler(purchaseOrderController.validatePurchaseOrder));

@@ -1,6 +1,83 @@
 import { escapeHtml, formatTemp, formatDateTimeId } from '../copy.js';
 import { openModal, closeModal } from './modal.js';
 
+export function signatureFieldHtml({ id, label, name }) {
+  const escapedId = escapeHtml(id);
+  const escapedLabel = escapeHtml(label);
+  return `
+    <div class="form-group">
+      <label for="${escapedId}" class="form-label">${escapedLabel}</label>
+      <canvas
+        id="${escapedId}"
+        aria-label="${escapedLabel}"
+        style="display:block;width:100%;height:150px;border:1px solid #94a3b8;border-radius:8px;background:#fff;touch-action:none;"
+      ></canvas>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;">
+        <span class="stat-hint">${escapeHtml(name)}</span>
+        <button type="button" class="btn btn-secondary" id="${escapedId}Clear">Bersihkan</button>
+      </div>
+    </div>
+  `;
+}
+
+export function initializeSignatureCanvas(canvasId, clearButtonId) {
+  const canvas = document.getElementById(canvasId);
+  const clearButton = document.getElementById(clearButtonId);
+  const context = canvas?.getContext('2d');
+  if (!canvas || !context || !clearButton) return null;
+
+  const ratio = window.devicePixelRatio || 1;
+  const bounds = canvas.getBoundingClientRect();
+  canvas.width = Math.round(bounds.width * ratio);
+  canvas.height = Math.round(bounds.height * ratio);
+  context.scale(ratio, ratio);
+  context.strokeStyle = '#0f172a';
+  context.lineWidth = 2;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+
+  let drawing = false;
+  let hasSignature = false;
+  const pointFromEvent = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+
+  canvas.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    drawing = true;
+    hasSignature = true;
+    canvas.setPointerCapture(event.pointerId);
+    const point = pointFromEvent(event);
+    context.beginPath();
+    context.moveTo(point.x, point.y);
+    context.lineTo(point.x + 0.1, point.y + 0.1);
+    context.stroke();
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!drawing) return;
+    event.preventDefault();
+    const point = pointFromEvent(event);
+    context.lineTo(point.x, point.y);
+    context.stroke();
+  });
+  const finishStroke = () => {
+    drawing = false;
+    context.closePath();
+  };
+  canvas.addEventListener('pointerup', finishStroke);
+  canvas.addEventListener('pointercancel', finishStroke);
+  canvas.addEventListener('pointerleave', (event) => {
+    if (drawing && event.buttons === 0) finishStroke();
+  });
+  clearButton.addEventListener('click', () => {
+    context.clearRect(0, 0, canvas.width / ratio, canvas.height / ratio);
+    hasSignature = false;
+  });
+
+  return () => (hasSignature ? canvas.toDataURL('image/png') : '');
+}
+
 export function buildBastDocumentHtml(shipment, bast, boxTemps = null) {
   const conditionLabels = {
     baik_lengkap: 'Baik dan Lengkap',
@@ -79,14 +156,20 @@ export function buildBastDocumentHtml(shipment, bast, boxTemps = null) {
 
       <p style="margin-bottom:36px;">Catatan: ${escapeHtml(bast.notes || '-')}</p>
       <div style="display:flex;justify-content:space-between;margin-top:40px;">
-        <div>
+        <div style="width:50%;text-align:center;">
           <p>Petugas Pengirim / Pengantar</p>
-          <br/><br/>
+          ${bast.courier_signature_data
+            ? `<img src="${escapeHtml(bast.courier_signature_data)}" alt="Tanda tangan digital kurir" style="display:block;width:220px;height:90px;object-fit:contain;margin:0 auto 8px;border-bottom:1px solid #64748b;" />`
+            : '<div style="height:90px;border-bottom:1px solid #64748b;margin:0 auto 8px;max-width:220px;"></div>'
+          }
           <p><strong>${escapeHtml(shipment.courier_name || '-')}</strong></p>
         </div>
-        <div>
+        <div style="width:50%;text-align:center;">
           <p>Petugas Penerima</p>
-          <br/><br/>
+          ${bast.recipient_signature_data || bast.receiver_signature_data
+            ? `<img src="${escapeHtml(bast.recipient_signature_data || bast.receiver_signature_data)}" alt="Tanda tangan digital petugas penerima" style="display:block;width:220px;height:90px;object-fit:contain;margin:0 auto 8px;border-bottom:1px solid #64748b;" />`
+            : '<div style="height:90px;border-bottom:1px solid #64748b;margin:0 auto 8px;max-width:220px;"></div>'
+          }
           <p><strong>${escapeHtml(bast.receiver_name)}</strong></p>
         </div>
       </div>
@@ -98,6 +181,8 @@ export function printBastDocument(shipment, bast, boxTemps = null) {
   const container = document.getElementById('printBastContainer');
   if (!container) return;
 
+  document.getElementById('printDocumentContainer')?.classList.remove('print-active');
+  container.classList.add('print-active');
   container.innerHTML = buildBastDocumentHtml(shipment, bast, boxTemps);
 
   try {

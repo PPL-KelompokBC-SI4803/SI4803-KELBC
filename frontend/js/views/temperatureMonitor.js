@@ -9,11 +9,16 @@ import {
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { handleAcknowledgeAlarm, openQuarantineModal } from '../components/alarmBanner.js';
+import { handleAcknowledgeAlarm, openMitigationDrawer, openQuarantineModal } from '../components/alarmBanner.js';
 import { openReleaseBoxQuarantineModal } from '../components/quarantineModal.js';
 
 let selectedTelemetryBoxId = null;
 let renderSequence = 0;
+const mitigationActionLabels = {
+  'Penggantian Ice-Pack': 'Penggantian Bahan Pendingin',
+  'Redirect Rute Pengiriman': 'Pengalihan Rute Pengiriman',
+  'Hubungi Pengemudi': 'Menghubungi Pengemudi'
+};
 
 export async function renderTemperatureMonitorView(container) {
   const currentRender = ++renderSequence;
@@ -67,6 +72,12 @@ export async function renderTemperatureMonitorView(container) {
           <span class="badge ${troubledCount > 0 ? 'badge-danger' : 'badge-safe'}" style="font-size:15px;padding:8px 16px;">
             ${troubledCount > 0 ? `Ada ${troubledCount} Kotak Bermasalah` : 'Semua Kotak Aman'}
           </span>
+          ${['dinkes', 'gudang'].includes(state.user?.role)
+            ? `<button type="button" class="btn btn-danger" id="testTemperatureExcursionBtn" ${selectedBox ? '' : 'disabled'}>
+                Uji Penyimpangan Suhu (+9.4°C)
+              </button>`
+            : ''
+          }
         </div>
       </div>
 
@@ -104,6 +115,7 @@ export async function renderTemperatureMonitorView(container) {
               </div>
               <span class="badge ${getBoxHealthBadge(telemetryBox).badge}">${escapeHtml(getBoxHealthBadge(telemetryBox).label)}</span>
             </div>
+            ${renderSensorTelemetryStatus(telemetryBox)}
             <div class="telemetry-chart-wrap" id="temperatureTelemetryChart">
               ${buildTemperatureChartSvg(telemetryLogs, telemetryBox.min_safe_temp_c, telemetryBox.max_safe_temp_c)}
             </div>
@@ -153,6 +165,7 @@ export async function renderTemperatureMonitorView(container) {
 
                     <div class="stat-hint" style="color:#1e293b;">${escapeHtml(box.route_label || box.region_name || '')}</div>
                     <div class="stat-hint">Batas aman: <strong>${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}</strong></div>
+                    ${renderSensorTelemetryStatus(box)}
 
                     <div>
                       <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Vaksin di Dalam Kotak:</div>
@@ -230,6 +243,14 @@ export async function renderTemperatureMonitorView(container) {
                                 ? `<button type="button" class="btn btn-danger btn-alarm-quar" data-alarm-id="${a.id}">Karantina Isi Kotak</button>`
                                 : ''
                               }
+                              ${['aktif', 'diketahui'].includes(a.status) && ['dinkes', 'gudang'].includes(state.user?.role)
+                                ? `<button type="button" class="btn btn-secondary btn-alarm-mitigate" data-alarm-id="${a.id}">Catat Tindakan Darurat</button>`
+                                : ''
+                              }
+                              ${a.resolution_action
+                                ? `<span class="stat-hint">Tindakan: ${escapeHtml(mitigationActionLabels[a.resolution_action] || a.resolution_action)}</span>`
+                                : ''
+                              }
                             </div>
                           </td>
                         </tr>
@@ -252,6 +273,22 @@ export async function renderTemperatureMonitorView(container) {
     container.querySelector('#exportTemperatureCsvBtn')?.addEventListener('click', () => {
       if (telemetryBox && telemetryLogs.length > 0) {
         exportTemperatureCsv(telemetryBox, telemetryLogs);
+      }
+    });
+
+    container.querySelector('#testTemperatureExcursionBtn')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const res = await apiRequest('/alarms/simulate-excursion', {
+          method: 'POST',
+          body: JSON.stringify({ box_id: selectedTelemetryBoxId })
+        });
+        showToast('Uji Suhu Berhasil', res.message, 'bahaya');
+        await renderTemperatureMonitorView(container);
+      } catch (err) {
+        showToast('Uji Suhu Gagal', err.message, 'bahaya');
+        button.disabled = false;
       }
     });
 
@@ -280,6 +317,13 @@ export async function renderTemperatureMonitorView(container) {
       });
     });
 
+    container.querySelectorAll('.btn-alarm-mitigate').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const alarm = alarms.find((a) => a.id === Number(btn.dataset.alarmId));
+        if (alarm) openMitigationDrawer(alarm);
+      });
+    });
+
     if (state.selectedMonitorBoxId) {
       const targetId = state.selectedMonitorBoxId;
       state.selectedMonitorBoxId = null;
@@ -289,6 +333,32 @@ export async function renderTemperatureMonitorView(container) {
     if (currentRender !== renderSequence) return;
     container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
   }
+}
+
+function renderSensorTelemetryStatus(box) {
+  if (!box.sensor_id) {
+    return '<div class="telemetry-sensor-status is-unpaired"><span class="telemetry-sensor-dot"></span>Belum terhubung ke sensor</div>';
+  }
+
+  const signalDbm = Number(box.signal_dbm);
+  const signalBars = Number.isFinite(signalDbm)
+    ? signalDbm >= -60 ? 4 : signalDbm >= -70 ? 3 : signalDbm >= -80 ? 2 : 1
+    : 0;
+  const barsSvg = `
+    <svg class="sensor-signal-bars" viewBox="0 0 32 20" role="img" aria-label="Kekuatan sinyal ${signalBars} dari 4">
+      ${[0, 1, 2, 3].map((index) => `<rect x="${index * 8}" y="${16 - (index + 1) * 4}" width="5" height="${(index + 1) * 4}" rx="1" class="${index < signalBars ? 'is-active' : ''}"></rect>`).join('')}
+    </svg>
+  `;
+
+  return `
+    <div class="telemetry-sensor-status is-active">
+      <span class="telemetry-sensor-dot"></span>
+      <strong>${escapeHtml(box.sensor_status || 'Active Tracking')}</strong>
+      <span class="batch-code">${escapeHtml(box.sensor_id)}</span>
+      <span>Baterai ${Number(box.battery_pct || 0)}%</span>
+      <span class="sensor-signal">${barsSvg}<span>${Number.isFinite(signalDbm) ? `${signalDbm} dBm` : 'Sinyal tidak diketahui'}</span></span>
+    </div>
+  `;
 }
 
 async function openBoxHistoryModal(boxId) {

@@ -1,11 +1,26 @@
 const { db } = require('../config/database');
 const { sendSuccess } = require('../services/errors');
 const { hydrateBoxes } = require('../services/boxService');
+const { getAllWarehouseCapacities } = require('../services/capacityService');
+
+function attachCapacityFields(warehouses, capacityMap) {
+  return warehouses.map((w) => {
+    const cap = capacityMap.get(Number(w.id));
+    return {
+      ...w,
+      used_doses: cap ? cap.used_doses : 0,
+      reserved_doses: cap ? cap.reserved_doses : 0,
+      remaining_capacity_doses: cap ? cap.remaining_capacity_doses : Number(w.capacity_doses || 0),
+      occupancy_pct: cap ? cap.occupancy_pct : 0
+    };
+  });
+}
 
 function getCatalog(req, res) {
   const user = req.user;
   const regions = db.prepare('SELECT * FROM regions ORDER BY id ASC').all();
-  const warehouses = db
+  const capacityMap = new Map(getAllWarehouseCapacities().map((c) => [c.warehouse_id, c]));
+  const rawWarehouses = db
     .prepare(`
       SELECT w.*, reg.region_name
       FROM warehouses w
@@ -13,6 +28,7 @@ function getCatalog(req, res) {
       ORDER BY w.id ASC
     `)
     .all();
+  const warehouses = attachCapacityFields(rawWarehouses, capacityMap);
   const facilities = db
     .prepare(`
       SELECT f.*, reg.region_name, w.name AS default_warehouse_name
@@ -93,7 +109,8 @@ function getOverview(req, res) {
     .prepare("SELECT COUNT(*) AS cnt FROM batches WHERE status = 'terkarantina'")
     .get().cnt;
 
-  const warehouseSummary = db
+  const capacityMap = new Map(getAllWarehouseCapacities().map((c) => [c.warehouse_id, c]));
+  const rawWarehouseSummary = db
     .prepare(`
       SELECT
         w.id, w.code, w.name, w.region_id, reg.region_name, w.capacity_doses,
@@ -109,6 +126,7 @@ function getOverview(req, res) {
       ORDER BY w.id ASC
     `)
     .all();
+  const warehouseSummary = attachCapacityFields(rawWarehouseSummary, capacityMap);
 
   const rawBoxes = db
     .prepare(`

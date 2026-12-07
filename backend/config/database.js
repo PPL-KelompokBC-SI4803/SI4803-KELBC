@@ -210,6 +210,8 @@ function createSchema() {
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       status VARCHAR(32) NOT NULL DEFAULT 'menunggu_konfirmasi',
       estimated_ready_date TEXT,
+      target_fulfillment_date TEXT,
+      demand_summary_json TEXT,
       rejection_reason TEXT,
       notes TEXT,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -292,6 +294,7 @@ function createSchema() {
       status VARCHAR(32) NOT NULL DEFAULT 'siap_kirim',
       dispatched_at DATETIME,
       eta_date TEXT NOT NULL,
+      eta_time TEXT,
       arrived_at DATETIME,
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -358,6 +361,8 @@ function createSchema() {
       condition_status VARCHAR(32) NOT NULL,
       arrival_temp_c REAL NOT NULL,
       notes TEXT,
+      receiver_signature_data TEXT,
+      courier_signature_data TEXT,
       signed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -423,6 +428,37 @@ function createSchema() {
   `);
 }
 
+function addColdBoxSensorColumns() {
+  const columns = new Set(db.prepare('PRAGMA table_info(cold_boxes)').all().map((column) => column.name));
+  const additions = [
+    ['sensor_id', 'TEXT'],
+    ['sensor_status', "TEXT NOT NULL DEFAULT 'Not Paired'"],
+    ['battery_pct', 'INTEGER'],
+    ['signal_dbm', 'INTEGER'],
+    ['paired_at', 'DATETIME']
+  ];
+
+  for (const [name, definition] of additions) {
+    if (!columns.has(name)) {
+      db.exec(`ALTER TABLE cold_boxes ADD COLUMN ${name} ${definition}`);
+    }
+  }
+}
+
+function addBastSignatureColumns() {
+  const columns = new Set(db.prepare('PRAGMA table_info(bast_records)').all().map((column) => column.name));
+  const additions = [
+    ['receiver_signature_data', 'TEXT'],
+    ['courier_signature_data', 'TEXT']
+  ];
+
+  for (const [name, definition] of additions) {
+    if (!columns.has(name)) {
+      db.exec(`ALTER TABLE bast_records ADD COLUMN ${name} ${definition}`);
+    }
+  }
+}
+
 function ensurePbi11Columns() {
   const requisitionColumns = db.prepare('PRAGMA table_info(requisitions)').all().map((column) => column.name);
   if (!requisitionColumns.includes('requester_name')) {
@@ -444,13 +480,34 @@ function ensurePbi11Columns() {
   }
 }
 
+function ensurePbi17Columns() {
+  const poColumns = db.prepare('PRAGMA table_info(purchase_orders)').all().map((column) => column.name);
+  if (!poColumns.includes('target_fulfillment_date')) {
+    db.exec('ALTER TABLE purchase_orders ADD COLUMN target_fulfillment_date TEXT');
+  }
+  if (!poColumns.includes('demand_summary_json')) {
+    db.exec('ALTER TABLE purchase_orders ADD COLUMN demand_summary_json TEXT');
+  }
+}
+
+function ensurePbi18Columns() {
+  const shipmentColumns = db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name);
+  if (!shipmentColumns.includes('eta_time')) {
+    db.exec('ALTER TABLE shipments ADD COLUMN eta_time TEXT');
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 21-table production schema...');
     dropAllTables();
   }
   createSchema();
+  addColdBoxSensorColumns();
+  addBastSignatureColumns();
   ensurePbi11Columns();
+  ensurePbi17Columns();
+  ensurePbi18Columns();
 }
 
 module.exports = {

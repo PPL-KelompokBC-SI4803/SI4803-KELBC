@@ -3,8 +3,24 @@ const { sendSuccess, sendError } = require('../services/errors');
 const sseHub = require('../services/sseHub');
 
 function getUsers(req, res) {
-  const { status } = req.query || {};
+  const { status, region_id: rawRegionId } = req.query || {};
   const allowedStatuses = ['pending', 'approved', 'rejected', 'inactive'];
+  const whereClauses = [];
+  const params = [];
+
+  if (status && allowedStatuses.includes(String(status))) {
+    whereClauses.push('u.status = ?');
+    params.push(String(status));
+  }
+
+  if (rawRegionId !== undefined && rawRegionId !== '' && String(rawRegionId) !== 'all') {
+    const trimmedRegion = String(rawRegionId).trim();
+    if (!/^\d+$/.test(trimmedRegion) || Number(trimmedRegion) <= 0) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID wilayah tidak valid.');
+    }
+    whereClauses.push('u.region_id = ?');
+    params.push(Number(trimmedRegion));
+  }
 
   let sql = `
     SELECT
@@ -23,11 +39,9 @@ function getUsers(req, res) {
     LEFT JOIN facilities f ON u.facility_id = f.id
     LEFT JOIN manufacturers m ON u.manufacturer_id = m.id
   `;
-  const params = [];
 
-  if (status && allowedStatuses.includes(String(status))) {
-    sql += ' WHERE u.status = ?';
-    params.push(String(status));
+  if (whereClauses.length > 0) {
+    sql += ` WHERE ${whereClauses.join(' AND ')}`;
   }
 
   sql += `

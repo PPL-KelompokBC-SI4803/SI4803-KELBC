@@ -20,6 +20,23 @@ const {
 } = require('../services/notificationService');
 const sseHub = require('../services/sseHub');
 
+const SENSOR_CATALOG = [
+  { sensor_id: 'SENS-IOT-092', battery_pct: 94, signal_dbm: -58, calibration_status: 'Terkalibrasi' },
+  { sensor_id: 'SENS-IOT-104', battery_pct: 81, signal_dbm: -67, calibration_status: 'Terkalibrasi' },
+  { sensor_id: 'SENS-IOT-118', battery_pct: 72, signal_dbm: -74, calibration_status: 'Terkalibrasi' }
+];
+
+function getAvailableSensors(req, res) {
+  const pairedSensors = new Set(
+    db.prepare('SELECT sensor_id FROM cold_boxes WHERE sensor_id IS NOT NULL').all().map((row) => row.sensor_id)
+  );
+  const availableSensors = SENSOR_CATALOG
+    .filter((sensor) => !pairedSensors.has(sensor.sensor_id))
+    .map((sensor) => ({ ...sensor, status: 'Active' }));
+
+  return sendSuccess(res, 200, 'Daftar sensor IoT aktif berhasil dimuat.', availableSensors);
+}
+
 function getColdBoxes(req, res) {
   const user = req.user;
   const { status, box_category } = req.query || {};
@@ -188,6 +205,119 @@ function createColdBox(req, res) {
   const created = getBoxWithMetaByIdOrCode(info.lastInsertRowid);
   const [hydrated] = hydrateBoxes([created]);
   return sendSuccess(res, 201, `Kotak pendingin '${boxCode}' berhasil ditambahkan.`, hydrated);
+}
+
+function pairSensor(req, res) {
+  const user = req.user;
+  const box = getBoxWithMetaByIdOrCode(req.params.id);
+  if (!box) {
+    return sendError(res, 404, 'ERR_NOT_FOUND', 'Kotak pendingin tidak ditemukan.');
+  }
+
+  const activeShipment = box.active_shipment_id
+    ? db.prepare('SELECT * FROM shipments WHERE id = ?').get(box.active_shipment_id)
+    : null;
+  if (!canAccessBox(user, box, activeShipment)) {
+    return sendError(
+      res,
+      403,
+      'ERR_FORBIDDEN_SCOPE',
+      'Anda tidak memiliki akses untuk menghubungkan sensor ke kotak pendingin milik gudang lain.'
+    );
+  }
+  if (user.role !== 'gudang' || box.custody_type !== 'warehouse' || box.active_shipment_id) {
+    return sendError(
+      res,
+      403,
+      'ERR_FORBIDDEN_SCOPE',
+      'Sensor hanya dapat dihubungkan oleh pengelola gudang pada kotak yang berada di gudang.'
+    );
+  }
+
+  const sensorId = typeof req.body?.sensor_id === 'string' ? req.body.sensor_id.trim().toUpperCase() : '';
+  const sensor = SENSOR_CATALOG.find((item) => item.sensor_id === sensorId);
+  if (!sensor) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID sensor tidak dikenal atau sensor tidak aktif.');
+  }
+  if (box.sensor_id) {
+    return sendError(res, 409, 'ERR_CONFLICT', `Kotak ${box.box_code} sudah terhubung dengan sensor ${box.sensor_id}.`);
+  }
+  if (box.health_status !== 'normal') {
+    return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Sensor hanya dapat dipasangkan pada kotak dengan kondisi normal.');
+  }
+
+  let pairedBox;
+  let batchCodes;
+  db.transaction(() => {
+    const currentBox = db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(box.id);
+    if (currentBox.sensor_id) {
+      throw new AppError(409, 'ERR_CONFLICT', `Kotak ${box.box_code} sudah terhubung dengan sensor ${currentBox.sensor_id}.`);
+    }
+
+    const activeItems = getActiveBoxItems(box.id);
+    if (activeItems.length === 0) {
+      throw new AppError(
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        'Kotak harus berisi minimal satu batch vaksin aktif sebelum sensor dapat dihubungkan.'
+      );
+    }
+
+    const alreadyPaired = db.prepare('SELECT box_code FROM cold_boxes WHERE sensor_id = ? LIMIT 1').get(sensor.sensor_id);
+    if (alreadyPaired) {
+      throw new AppError(409, 'ERR_CONFLICT', `Sensor ${sensor.sensor_id} sudah digunakan oleh kotak ${alreadyPaired.box_code}.`);
+    }
+
+    const update = db.prepare(`
+      UPDATE cold_boxes
+      SET sensor_id = ?, sensor_status = 'Active Tracking', battery_pct = ?, signal_dbm = ?,
+          paired_at = CURRENT_TIMESTAMP, last_temp_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND sensor_id IS NULL
+    `).run(sensor.sensor_id, sensor.battery_pct, sensor.signal_dbm, box.id);
+    if (update.changes !== 1) {
+      throw new AppError(409, 'ERR_CONFLICT', `Kotak ${box.box_code} sudah terhubung dengan sensor lain.`);
+    }
+
+    const temperature = Number(currentBox.current_temp_c);
+    const isBreach = temperature < Number(currentBox.min_safe_temp_c) || temperature > Number(currentBox.max_safe_temp_c);
+    const breachType = temperature < Number(currentBox.min_safe_temp_c)
+      ? 'terlalu_dingin'
+      : temperature > Number(currentBox.max_safe_temp_c)
+        ? 'terlalu_panas'
+        : 'normal';
+    batchCodes = [...new Set(activeItems.map((item) => item.batch_code))];
+    db.prepare(`
+      INSERT INTO temperature_logs (
+        box_id, shipment_id, temperature_c, min_safe_temp_c, max_safe_temp_c,
+        is_breach, breach_type, source, recorded_by, note
+      ) VALUES (?, NULL, ?, ?, ?, ?, ?, 'sensor', ?, ?)
+    `).run(
+      box.id,
+      temperature,
+      currentBox.min_safe_temp_c,
+      currentBox.max_safe_temp_c,
+      isBreach ? 1 : 0,
+      breachType,
+      user.name,
+      `Baseline sensor ${sensor.sensor_id}; batch muatan: ${batchCodes.join(', ')}`
+    );
+
+    pairedBox = getBoxWithMetaByIdOrCode(box.id);
+  })();
+
+  const [hydratedBox] = hydrateBoxes([pairedBox]);
+  sseHub.broadcastBoxEvent(
+    'box_temp_updated',
+    pairedBox,
+    { box: hydratedBox, sensor_paired: true, batch_codes: batchCodes },
+    activeShipment
+  );
+  return sendSuccess(
+    res,
+    200,
+    `Sensor ${sensor.sensor_id} berhasil dikunci dan pemantauan suhu ${box.box_code} diaktifkan.`,
+    hydratedBox
+  );
 }
 
 function packColdBox(req, res) {
@@ -721,9 +851,11 @@ function releaseBoxQuarantine(req, res) {
 }
 
 module.exports = {
+  getAvailableSensors,
   getColdBoxes,
   getColdBoxById,
   createColdBox,
+  pairSensor,
   packColdBox,
   releaseBoxQuarantine
 };
