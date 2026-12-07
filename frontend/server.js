@@ -4,6 +4,7 @@ const path = require('path');
 
 const PORT = parseInt(process.env.FRONTEND_PORT || process.env.PORT || '5173', 10);
 const ROOT = path.resolve(__dirname);
+const HTML5_QRCODE_BUNDLE = path.resolve(ROOT, '..', 'node_modules', 'html5-qrcode', 'html5-qrcode.min.js');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -57,6 +58,20 @@ function createFrontendHttpServer(options = {}) {
     if (pathname === '/favicon.ico' || pathname === '/favicon.svg') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=3600' });
       res.end(FAVICON_SVG);
+      return;
+    }
+
+    if (pathname === '/vendor/html5-qrcode.min.js') {
+      fs.readFile(HTML5_QRCODE_BUNDLE, (readErr, bundle) => {
+        if (readErr) {
+          console.error('[Frontend Asset]', readErr);
+          res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('500 Gagal memuat pemindai barcode');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': MIME_TYPES['.js'], 'Cache-Control': 'no-store' });
+        res.end(bundle);
+      });
       return;
     }
 
