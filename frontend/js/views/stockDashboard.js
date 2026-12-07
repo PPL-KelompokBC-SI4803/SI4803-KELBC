@@ -174,7 +174,7 @@ export async function renderStokDashboard(container, requestedLocationKey = null
 
   try {
     const data = await collectStokData(selectedLocation);
-    if (seq !== stockDashboardRenderSeq) return;
+    if (seq !== stockDashboardRenderSeq || state.activeView !== 'view-stok') return;
 
     const batches = data.batches || [];
     const locationLabel = [data.location.name, data.location.region_name].filter(Boolean).join(' — ');
@@ -234,7 +234,7 @@ export async function renderStokDashboard(container, requestedLocationKey = null
       renderStokDashboard(container, event.target.value);
     });
   } catch (err) {
-    if (seq !== stockDashboardRenderSeq) return;
+    if (seq !== stockDashboardRenderSeq || state.activeView !== 'view-stok') return;
     container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
   }
 }

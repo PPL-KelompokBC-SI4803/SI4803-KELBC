@@ -75,7 +75,7 @@ export async function renderFacilityUsageView(container, selectedDate = getToday
 
   try {
     const response = await apiRequest(`/facility-usage?date=${encodeURIComponent(selectedDate)}`);
-    if (seq !== facilityUsageRenderSeq) return;
+    if (seq !== facilityUsageRenderSeq || state.activeView !== 'facility-usage') return;
     const { date, batches, records } = response.data;
     const batchOptions = batches.map((batch) => {
       const currentRecord = batch.current_date_record;
@@ -255,7 +255,7 @@ export async function renderFacilityUsageView(container, selectedDate = getToday
 
     updatePreview();
   } catch (err) {
-    if (seq !== facilityUsageRenderSeq) return;
+    if (seq !== facilityUsageRenderSeq || state.activeView !== 'facility-usage') return;
     container.innerHTML = `<div class="inline-alert danger" role="alert">${escapeHtml(err.message)}</div>`;
   }
 }
