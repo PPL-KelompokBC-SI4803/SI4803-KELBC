@@ -622,6 +622,19 @@ function dispatchPurchaseOrder(req, res) {
   const vehiclePlate = typeof body.vehicle_plate === 'string' ? body.vehicle_plate.trim().toUpperCase() : '';
   const driverPhone = typeof body.driver_phone === 'string' ? body.driver_phone.trim() : '';
   const etaDate = typeof body.eta_date === 'string' ? body.eta_date.trim() : '';
+  const rawEtaTime = body.eta_time === undefined || body.eta_time === null ? '' : String(body.eta_time).trim();
+  let etaTime = null;
+  if (rawEtaTime !== '') {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rawEtaTime)) {
+      return sendError(
+        res,
+        400,
+        'ERR_BAD_REQUEST',
+        'Format perkiraan jam tiba tidak valid (gunakan format HH:MM, contoh 14:30).'
+      );
+    }
+    etaTime = rawEtaTime;
+  }
   const routeName = typeof body.route_name === 'string' ? body.route_name.trim() : '';
 
   if (!courierName || !vehiclePlate || !driverPhone || !etaDate || !/^\d{4}-\d{2}-\d{2}$/.test(etaDate)) {
@@ -779,6 +792,17 @@ function dispatchPurchaseOrder(req, res) {
       grp.existingItemsCount = existingItems.length;
     }
 
+    // Enforce target warehouse cold-room capacity reservation
+    const totalDispatchDoses = Array.from(packedPerVaccine.values()).reduce((sum, val) => sum + val, 0);
+    const warehouseCapacity = getWarehouseCapacitySummary(po.target_warehouse_id);
+    if (warehouseCapacity && totalDispatchDoses > warehouseCapacity.remaining_capacity_doses) {
+      throw new AppError(
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Kapasitas ruang pendingin ${po.target_warehouse_name} tidak mencukupi: sisa kapasitas tersedia ${warehouseCapacity.remaining_capacity_doses.toLocaleString('id-ID')} dosis, sedangkan jumlah dikirim ${totalDispatchDoses.toLocaleString('id-ID')} dosis.`
+      );
+    }
+
     // Create shipment with guaranteed unique courier & plate
     const uniqueFleet = resolveUniqueFleet(db, {
       courierName,
@@ -796,9 +820,9 @@ function dispatchPurchaseOrder(req, res) {
         INSERT INTO shipments (
           shipment_code, delivery_note_number, shipment_type,
           po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
-          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date,
+          courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date, eta_time,
           scheduled_departure_at, cooling_hold_hours, route_name, created_by_user_id
-        ) VALUES (?, ?, 'pabrik_ke_gudang', ?, NULL, ?, ?, ?, NULL, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, 'pabrik_ke_gudang', ?, NULL, ?, ?, ?, NULL, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         shipmentCode,
@@ -811,6 +835,7 @@ function dispatchPurchaseOrder(req, res) {
         uniqueFleet.vehiclePlate,
         uniqueFleet.driverPhone,
         etaDate,
+        etaTime,
         scheduleMeta.scheduledDepartureAt,
         scheduleMeta.coolingHoldHours,
         defaultRouteName,

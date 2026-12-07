@@ -537,10 +537,6 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
             <input type="text" id="poDispPlate" class="form-control" value="${escapeHtml(assignedCourier.vehicle_plate)}" required />
           </div>
         </div>
-        <div class="form-group" style="margin-top:8px;">
-          <label for="poDispPhone" class="form-label">Nomor Telepon Pengantar</label>
-          <input type="text" id="poDispPhone" class="form-control" value="081200008899" required />
-        </div>
         <div class="form-row-2" style="margin-top:8px;">
           <div class="form-group">
             <label for="poDispPhone" class="form-label">Nomor Telepon Pengantar</label>
@@ -550,10 +546,10 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
             <label for="poDispEta" class="form-label">Perkiraan Tanggal Tiba</label>
             <input type="date" id="poDispEta" class="form-control" value="${defaultEtaDate}" required />
           </div>
-          <div class="form-group">
-            <label for="poDispEtaTime" class="form-label">Perkiraan Jam Tiba (WIB)</label>
-            <input type="time" id="poDispEtaTime" class="form-control" value="09:00" />
-          </div>
+        </div>
+        <div class="form-group" style="margin-top:8px;">
+          <label for="poDispEtaTime" class="form-label">Perkiraan Jam Tiba (WIB)</label>
+          <input type="time" id="poDispEtaTime" class="form-control" value="09:00" />
         </div>
       </div>
     `;
