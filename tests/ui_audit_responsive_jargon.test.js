@@ -189,7 +189,8 @@ async function createCdpClient(wsUrl) {
         if (p.type === 'error') consoleErrors.push(JSON.stringify(p.args));
       });
       on('Runtime.exceptionThrown', (p) => {
-        pageErrors.push(p.exceptionDetails?.text || 'Uncaught exception');
+        const desc = p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || 'Uncaught exception';
+        pageErrors.push(desc);
       });
       on('Network.responseReceived', (p) => {
         if (p.response && (p.response.status === 404 || p.response.status >= 500)) {
@@ -363,6 +364,196 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
   for (const viewId of navButtons) {
     await page.evalJs(`document.querySelector('#sidebarNav .nav-item[data-view="' + ${JSON.stringify(viewId)} + '"]').click()`);
     await sleep(500);
+
+    if (viewId === 'view-stok') {
+      await waitForSelector(page, '#view-stok .stock-metrics-grid');
+      const stockDashboardCheck = await page.evalJs(`(function() {
+        const selector = document.getElementById('stockLocationSelect');
+        return {
+          options: selector ? selector.options.length : 0,
+          hasBreakdown: document.body.innerText.includes('Breakdown Stok per Jenis Vaksin'),
+          hasMetrics: document.querySelectorAll('.stock-metric-card').length === 5
+        };
+      })()`);
+      assert.ok(stockDashboardCheck.options > 0, 'Stock dashboard must offer an accessible location filter');
+      assert.equal(stockDashboardCheck.hasBreakdown, true, 'Stock dashboard must render the vaccine breakdown');
+      assert.equal(stockDashboardCheck.hasMetrics, true, 'Stock dashboard must render all five condition metrics');
+    }
+
+    if (role === 'gudang' && viewId === 'inventory') {
+      await page.evalJs(`(function() {
+        if (!navigator.mediaDevices) {
+          Object.defineProperty(navigator, 'mediaDevices', {
+            configurable: true,
+            value: { getUserMedia: () => Promise.resolve(new MediaStream()), enumerateDevices: () => Promise.resolve([]) }
+          });
+        }
+        Object.defineProperty(window, 'BarcodeDetector', { configurable: true, value: undefined });
+        window.__unsupportedDetectorStream = document.createElement('canvas').captureStream();
+        window.__unsupportedDetectorTrack = window.__unsupportedDetectorStream.getTracks()[0];
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+          configurable: true,
+          value: () => Promise.resolve(window.__unsupportedDetectorStream)
+        });
+        document.getElementById('openInboundModalBtn').click();
+      })()`);
+      await waitForSelector(page, '#inbScanBarcodeBtn');
+      await page.evalJs(`(function() {
+        document.getElementById('inbBarcodeVideo').play = () => Promise.resolve();
+        document.getElementById('inbScanBarcodeBtn').click();
+      })()`);
+      await waitForSelector(page, '#inbBarcodeFallbackReader:not(.hidden) video, #inbBarcodeVideo:not(.hidden)');
+      const unsupportedDetector = await page.evalJs(`(function() {
+        const fallbackReader = document.getElementById('inbBarcodeFallbackReader');
+        const fallbackVideo = fallbackReader?.querySelector('video');
+        const mainVideo = document.getElementById('inbBarcodeVideo');
+        return {
+          fallbackActive: Boolean(fallbackReader && !fallbackReader.classList.contains('hidden') && fallbackVideo),
+          attachedFallback: fallbackVideo?.srcObject === window.__unsupportedDetectorStream,
+          attachedMain: mainVideo?.srcObject === window.__unsupportedDetectorStream,
+          hasHtml5Qrcode: typeof window.Html5Qrcode === 'function',
+          status: document.getElementById('inbBarcodeScanStatus').innerText
+        };
+      })()`);
+      assert.equal(unsupportedDetector.hasHtml5Qrcode, true, 'Fallback scanner library must load from /vendor/html5-qrcode.min.js');
+      assert.equal(
+        unsupportedDetector.attachedFallback || unsupportedDetector.attachedMain,
+        true,
+        'Camera preview must remain visible without BarcodeDetector'
+      );
+      if (unsupportedDetector.fallbackActive) {
+        assert.match(unsupportedDetector.status, /Arahkan kamera ke barcode kemasan/);
+      } else {
+        assert.match(unsupportedDetector.status, /Deteksi otomatis barcode tidak tersedia.*input tempel/);
+      }
+      await page.evalJs(`document.getElementById('inbStopBarcodeBtn').click()`);
+      await sleep(150);
+      const stoppedUnsupportedStream = await page.evalJs(`({
+        hiddenVideo: document.getElementById('inbBarcodeVideo').classList.contains('hidden'),
+        hiddenFallback: document.getElementById('inbBarcodeFallbackReader').classList.contains('hidden'),
+        trackState: window.__unsupportedDetectorTrack?.readyState
+      })`);
+      assert.equal(stoppedUnsupportedStream.hiddenVideo, true, 'Stopping the scanner must hide its video preview');
+      assert.equal(stoppedUnsupportedStream.hiddenFallback, true, 'Stopping the scanner must hide fallback reader');
+      assert.equal(stoppedUnsupportedStream.trackState, 'ended', 'Stopping the scanner must stop camera tracks');
+
+      await page.evalJs(`(function() {
+        document.getElementById('inbBarcodeInput').value = 'not-a-valid-gs1-code';
+        document.getElementById('inbApplyBarcodeBtn').click();
+      })()`);
+      await waitForSelector(page, '#toastContainer .toast.bahaya');
+      const invalidBarcodeMessage = await page.evalJs(`document.querySelector('#toastContainer .toast.bahaya .toast-title')?.innerText`);
+      assert.equal(invalidBarcodeMessage, 'Barcode Tidak Valid', 'Invalid GS1 input must show an error notification');
+
+      await page.evalJs(`(function() {
+        document.getElementById('inbBarcodeInput').value = ']C101095060001343521727063010LOT-BCG-2401-A';
+        document.getElementById('inbApplyBarcodeBtn').click();
+      })()`);
+      const parsedBarcodeFields = await page.evalJs(`({
+        lot: document.getElementById('inbBatchCode').value,
+        expiry: document.getElementById('inbExpiry').value
+      })`);
+      assert.equal(parsedBarcodeFields.lot, 'LOT-BCG-2401-A', 'GS1 AI 10 must fill the batch number');
+      assert.equal(parsedBarcodeFields.expiry, '2027-06-30', 'GS1 AI 17 must fill the expiry date');
+
+      await page.evalJs(`(function() {
+        document.getElementById('inbBarcodeInput').value = '(01)09506000134352(17)270630(10)LOT-POL-2403-B';
+        document.getElementById('inbApplyBarcodeBtn').click();
+      })()`);
+      const humanReadableBarcodeFields = await page.evalJs(`({
+        lot: document.getElementById('inbBatchCode').value,
+        expiry: document.getElementById('inbExpiry').value
+      })`);
+      assert.equal(humanReadableBarcodeFields.lot, 'LOT-POL-2403-B', 'Parenthesized AI 10 must fill the batch number');
+      assert.equal(humanReadableBarcodeFields.expiry, '2027-06-30', 'Parenthesized AI 17 must fill the expiry date');
+
+      await page.evalJs(`(function() {
+        window.__detectCalls = 0;
+        Object.defineProperty(window, 'BarcodeDetector', {
+          configurable: true,
+          value: class {
+            static getSupportedFormats() {
+              return Promise.resolve(['code_128']);
+            }
+            async detect(video) {
+              window.__detectedVideoElement = video === document.getElementById('inbBarcodeVideo');
+              window.__detectCalls += 1;
+              return window.__detectCalls > 1
+                ? [{ rawValue: ']C101095060001343521727063010LOT-CAM-2401-A' }]
+                : [];
+            }
+          }
+        });
+        window.__mockCameraStream = new MediaStream();
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+          configurable: true,
+          value: (constraints) => {
+            window.__cameraConstraints = constraints;
+            return Promise.resolve(window.__mockCameraStream);
+          }
+        });
+        document.getElementById('inbBarcodeVideo').play = () => Promise.resolve();
+        document.getElementById('inbScanBarcodeBtn').click();
+      })()`);
+      await waitForSelector(page, '#inbBarcodeVideo:not(.hidden)');
+      const livePreview = await page.evalJs(`({
+        attached: document.getElementById('inbBarcodeVideo').srcObject === window.__mockCameraStream,
+        videoFacingMode: window.__cameraConstraints?.video?.facingMode?.ideal,
+        detectedVideo: window.__detectedVideoElement
+      })`);
+      assert.equal(livePreview.attached, true, 'Camera stream must be attached to the live video preview');
+      assert.equal(livePreview.videoFacingMode, 'environment', 'Camera must prefer the environment camera without requiring it');
+      assert.equal(livePreview.detectedVideo, true, 'Barcode detection must process the live video element');
+      await sleep(350);
+      const realtimeScan = await page.evalJs(`({
+        calls: window.__detectCalls,
+        lot: document.getElementById('inbBatchCode').value
+      })`);
+      assert.ok(realtimeScan.calls > 1, 'Barcode detection must continue across video frames');
+      assert.equal(realtimeScan.lot, 'LOT-CAM-2401-A', 'Real-time camera detection must fill the batch number');
+
+      await page.evalJs(`(function() {
+        Object.defineProperty(window, 'BarcodeDetector', {
+          configurable: true,
+          value: class {
+            static getSupportedFormats() {
+              return Promise.resolve(['code_128']);
+            }
+          }
+        });
+        window.__cameraConstraintAttempts = [];
+        Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', {
+          configurable: true,
+          value: () => Promise.resolve([{ kind: 'videoinput', deviceId: 'laptop-webcam' }])
+        });
+        Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+          configurable: true,
+          value: (constraints) => {
+            window.__cameraConstraintAttempts.push(constraints);
+            if (window.__cameraConstraintAttempts.length === 1) {
+              return Promise.reject(Object.assign(new Error('Constraint unavailable'), { name: 'OverconstrainedError' }));
+            }
+            if (window.__cameraConstraintAttempts.length === 2) {
+              return Promise.reject(Object.assign(new Error('No default camera'), { name: 'NotFoundError' }));
+            }
+            return Promise.reject(Object.assign(new Error('Webcam is busy'), { name: 'NotReadableError' }));
+          }
+        });
+        document.getElementById('inbScanBarcodeBtn').click();
+      })()`);
+      await sleep(100);
+      const nativeCameraError = await page.evalJs(`({
+        status: document.getElementById('inbBarcodeScanStatus').innerText,
+        attempts: window.__cameraConstraintAttempts
+      })`);
+      assert.match(nativeCameraError.status, /Kamera sedang dipakai aplikasi lain \(tutup Meet\/Zoom\)/);
+      assert.doesNotMatch(nativeCameraError.status, /Detail tidak tersedia/);
+      assert.equal(nativeCameraError.attempts.length, 3, 'Camera acquisition must try both generic constraints and the first camera device');
+      assert.equal(nativeCameraError.attempts[0].video.facingMode.ideal, 'environment');
+      assert.equal(nativeCameraError.attempts[1].video, true);
+      assert.equal(nativeCameraError.attempts[2].video.deviceId.exact, 'laptop-webcam');
+      await page.evalJs(`document.getElementById('inbCancelBtn').click()`);
+    }
 
     if (role === 'dinkes' && viewId === 'temperature') {
       await waitForSelector(page, '#temperatureTelemetryChart .telemetry-chart-svg');
@@ -572,6 +763,7 @@ async function run() {
         email: 'admin.dinkes@jatimprov.go.id',
         menus: [
           'Persetujuan Pesanan',
+          'Dashboard Stok',
           'Ringkasan Wilayah',
           'Stok & Kemas Kotak',
           'Pesanan ke Pabrik',
@@ -585,6 +777,7 @@ async function run() {
         email: 'gudang.surabaya@farmasi.id',
         menus: [
           'Stok & Kemas Kotak',
+          'Dashboard Stok',
           'Pesanan ke Pabrik',
           'Pantau Suhu Kotak',
           'Status Pengiriman'
@@ -595,6 +788,7 @@ async function run() {
         email: 'puskesmas.wonokromo@surabaya.go.id',
         menus: [
           'Pesan Vaksin',
+          'Dashboard Stok',
           'Pemakaian & Dosis Rusak',
           'Pantau Suhu Kotak',
           'Status Pengiriman'

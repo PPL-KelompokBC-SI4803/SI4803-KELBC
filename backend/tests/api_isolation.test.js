@@ -128,6 +128,60 @@ async function run() {
       }
     });
 
+    await test('Stock dashboard returns scoped warehouse/facility data and rejects cross-location access', async () => {
+      const warehouseStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.gudangSby
+      );
+      assert.equal(warehouseStock.status, 200);
+      assert.ok(warehouseStock.body.data.batches.every((batch) => batch.warehouse_id === 1));
+
+      const otherWarehouse = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=2',
+        null,
+        tokens.gudangSby
+      );
+      assert.equal(otherWarehouse.status, 403);
+
+      const facilityStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=facility&location_id=1',
+        null,
+        tokens.pkmWnk
+      );
+      assert.equal(facilityStock.status, 200);
+      assert.ok(facilityStock.body.data.batches.every((batch) => batch.facility_id === 1));
+
+      const otherFacility = await api(
+        'GET',
+        '/stock-dashboard?location_type=facility&location_id=2',
+        null,
+        tokens.pkmWnk
+      );
+      assert.equal(otherFacility.status, 403);
+
+      const provinceStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=all',
+        null,
+        tokens.dinkes1
+      );
+      assert.equal(provinceStock.status, 200);
+      assert.ok(provinceStock.body.data.locations.some((location) => location.name === 'UPTD Gudang Farmasi Surabaya'));
+      assert.ok(provinceStock.body.data.batches.length > 0);
+
+      const producerStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.prodBio
+      );
+      assert.equal(producerStock.status, 403);
+    });
+
     // 4. Registration & Admin Approval Entity Enforcement
     await test('Registration starts pending; Admin approval requires region + entity and enforces self-protection', async () => {
       const regEmail = `staf.baru.${Date.now()}@farmasi.id`;
