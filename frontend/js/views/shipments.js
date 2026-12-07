@@ -1265,7 +1265,6 @@ export async function renderShipmentsView(container) {
       </div>
     `;
 
-<<<<<<< HEAD
     // Filter tabs
     container.querySelectorAll('.ship-filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
