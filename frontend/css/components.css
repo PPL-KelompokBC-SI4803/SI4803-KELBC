@@ -567,6 +567,10 @@ textarea.form-control {
   box-shadow: var(--shadow-card);
 }
 
+.stock-metric-card.watch {
+  border-left-color: var(--stock-watch);
+}
+
 .stock-metric-card.near {
   border-left-color: var(--stock-near);
 }

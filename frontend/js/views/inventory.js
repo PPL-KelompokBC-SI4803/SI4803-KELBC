@@ -15,7 +15,35 @@ import { openReleaseBoxQuarantineModal, openResolveBatchQuarantineModal } from '
 
 let activeInventoryTab = 'queue';
 let inventoryRenderSeq = 0;
+let html5QrcodeLoaderPromise = null;
 const GS1_GROUP_SEPARATOR = '\u001d';
+
+function loadHtml5QrcodeLibrary() {
+  if (typeof window.Html5Qrcode === 'function') {
+    return Promise.resolve(window.Html5Qrcode);
+  }
+  if (!html5QrcodeLoaderPromise) {
+    html5QrcodeLoaderPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/vendor/html5-qrcode.min.js';
+      script.async = true;
+      script.onload = () => {
+        if (typeof window.Html5Qrcode === 'function') {
+          resolve(window.Html5Qrcode);
+        } else {
+          html5QrcodeLoaderPromise = null;
+          reject(new Error('Pustaka pemindai kamera tidak tersedia.'));
+        }
+      };
+      script.onerror = () => {
+        html5QrcodeLoaderPromise = null;
+        reject(new Error('Gagal memuat pemindai kamera.'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return html5QrcodeLoaderPromise;
+}
 
 function isValidGs1Gtin(gtin) {
   if (!/^\d{14}$/.test(gtin)) return false;
@@ -970,6 +998,7 @@ function openInboundBatchModal(refreshFn) {
           </button>
           <div id="inbBarcodeScanPanel" class="barcode-scan-panel hidden">
             <video id="inbBarcodeVideo" class="barcode-scan-video hidden" playsinline muted></video>
+            <div id="inbBarcodeFallbackReader" class="barcode-scan-fallback hidden"></div>
             <p id="inbBarcodeScanStatus" class="barcode-scan-status" role="status">
               Kamera akan digunakan bila didukung. Kamu juga dapat menempel kode kemasan di bawah.
             </p>
@@ -1037,6 +1066,7 @@ function openInboundBatchModal(refreshFn) {
       const scanPanel = document.getElementById('inbBarcodeScanPanel');
       const scanStatus = document.getElementById('inbBarcodeScanStatus');
       const scanVideo = document.getElementById('inbBarcodeVideo');
+      const scanFallback = document.getElementById('inbBarcodeFallbackReader');
       const barcodeInput = document.getElementById('inbBarcodeInput');
       const batchInput = document.getElementById('inbBatchCode');
       const expiryInput = document.getElementById('inbExpiry');
@@ -1044,6 +1074,8 @@ function openInboundBatchModal(refreshFn) {
       let scannerTimer = null;
       let scannerActive = false;
       let barcodeDetector = null;
+      let html5Scanner = null;
+      let restorePlayGuard = null;
       let cameraSession = 0;
       const previousOverlayClick = modalHost?.onclick;
       let scannerOverlayClick = null;
@@ -1053,18 +1085,21 @@ function openInboundBatchModal(refreshFn) {
       };
 
       const getCameraErrorMessage = (err) => {
-        switch (err?.name) {
-          case 'NotAllowedError':
-            return 'Izin kamera ditolak. Aktifkan di pengaturan browser/Windows.';
-          case 'NotFoundError':
-            return 'Kamera tidak ditemukan.';
-          case 'NotReadableError':
-            return 'Kamera sedang dipakai aplikasi lain (tutup Meet/Zoom).';
-          case 'SecurityError':
-            return 'Gunakan localhost atau HTTPS.';
-          default:
-            return 'Kamera tidak dapat digunakan pada perangkat ini.';
+        const name = err?.name || '';
+        const msg = String(err?.message || err || '');
+        if (name === 'NotAllowedError' || /NotAllowedError|Permission/i.test(msg)) {
+          return 'Izin kamera ditolak. Aktifkan di pengaturan browser/Windows.';
         }
+        if (name === 'NotFoundError' || /NotFoundError/i.test(msg)) {
+          return 'Kamera tidak ditemukan.';
+        }
+        if (name === 'NotReadableError' || /NotReadableError/i.test(msg)) {
+          return 'Kamera sedang dipakai aplikasi lain (tutup Meet/Zoom).';
+        }
+        if (name === 'SecurityError' || /SecurityError/i.test(msg)) {
+          return 'Gunakan localhost atau HTTPS.';
+        }
+        return 'Kamera tidak dapat digunakan pada perangkat ini.';
       };
 
       const getCameraStream = async () => {
@@ -1112,6 +1147,28 @@ function openInboundBatchModal(refreshFn) {
           scanVideo.pause();
           scanVideo.srcObject = null;
           scanVideo.classList.add('hidden');
+        }
+        const activeFallback = html5Scanner;
+        html5Scanner = null;
+        if (activeFallback) {
+          Promise.resolve(activeFallback.stop())
+            .catch(() => {})
+            .finally(() => {
+              try {
+                activeFallback.clear();
+              } catch (_) {}
+              if (restorePlayGuard) {
+                restorePlayGuard();
+                restorePlayGuard = null;
+              }
+            });
+        } else if (restorePlayGuard) {
+          restorePlayGuard();
+          restorePlayGuard = null;
+        }
+        if (scanFallback) {
+          scanFallback.classList.add('hidden');
+          if (!activeFallback) scanFallback.innerHTML = '';
         }
         if (modalHost && modalHost.onclick === scannerOverlayClick) {
           modalHost.onclick = previousOverlayClick;
@@ -1162,6 +1219,121 @@ function openInboundBatchModal(refreshFn) {
             barcodeDetector = formats.length > 0 ? new Detector({ formats }) : null;
           }
 
+          if (barcodeDetector) {
+            const stream = await getCameraStream();
+            if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
+              stream.getTracks().forEach((track) => track.stop());
+              return;
+            }
+
+            scannerStream = stream;
+            scanVideo.playsInline = true;
+            scanVideo.muted = true;
+            scanVideo.srcObject = stream;
+            await scanVideo.play();
+            scanVideo.classList.remove('hidden');
+            scannerActive = true;
+            setScanStatus('Arahkan kamera ke barcode kemasan.');
+            scanCameraFrame();
+            return;
+          }
+
+          let Html5QrcodeCtor = null;
+          try {
+            Html5QrcodeCtor = await loadHtml5QrcodeLibrary();
+          } catch (_) {
+            Html5QrcodeCtor = null;
+          }
+          if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
+            return;
+          }
+
+          if (Html5QrcodeCtor && scanFallback) {
+            if (!restorePlayGuard && typeof HTMLMediaElement !== 'undefined') {
+              const originalPlay = HTMLMediaElement.prototype.play;
+              const guardedPlay = function playWithAbortGuard(...args) {
+                const playPromise = originalPlay.apply(this, args);
+                if (this.closest?.('#inbBarcodeFallbackReader') && playPromise && typeof playPromise.catch === 'function') {
+                  return playPromise.catch((playErr) => {
+                    if (playErr?.name === 'AbortError') return undefined;
+                    throw playErr;
+                  });
+                }
+                return playPromise;
+              };
+              HTMLMediaElement.prototype.play = guardedPlay;
+              restorePlayGuard = () => {
+                if (HTMLMediaElement.prototype.play === guardedPlay) {
+                  HTMLMediaElement.prototype.play = originalPlay;
+                }
+              };
+            }
+            const supportedEnum = window.Html5QrcodeSupportedFormats;
+            const formatsToSupport = supportedEnum
+              ? ['QR_CODE', 'CODE_128', 'DATA_MATRIX', 'EAN_13', 'EAN_8']
+                  .map((key) => supportedEnum[key])
+                  .filter((val) => val !== undefined)
+              : undefined;
+            const scanner = new Html5QrcodeCtor('inbBarcodeFallbackReader', {
+              verbose: false,
+              formatsToSupport,
+              useBarCodeDetectorIfSupported: false
+            });
+            html5Scanner = scanner;
+            scanFallback.classList.remove('hidden');
+            const scanConfig = { fps: 10 };
+            const onDecode = (decodedText) => {
+              if (session !== cameraSession) return;
+              applyBarcode(decodedText);
+            };
+            let fallbackStarted = false;
+            try {
+              await scanner.start({ facingMode: 'environment' }, scanConfig, onDecode, () => {});
+              fallbackStarted = true;
+            } catch (primaryErr) {
+              const errName = primaryErr?.name || '';
+              if (errName === 'NotAllowedError' || errName === 'SecurityError') {
+                throw primaryErr;
+              }
+              const cameras = typeof Html5QrcodeCtor.getCameras === 'function' ? await Html5QrcodeCtor.getCameras().catch(() => []) : [];
+              if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
+                await Promise.resolve(scanner.stop()).catch(() => {});
+                return;
+              }
+              try {
+                if (cameras.length > 0) {
+                  await scanner.start(cameras[0].id, scanConfig, onDecode, () => {});
+                } else {
+                  await scanner.start({ facingMode: 'user' }, scanConfig, onDecode, () => {});
+                }
+                fallbackStarted = true;
+              } catch (secondaryErr) {
+                const secName = secondaryErr?.name || '';
+                const secMsg = String(secondaryErr?.message || secondaryErr || '');
+                if (
+                  secName === 'NotAllowedError' ||
+                  secName === 'NotFoundError' ||
+                  secName === 'NotReadableError' ||
+                  secName === 'SecurityError' ||
+                  /NotAllowedError|NotFoundError|NotReadableError|SecurityError/i.test(secMsg)
+                ) {
+                  throw secondaryErr;
+                }
+              }
+            }
+            if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
+              stopCamera();
+              return;
+            }
+            if (fallbackStarted) {
+              setScanStatus('Arahkan kamera ke barcode kemasan.');
+              return;
+            }
+            html5Scanner = null;
+            scanFallback.classList.add('hidden');
+            scanFallback.innerHTML = '';
+          }
+
           const stream = await getCameraStream();
           if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
             stream.getTracks().forEach((track) => track.stop());
@@ -1174,13 +1346,7 @@ function openInboundBatchModal(refreshFn) {
           scanVideo.srcObject = stream;
           await scanVideo.play();
           scanVideo.classList.remove('hidden');
-          if (barcodeDetector) {
-            scannerActive = true;
-            setScanStatus('Arahkan kamera ke barcode kemasan.');
-            scanCameraFrame();
-          } else {
-            setScanStatus('Deteksi otomatis barcode tidak tersedia di browser ini. Gunakan input tempel.');
-          }
+          setScanStatus('Deteksi otomatis barcode tidak tersedia di browser ini. Gunakan input tempel.');
         } catch (err) {
           if (session !== cameraSession) return;
           stopCamera();

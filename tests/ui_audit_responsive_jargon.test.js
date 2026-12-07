@@ -189,7 +189,8 @@ async function createCdpClient(wsUrl) {
         if (p.type === 'error') consoleErrors.push(JSON.stringify(p.args));
       });
       on('Runtime.exceptionThrown', (p) => {
-        pageErrors.push(p.exceptionDetails?.text || 'Uncaught exception');
+        const desc = p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || 'Uncaught exception';
+        pageErrors.push(desc);
       });
       on('Network.responseReceived', (p) => {
         if (p.response && (p.response.status === 404 || p.response.status >= 500)) {
@@ -371,12 +372,12 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
         return {
           options: selector ? selector.options.length : 0,
           hasBreakdown: document.body.innerText.includes('Breakdown Stok per Jenis Vaksin'),
-          hasMetrics: document.querySelectorAll('.stock-metric-card').length === 4
+          hasMetrics: document.querySelectorAll('.stock-metric-card').length === 5
         };
       })()`);
       assert.ok(stockDashboardCheck.options > 0, 'Stock dashboard must offer an accessible location filter');
       assert.equal(stockDashboardCheck.hasBreakdown, true, 'Stock dashboard must render the vaccine breakdown');
-      assert.equal(stockDashboardCheck.hasMetrics, true, 'Stock dashboard must render all four condition metrics');
+      assert.equal(stockDashboardCheck.hasMetrics, true, 'Stock dashboard must render all five condition metrics');
     }
 
     if (role === 'gudang' && viewId === 'inventory') {
@@ -389,6 +390,7 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
         }
         Object.defineProperty(window, 'BarcodeDetector', { configurable: true, value: undefined });
         window.__unsupportedDetectorStream = document.createElement('canvas').captureStream();
+        window.__unsupportedDetectorTrack = window.__unsupportedDetectorStream.getTracks()[0];
         Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
           configurable: true,
           value: () => Promise.resolve(window.__unsupportedDetectorStream)
@@ -400,19 +402,39 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
         document.getElementById('inbBarcodeVideo').play = () => Promise.resolve();
         document.getElementById('inbScanBarcodeBtn').click();
       })()`);
-      await waitForSelector(page, '#inbBarcodeVideo:not(.hidden)');
-      const unsupportedDetector = await page.evalJs(`({
-        attached: document.getElementById('inbBarcodeVideo').srcObject === window.__unsupportedDetectorStream,
-        status: document.getElementById('inbBarcodeScanStatus').innerText
-      })`);
-      assert.equal(unsupportedDetector.attached, true, 'Camera preview must remain visible without BarcodeDetector');
-      assert.match(unsupportedDetector.status, /Deteksi otomatis barcode tidak tersedia.*input tempel/);
+      await waitForSelector(page, '#inbBarcodeFallbackReader:not(.hidden) video, #inbBarcodeVideo:not(.hidden)');
+      const unsupportedDetector = await page.evalJs(`(function() {
+        const fallbackReader = document.getElementById('inbBarcodeFallbackReader');
+        const fallbackVideo = fallbackReader?.querySelector('video');
+        const mainVideo = document.getElementById('inbBarcodeVideo');
+        return {
+          fallbackActive: Boolean(fallbackReader && !fallbackReader.classList.contains('hidden') && fallbackVideo),
+          attachedFallback: fallbackVideo?.srcObject === window.__unsupportedDetectorStream,
+          attachedMain: mainVideo?.srcObject === window.__unsupportedDetectorStream,
+          hasHtml5Qrcode: typeof window.Html5Qrcode === 'function',
+          status: document.getElementById('inbBarcodeScanStatus').innerText
+        };
+      })()`);
+      assert.equal(unsupportedDetector.hasHtml5Qrcode, true, 'Fallback scanner library must load from /vendor/html5-qrcode.min.js');
+      assert.equal(
+        unsupportedDetector.attachedFallback || unsupportedDetector.attachedMain,
+        true,
+        'Camera preview must remain visible without BarcodeDetector'
+      );
+      if (unsupportedDetector.fallbackActive) {
+        assert.match(unsupportedDetector.status, /Arahkan kamera ke barcode kemasan/);
+      } else {
+        assert.match(unsupportedDetector.status, /Deteksi otomatis barcode tidak tersedia.*input tempel/);
+      }
       await page.evalJs(`document.getElementById('inbStopBarcodeBtn').click()`);
+      await sleep(150);
       const stoppedUnsupportedStream = await page.evalJs(`({
-        hidden: document.getElementById('inbBarcodeVideo').classList.contains('hidden'),
-        trackState: window.__unsupportedDetectorStream.getTracks()[0]?.readyState
+        hiddenVideo: document.getElementById('inbBarcodeVideo').classList.contains('hidden'),
+        hiddenFallback: document.getElementById('inbBarcodeFallbackReader').classList.contains('hidden'),
+        trackState: window.__unsupportedDetectorTrack?.readyState
       })`);
-      assert.equal(stoppedUnsupportedStream.hidden, true, 'Stopping the scanner must hide its video preview');
+      assert.equal(stoppedUnsupportedStream.hiddenVideo, true, 'Stopping the scanner must hide its video preview');
+      assert.equal(stoppedUnsupportedStream.hiddenFallback, true, 'Stopping the scanner must hide fallback reader');
       assert.equal(stoppedUnsupportedStream.trackState, 'ended', 'Stopping the scanner must stop camera tracks');
 
       await page.evalJs(`(function() {

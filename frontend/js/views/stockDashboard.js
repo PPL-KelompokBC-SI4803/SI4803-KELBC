@@ -132,11 +132,13 @@ function renderVaccineBreakdown(batches) {
 
 function renderStockMetrics(batches) {
   const safeDoses = sumDoses(batches, 'safe');
+  const watchDoses = sumDoses(batches, 'watch');
   const nearDoses = sumDoses(batches, 'near');
   const criticalDoses = sumDoses(batches, 'critical');
   const quarantinedCount = batches.filter((batch) => getStockCategory(batch) === 'quarantined').length;
   const metrics = [
     { label: 'Stok Aman', value: formatDoses(safeDoses), note: 'Masa kedaluwarsa lebih dari 6 bulan', tone: 'safe' },
+    { label: 'Perlu Perhatian', value: formatDoses(watchDoses), note: 'Masa kedaluwarsa 3 hingga 6 bulan', tone: 'watch' },
     { label: 'Mendekati Expiry', value: formatDoses(nearDoses), note: 'Masa kedaluwarsa hingga 3 bulan', tone: 'near' },
     { label: 'ED ≤ 30 Hari', value: formatDoses(criticalDoses), note: 'Stok kritis atau hampir kedaluwarsa', tone: 'critical' },
     { label: 'Karantina', value: quarantinedCount.toLocaleString('id-ID'), note: 'Batch atau item yang dikarantina', tone: 'quarantined' }

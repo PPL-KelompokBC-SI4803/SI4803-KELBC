@@ -254,12 +254,8 @@ function getStockDashboard(req, res) {
         JOIN batches b ON b.id = bi.batch_id
         JOIN vaccines v ON v.id = bi.vaccine_id
         WHERE cb.facility_id = ?
+          AND cb.custody_type = 'facility'
           AND bi.status IN ('di_dalam_kotak', 'terkarantina')
-          AND (
-            cb.custody_type = 'facility'
-            OR cb.health_status = 'terkarantina'
-            OR bi.status = 'terkarantina'
-          )
         ORDER BY v.id ASC, b.expiry_date ASC, b.id ASC
       `)
       .all(selectedLocation.id);

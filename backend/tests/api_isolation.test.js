@@ -161,6 +161,14 @@ async function run() {
       assert.equal(provinceStock.status, 200);
       assert.ok(provinceStock.body.data.locations.some((location) => location.name === 'UPTD Gudang Farmasi Surabaya'));
       assert.ok(provinceStock.body.data.batches.length > 0);
+
+      const producerStock = await api(
+        'GET',
+        '/stock-dashboard?location_type=warehouse&location_id=1',
+        null,
+        tokens.prodBio
+      );
+      assert.equal(producerStock.status, 403);
     });
 
     // 4. Registration & Admin Approval Entity Enforcement
