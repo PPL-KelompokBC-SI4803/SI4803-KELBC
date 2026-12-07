@@ -240,10 +240,11 @@ html, body {
   .auth-screen,
   .app-shell,
   .modal-overlay,
-  .toast-container {
+  .toast-container,
+  .print-bast-only:not(.print-active) {
     display: none !important;
   }
-  .print-bast-only {
+  .print-bast-only.print-active {
     display: block !important;
     padding: 24px;
     color: #000000;

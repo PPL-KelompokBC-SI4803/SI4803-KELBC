@@ -5,14 +5,46 @@ import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 
 let activeUsersTab = 'pending';
+let activeRegionFilter = 'all';
+
+const ROLE_AUTHORITY_SUMMARY = [
+  {
+    roleLabel: 'Admin Dinas Kesehatan',
+    regionScope: 'Seluruh Provinsi Jawa Timur (Lintas Wilayah)',
+    menus: 'Persetujuan Pesanan, Ringkasan Wilayah, Stok & Kemas Kotak, Pesanan ke Pabrik, Pantau Suhu Kotak, Status Pengiriman, Kelola Akun Pengguna',
+    actions: 'Menyetujui atau menolak pesanan Puskesmas, menerbitkan surat pesanan vaksin ke produsen, serta memeriksa dan menyetujui pendaftaran akun petugas baru.'
+  },
+  {
+    roleLabel: 'Petugas Gudang Farmasi',
+    regionScope: 'Terbatas pada satu kota/kabupaten dan satu gudang farmasi tempat bertugas',
+    menus: 'Stok & Kemas Kotak, Pesanan ke Pabrik, Pantau Suhu Kotak, Status Pengiriman',
+    actions: 'Menerima kiriman batch vaksin dari pabrik, mengemas vaksin ke kotak pendingin sesuai urutan kedaluwarsa terdekat, mengirim ke Puskesmas, serta menindaklanjuti peringatan suhu.'
+  },
+  {
+    roleLabel: 'Petugas Puskesmas',
+    regionScope: 'Terbatas pada satu kota/kabupaten dan satu Puskesmas tempat bertugas',
+    menus: 'Pesan Vaksin, Pantau Suhu Kotak, Status Pengiriman',
+    actions: 'Mengajukan pesanan vaksin baru, memantau perjalanan kotak pendingin menuju Puskesmas, serta menandatangani Bukti Serah Terima (BAST) saat kiriman tiba.'
+  },
+  {
+    roleLabel: 'Produsen Vaksin',
+    regionScope: 'Terbatas pada perusahaan produsen dan surat pesanan pabrik miliknya sendiri',
+    menus: 'Pesanan ke Pabrik, Pantau Suhu Kotak, Status Pengiriman',
+    actions: 'Menerima atau menolak surat pesanan dari Dinas Kesehatan, mengemas batch produksi ke kotak transit, dan mengirim vaksin disertai Surat Jalan ke gudang tujuan.'
+  }
+];
 
 export async function renderUsersView(container) {
   container.innerHTML = '<div class="empty-state">Memuat daftar akun pengguna...</div>';
 
   try {
-    const res = await apiRequest('/users');
+    const querySuffix =
+      activeRegionFilter !== 'all' ? `?region_id=${encodeURIComponent(activeRegionFilter)}` : '';
+    const res = await apiRequest(`/users${querySuffix}`);
     const allUsers = res.data || [];
     const pendingUsers = allUsers.filter((u) => u.status === 'pending');
+    const globalPendingCount = res.meta?.pending_count ?? pendingUsers.length;
+    const regions = state.catalog.regions || [];
     const q = state.searchQuery.trim().toLowerCase();
 
     const baseList = activeUsersTab === 'pending' ? pendingUsers : allUsers;
@@ -30,31 +62,43 @@ export async function renderUsersView(container) {
       inactive: { label: 'Nonaktif', cls: 'badge-neutral' }
     };
 
-    container.innerHTML = `
-      <div class="section-header">
-        <div>
-          <h2 class="section-title">Kelola Akun Pengguna</h2>
-          <p class="section-subtitle">Periksa pendaftaran petugas baru dan tentukan penempatan wilayah serta instansi tugasnya</p>
-        </div>
-        <div>
-          <span class="badge ${pendingUsers.length > 0 ? 'badge-warn' : 'badge-safe'}" style="font-size:14px;padding:8px 14px;">
-            ${pendingUsers.length} Akun Menunggu Persetujuan
-          </span>
+    const roleTableHtml = `
+      <div class="card">
+        <h3 class="card-title">Ringkasan Wewenang Peran Pengguna</h3>
+        <p class="stat-hint" style="margin-bottom:14px;">
+          Daftar batas akses halaman, lingkup wilayah kerja, dan tindakan utama untuk empat peran aktif di VaxChain ID.
+        </p>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Peran</th>
+                <th>Lingkup Wilayah Kerja</th>
+                <th>Menu yang Dapat Diakses</th>
+                <th>Tindakan Utama yang Diizinkan</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ROLE_AUTHORITY_SUMMARY.map(
+                (item) => `
+                <tr>
+                  <td><strong>${escapeHtml(item.roleLabel)}</strong></td>
+                  <td>${escapeHtml(item.regionScope)}</td>
+                  <td>${escapeHtml(item.menus)}</td>
+                  <td>${escapeHtml(item.actions)}</td>
+                </tr>
+              `
+              ).join('')}
+            </tbody>
+          </table>
         </div>
       </div>
+    `;
 
-      <div class="tab-strip">
-        <button type="button" class="tab-btn ${activeUsersTab === 'pending' ? 'active' : ''}" data-user-tab="pending">
-          Menunggu Persetujuan (${pendingUsers.length})
-        </button>
-        <button type="button" class="tab-btn ${activeUsersTab === 'all' ? 'active' : ''}" data-user-tab="all">
-          Semua Akun (${allUsers.length})
-        </button>
-      </div>
-
+    const usersTableHtml = `
       <div class="card">
         ${filtered.length === 0
-          ? '<div class="empty-state">Tidak ada data akun pada kategori ini.</div>'
+          ? `<div class="empty-state">${activeRegionFilter !== 'all' ? 'Tidak ada data akun pada wilayah kerja dan kategori ini.' : 'Tidak ada data akun pada kategori ini.'}</div>`
           : `
             <div class="table-scroll">
               <table class="data-table">
@@ -112,11 +156,63 @@ export async function renderUsersView(container) {
       </div>
     `;
 
+    container.innerHTML = `
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Kelola Akun Pengguna</h2>
+          <p class="section-subtitle">Periksa pendaftaran petugas baru dan tentukan penempatan wilayah serta instansi tugasnya</p>
+        </div>
+        <div>
+          <span class="badge ${globalPendingCount > 0 ? 'badge-warn' : 'badge-safe'}" style="font-size:14px;padding:8px 14px;">
+            ${globalPendingCount} Akun Menunggu Persetujuan
+          </span>
+        </div>
+      </div>
+
+      <div class="users-toolbar">
+        <div class="tab-strip" style="margin-bottom:0;">
+          <button type="button" class="tab-btn ${activeUsersTab === 'pending' ? 'active' : ''}" data-user-tab="pending">
+            Menunggu Persetujuan (${pendingUsers.length})
+          </button>
+          <button type="button" class="tab-btn ${activeUsersTab === 'all' ? 'active' : ''}" data-user-tab="all">
+            Semua Akun (${allUsers.length})
+          </button>
+          <button type="button" class="tab-btn ${activeUsersTab === 'roles' ? 'active' : ''}" data-user-tab="roles">
+            Ringkasan Wewenang Peran
+          </button>
+        </div>
+
+        <div class="users-filter-bar ${activeUsersTab === 'roles' ? 'hidden' : ''}">
+          <label for="usersRegionFilter" class="form-label" style="margin-bottom:0;">Wilayah Kerja</label>
+          <select id="usersRegionFilter" class="form-control">
+            <option value="all" ${activeRegionFilter === 'all' ? 'selected' : ''}>Semua Wilayah Kerja</option>
+            ${regions
+              .map(
+                (reg) => `
+                <option value="${reg.id}" ${String(reg.id) === String(activeRegionFilter) ? 'selected' : ''}>
+                  ${escapeHtml(reg.region_name)}
+                </option>
+              `
+              )
+              .join('')}
+          </select>
+        </div>
+      </div>
+
+      ${activeUsersTab === 'roles' ? roleTableHtml : usersTableHtml}
+    `;
+
     container.querySelectorAll('[data-user-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeUsersTab = btn.dataset.userTab;
         renderUsersView(container);
       });
+    });
+
+    const regionSelect = document.getElementById('usersRegionFilter');
+    regionSelect?.addEventListener('change', () => {
+      activeRegionFilter = regionSelect.value || 'all';
+      renderUsersView(container);
     });
 
     container.querySelectorAll('.btn-manage-user').forEach((btn) => {

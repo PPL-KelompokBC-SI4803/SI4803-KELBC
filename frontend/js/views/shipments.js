@@ -19,6 +19,7 @@ import {
   signatureFieldHtml,
   initializeSignatureCanvas
 } from '../components/bastPrint.js';
+import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
 
 let activeStatusFilter = 'all';
 let mapZoomLevel = 1.0;
@@ -1823,7 +1824,7 @@ function openShipmentDetailModal(s) {
       <div class="inline-alert info">
         Surat Jalan: <strong>${escapeHtml(s.delivery_note_number)}</strong><br/>
         Pengantar: ${escapeHtml(s.courier_name)} • ${escapeHtml(s.vehicle_plate)} • ${escapeHtml(s.driver_phone)}<br/>
-        Perkiraan Tiba: ${formatDateId(s.eta_date)}
+        Perkiraan Tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` pukul ${escapeHtml(s.eta_time)} WIB` : ''}
       </div>
       <div class="table-scroll">
         <table class="data-table">
@@ -1842,10 +1843,14 @@ function openShipmentDetailModal(s) {
     `,
     footerHtml: `
       <button type="button" id="shipDetCloseBtn" class="btn btn-secondary">Tutup</button>
+      <button type="button" id="shipDetPrintSjBtn" class="btn btn-secondary">Cetak Surat Jalan</button>
       ${s.bast ? '<button type="button" id="shipDetPreviewBastBtn" class="btn btn-primary">Pratinjau &amp; Cetak Bukti</button>' : ''}
     `,
     onMount: () => {
       document.getElementById('shipDetCloseBtn')?.addEventListener('click', closeModal);
+      document.getElementById('shipDetPrintSjBtn')?.addEventListener('click', () => {
+        printSuratJalanDocument(s);
+      });
       document.getElementById('shipDetPreviewBastBtn')?.addEventListener('click', () => {
         if (s.bast) openBastPreviewModal(s, s.bast);
       });

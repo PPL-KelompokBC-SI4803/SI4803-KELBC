@@ -210,6 +210,8 @@ function createSchema() {
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       status VARCHAR(32) NOT NULL DEFAULT 'menunggu_konfirmasi',
       estimated_ready_date TEXT,
+      target_fulfillment_date TEXT,
+      demand_summary_json TEXT,
       rejection_reason TEXT,
       notes TEXT,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -292,6 +294,7 @@ function createSchema() {
       status VARCHAR(32) NOT NULL DEFAULT 'siap_kirim',
       dispatched_at DATETIME,
       eta_date TEXT NOT NULL,
+      eta_time TEXT,
       arrived_at DATETIME,
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
