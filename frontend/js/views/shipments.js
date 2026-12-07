@@ -10,7 +10,13 @@ import {
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { printBastDocument, openBastPreviewModal } from '../components/bastPrint.js';
+import {
+  printBastDocument,
+  openBastPreviewModal,
+  signatureFieldHtml,
+  initializeSignatureCanvas
+} from '../components/bastPrint.js';
+import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
 
 export async function renderShipmentsView(container) {
   container.innerHTML = '<div class="empty-state">Memuat data pengiriman dan bukti serah terima...</div>';
@@ -96,7 +102,7 @@ export async function renderShipmentsView(container) {
                           <td>${boxesText || '-'}</td>
                           <td>
                             <div>${escapeHtml(s.courier_name)} (${escapeHtml(s.vehicle_plate)})</div>
-                            <div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)}</div>
+                            <div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` • ${escapeHtml(s.eta_time)} WIB` : ''}</div>
                           </td>
                           <td><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></td>
                           <td>
@@ -217,7 +223,7 @@ function openShipmentDetailModal(s) {
       <div class="inline-alert info">
         Surat Jalan: <strong>${escapeHtml(s.delivery_note_number)}</strong><br/>
         Pengantar: ${escapeHtml(s.courier_name)} • ${escapeHtml(s.vehicle_plate)} • ${escapeHtml(s.driver_phone)}<br/>
-        Perkiraan Tiba: ${formatDateId(s.eta_date)}
+        Perkiraan Tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` pukul ${escapeHtml(s.eta_time)} WIB` : ''}
       </div>
       <div class="table-scroll">
         <table class="data-table">
@@ -236,10 +242,14 @@ function openShipmentDetailModal(s) {
     `,
     footerHtml: `
       <button type="button" id="shipDetCloseBtn" class="btn btn-secondary">Tutup</button>
+      <button type="button" id="shipDetPrintSjBtn" class="btn btn-secondary">Cetak Surat Jalan</button>
       ${s.bast ? '<button type="button" id="shipDetPreviewBastBtn" class="btn btn-primary">Pratinjau &amp; Cetak Bukti</button>' : ''}
     `,
     onMount: () => {
       document.getElementById('shipDetCloseBtn')?.addEventListener('click', closeModal);
+      document.getElementById('shipDetPrintSjBtn')?.addEventListener('click', () => {
+        printSuratJalanDocument(s);
+      });
       document.getElementById('shipDetPreviewBastBtn')?.addEventListener('click', () => {
         if (s.bast) openBastPreviewModal(s, s.bast);
       });
@@ -398,12 +408,30 @@ function openBastSignModal(s, refreshFn) {
         <label for="sBastNotes" class="form-label">Catatan Pemeriksaan</label>
         <textarea id="sBastNotes" class="form-control" placeholder="Contoh: Kemasan dan suhu sesuai ketentuan."></textarea>
       </div>
+      ${signatureFieldHtml({
+        id: 'sBastReceiverSignature',
+        label: 'Tanda Tangan Digital Petugas Penerima',
+        name: state.user?.name || 'Petugas Penerima'
+      })}
+      ${signatureFieldHtml({
+        id: 'sBastCourierSignature',
+        label: 'Tanda Tangan Digital Kurir / Driver Logistik',
+        name: s.courier_name || 'Kurir / Driver'
+      })}
     `,
     footerHtml: `
       <button type="button" id="sBastCancelBtn" class="btn btn-secondary">Batal</button>
       <button type="button" id="sBastConfirmBtn" class="btn btn-primary">Konfirmasi Terima &amp; Cetak Bukti</button>
     `,
     onMount: () => {
+      const getReceiverSignature = initializeSignatureCanvas(
+        'sBastReceiverSignature',
+        'sBastReceiverSignatureClear'
+      );
+      const getCourierSignature = initializeSignatureCanvas(
+        'sBastCourierSignature',
+        'sBastCourierSignatureClear'
+      );
       const warnEl = document.getElementById('sBastTempWarn');
       function updateTempWarn() {
         if (!warnEl) return;
@@ -463,12 +491,25 @@ function openBastSignModal(s, refreshFn) {
           return;
         }
 
+        const receiverSignatureData = getReceiverSignature?.() || '';
+        const courierSignatureData = getCourierSignature?.() || '';
+        if (!receiverSignatureData || !courierSignatureData) {
+          showToast(
+            'Tanda Tangan Wajib Diisi',
+            'Petugas penerima dan kurir / driver harus membubuhkan tanda tangan digital sebelum BAST disahkan.',
+            'peringatan'
+          );
+          return;
+        }
+
         const payload = {
           receiver_name: document.getElementById('sBastReceiver').value.trim(),
           ...(boxTemps ? { box_temps: boxTemps } : { arrival_temp_c: singleTemp }),
           condition_status: document.getElementById('sBastCond').value,
           notes: document.getElementById('sBastNotes').value.trim(),
-          storage_location: storageLocation
+          storage_location: storageLocation,
+          recipient_signature_data: receiverSignatureData,
+          courier_signature_data: courierSignatureData
         };
         const btn = document.getElementById('sBastConfirmBtn');
         btn.disabled = true;

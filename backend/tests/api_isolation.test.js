@@ -1929,6 +1929,405 @@ async function run() {
       }, tokens.gudangJbr);
       assert.equal(tieValid.status, 201);
     });
+
+    await test('PBI 7 pairs an active sensor to a loaded in-scope box and records its baseline', async () => {
+      const coreTableCount = db.prepare(`
+        SELECT COUNT(*) AS count FROM sqlite_master
+        WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+      `).get().count;
+      assert.equal(coreTableCount, 21);
+
+      const warehouse = db.prepare(`
+        SELECT warehouse_id FROM users
+        WHERE email = 'gudang.surabaya@farmasi.id'
+      `).get();
+      const batch = db.prepare(`
+        SELECT id FROM batches
+        WHERE warehouse_id = ? AND status = 'tersedia' AND available_quantity > 0
+          AND expiry_date >= date('now', 'localtime')
+        ORDER BY expiry_date ASC, id ASC LIMIT 1
+      `).get(warehouse.warehouse_id);
+      assert.ok(batch, 'seeded warehouse should have a usable vaccine batch');
+
+      const boxRes = await api('POST', '/cold-boxes', {
+        box_code: `BOX-PAIR-${Date.now()}`,
+        label: 'Thermo-Box Pairing Test',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby);
+      assert.equal(boxRes.status, 201);
+      const box = boxRes.body.data;
+
+      const packRes = await api('POST', `/cold-boxes/${box.id}/pack`, {
+        items: [{ batch_id: batch.id, quantity_doses: 1 }]
+      }, tokens.gudangSby);
+      assert.equal(packRes.status, 200);
+
+      const sensorsRes = await api('GET', '/cold-boxes/sensors/available', null, tokens.gudangSby);
+      assert.equal(sensorsRes.status, 200);
+      assert.ok(sensorsRes.body.data.some((sensor) => sensor.sensor_id === 'SENS-IOT-092'));
+
+      const pairRes = await api('POST', `/cold-boxes/${box.id}/pair-sensor`, {
+        sensor_id: 'SENS-IOT-092'
+      }, tokens.gudangSby);
+      assert.equal(pairRes.status, 200);
+      assert.equal(pairRes.body.data.sensor_id, 'SENS-IOT-092');
+      assert.equal(pairRes.body.data.sensor_status, 'Active Tracking');
+      assert.ok(pairRes.body.data.paired_at);
+
+      const baseline = db.prepare(`
+        SELECT * FROM temperature_logs
+        WHERE box_id = ? AND source = 'sensor'
+        ORDER BY id DESC LIMIT 1
+      `).get(box.id);
+      assert.ok(baseline);
+      assert.equal(baseline.temperature_c, packRes.body.data.current_temp_c);
+      assert.match(baseline.note, /batch muatan:/);
+
+      const sensorsAfterPair = await api('GET', '/cold-boxes/sensors/available', null, tokens.gudangSby);
+      assert.ok(!sensorsAfterPair.body.data.some((sensor) => sensor.sensor_id === 'SENS-IOT-092'));
+
+      const outOfScope = await api('POST', `/cold-boxes/${box.id}/pair-sensor`, {
+        sensor_id: 'SENS-IOT-104'
+      }, tokens.gudangMlg);
+      assert.equal(outOfScope.status, 403);
+
+      const duplicatePair = await api('POST', `/cold-boxes/${box.id}/pair-sensor`, {
+        sensor_id: 'SENS-IOT-104'
+      }, tokens.gudangSby);
+      assert.equal(duplicatePair.status, 409);
+
+      const otherBoxRes = await api('POST', '/cold-boxes', {
+        box_code: `BOX-PAIR-OTHER-${Date.now()}`,
+        label: 'Thermo-Box Pairing Duplicate Test',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby);
+      const otherPack = await api('POST', `/cold-boxes/${otherBoxRes.body.data.id}/pack`, {
+        items: [{ batch_id: batch.id, quantity_doses: 1 }]
+      }, tokens.gudangSby);
+      assert.equal(otherPack.status, 200);
+      const reusedSensor = await api('POST', `/cold-boxes/${otherBoxRes.body.data.id}/pair-sensor`, {
+        sensor_id: 'SENS-IOT-092'
+      }, tokens.gudangSby);
+      assert.equal(reusedSensor.status, 409);
+
+      const emptyBoxRes = await api('POST', '/cold-boxes', {
+        box_code: `BOX-EMPTY-PAIR-${Date.now()}`,
+        label: 'Thermo-Box Kosong',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby);
+      const emptyPair = await api('POST', `/cold-boxes/${emptyBoxRes.body.data.id}/pair-sensor`, {
+        sensor_id: 'SENS-IOT-104'
+      }, tokens.gudangSby);
+      assert.equal(emptyPair.status, 422);
+    });
+
+    await test('PBI 9 records an in-scope simulated excursion, its duration/deviation, and mitigation action', async () => {
+      const boxRes = await api('POST', '/cold-boxes', {
+        box_code: `BOX-PBI9-${Date.now()}`,
+        label: 'Kotak Uji Tindakan Darurat',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby);
+      assert.equal(boxRes.status, 201);
+
+      const simulated = await api('POST', '/alarms/simulate-excursion', {
+        box_id: boxRes.body.data.id
+      }, tokens.gudangSby);
+      assert.equal(simulated.status, 200);
+      assert.equal(simulated.body.data.log.temperature_c, 9.4);
+      assert.ok(simulated.body.data.alarm);
+
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      const alarms = await api('GET', '/alarms', null, tokens.gudangSby);
+      const alarm = alarms.body.data.find((row) => row.id === simulated.body.data.alarm.id);
+      assert.ok(alarm);
+      assert.ok(alarm.excursion_elapsed_seconds >= 1);
+      assert.ok(alarm.excursion_deviation_c_minutes > 0);
+
+      const denied = await api('PATCH', `/alarms/${alarm.id}/mitigate`, {
+        resolution_action: 'Hubungi Pengemudi',
+        resolution_notes: 'Uji akses lintas gudang'
+      }, tokens.gudangMlg);
+      assert.equal(denied.status, 403);
+
+      const mitigated = await api('PATCH', `/alarms/${alarm.id}/mitigate`, {
+        resolution_action: 'Penggantian Ice-Pack',
+        resolution_notes: 'Bahan pendingin telah diganti.'
+      }, tokens.gudangSby);
+      assert.equal(mitigated.status, 200);
+      assert.equal(mitigated.body.data.resolution_action, 'Penggantian Ice-Pack');
+      assert.equal(mitigated.body.data.resolution_notes, 'Bahan pendingin telah diganti.');
+      const stored = db.prepare('SELECT status, resolution_action, resolution_notes FROM temperature_alarms WHERE id = ?').get(alarm.id);
+      assert.equal(stored.status, 'aktif');
+      assert.equal(stored.resolution_action, 'Penggantian Ice-Pack');
+      assert.equal(stored.resolution_notes, 'Bahan pendingin telah diganti.');
+    });
+
+    // 18. PBI 2 Region Filter on Users & PBI 17 Demand Summary + Target Fulfillment Date + Official Notice
+    await test('GET /api/users?region_id= filters by region with strict positive integer validation', async () => {
+      const sbyUsers = await api('GET', '/users?region_id=2', null, tokens.dinkes1);
+      assert.equal(sbyUsers.status, 200);
+      assert.ok(sbyUsers.body.data.length > 0);
+      assert.equal(
+        sbyUsers.body.data.every((u) => u.region_id === 2),
+        true,
+        'Filtered user list must only contain Surabaya (region_id = 2) accounts'
+      );
+
+      const invalidRegion = await api('GET', '/users?region_id=abc', null, tokens.dinkes1);
+      assert.equal(invalidRegion.status, 400);
+      assert.equal(invalidRegion.body.error_code, 'ERR_BAD_REQUEST');
+
+      const forbiddenNonDinkes = await api('GET', '/users?region_id=2', null, tokens.gudangSby);
+      assert.equal(forbiddenNonDinkes.status, 403);
+    });
+
+    await test('GET /api/purchase-orders/demand-summary enforces dinkes role and aggregates active Puskesmas orders', async () => {
+      for (const nonDinkesToken of [tokens.gudangSby, tokens.pkmWnk, tokens.prodBio]) {
+        const denied = await api('GET', '/purchase-orders/demand-summary?warehouse_id=1&manufacturer_id=1', null, nonDinkesToken);
+        assert.equal(denied.status, 403);
+      }
+
+      const badParam = await api('GET', '/purchase-orders/demand-summary?warehouse_id=abc', null, tokens.dinkes1);
+      assert.equal(badParam.status, 400);
+      assert.equal(badParam.body.error_code, 'ERR_BAD_REQUEST');
+
+      const summaryRes = await api('GET', '/purchase-orders/demand-summary?warehouse_id=1&manufacturer_id=1', null, tokens.dinkes1);
+      assert.equal(summaryRes.status, 200);
+      const items = summaryRes.body.data.items;
+      assert.ok(Array.isArray(items) && items.length > 0, 'Demand summary must list active vaccine requests');
+
+      const bcgSummary = items.find((i) => i.vaccine_id === 1);
+      assert.ok(bcgSummary, 'Demand summary for warehouse 1 / Bio Farma must include Vaksin BCG');
+      assert.ok(bcgSummary.total_requested_doses >= 700, 'BCG summary must aggregate PKM-WNK and PKM-TBS requests');
+      assert.ok(bcgSummary.order_count >= 2);
+      assert.ok(typeof bcgSummary.warehouse_available_doses === 'number');
+      assert.ok(typeof bcgSummary.in_transit_po_doses === 'number');
+      assert.ok(typeof bcgSummary.shortfall_doses === 'number');
+      assert.ok(typeof bcgSummary.suggested_order_doses === 'number');
+      assert.ok(
+        bcgSummary.facilities.some((f) => f.facility_name.includes('Wonokromo')) &&
+          bcgSummary.facilities.some((f) => f.facility_name.includes('Tambaksari')),
+        'BCG demand summary must include both Puskesmas Wonokromo and Puskesmas Tambaksari'
+      );
+    });
+
+    await test('POST /api/purchase-orders validates target_fulfillment_date and hydrates official_notice & demand_summary', async () => {
+      const invalidDateRes = await api(
+        'POST',
+        '/purchase-orders',
+        {
+          manufacturer_id: 1,
+          target_warehouse_id: 1,
+          target_fulfillment_date: '2026-02-30',
+          items: [{ vaccine_id: 1, requested_doses: 500 }]
+        },
+        tokens.dinkes1
+      );
+      assert.equal(invalidDateRes.status, 400);
+      assert.equal(invalidDateRes.body.error_code, 'ERR_BAD_REQUEST');
+
+      const createRes = await api(
+        'POST',
+        '/purchase-orders',
+        {
+          manufacturer_id: 1,
+          target_warehouse_id: 1,
+          target_fulfillment_date: '2026-12-28',
+          notes: 'Pengadaan uji Surat Pesanan Resmi PBI 17',
+          items: [{ vaccine_id: 1, requested_doses: 1200 }]
+        },
+        tokens.dinkes1
+      );
+      assert.equal(createRes.status, 201);
+      const po = createRes.body.data;
+      assert.equal(po.target_fulfillment_date, '2026-12-28');
+      assert.ok(po.manufacturer_email, 'Hydrated PO must expose manufacturer_email');
+      assert.ok(po.manufacturer_city, 'Hydrated PO must expose manufacturer_city');
+      assert.ok(po.target_warehouse_address, 'Hydrated PO must expose target_warehouse_address');
+      assert.ok(Array.isArray(po.demand_summary) && po.demand_summary.length === 1);
+      assert.equal(po.demand_summary[0].vaccine_id, 1);
+      assert.equal(po.official_notice.recipient_email, po.manufacturer_email);
+      assert.equal(po.official_notice.target_fulfillment_date, '2026-12-28');
+      assert.ok(po.official_notice.subject.includes(po.po_number));
+      assert.ok(po.official_notice.summary_text.includes('2026-12-28'));
+
+      const detailRes = await api('GET', `/purchase-orders/${po.id}`, null, tokens.prodBio);
+      assert.equal(detailRes.status, 200);
+      assert.equal(detailRes.body.data.target_fulfillment_date, '2026-12-28');
+      assert.equal(detailRes.body.data.official_notice.recipient_email, po.manufacturer_email);
+    });
+
+    // 19. PBI 18 Warehouse Cooling-Room Capacity Reservation, eta_time Validation & Over-Capacity Rejection (422)
+    await test('PBI 18 exposes warehouse capacity in catalog/overview, validates eta_time, reserves capacity across dispatch->receive, and blocks 422 on overflow', async () => {
+      const catRes = await api('GET', '/master/catalog', null, tokens.dinkes1);
+      assert.equal(catRes.status, 200);
+      const catSby = catRes.body.data.warehouses.find((w) => w.id === 1);
+      assert.ok(catSby, 'Catalog must include Surabaya warehouse');
+      assert.equal(typeof catSby.used_doses, 'number');
+      assert.equal(typeof catSby.reserved_doses, 'number');
+      assert.equal(typeof catSby.remaining_capacity_doses, 'number');
+      assert.equal(typeof catSby.occupancy_pct, 'number');
+
+      const ovBefore = await api('GET', '/overview', null, tokens.dinkes1);
+      assert.equal(ovBefore.status, 200);
+      const ovMlgBefore = ovBefore.body.data.warehouses.find((w) => w.id === 2);
+      assert.ok(ovMlgBefore, 'Overview must include Malang warehouse');
+      assert.equal(
+        ovMlgBefore.remaining_capacity_doses,
+        Math.max(0, ovMlgBefore.capacity_doses - ovMlgBefore.used_doses - ovMlgBefore.reserved_doses)
+      );
+
+      // Create PO for Bio Farma -> Malang (warehouse_id = 2)
+      const capPoRes = await api(
+        'POST',
+        '/purchase-orders',
+        {
+          manufacturer_id: 1,
+          target_warehouse_id: 2,
+          notes: 'Pengadaan uji PBI 18 kapasitas dan jam tiba',
+          items: [{ vaccine_id: 1, requested_doses: 1500 }]
+        },
+        tokens.dinkes1
+      );
+      assert.equal(capPoRes.status, 201);
+      const capPo = capPoRes.body.data;
+      assert.ok(capPo.target_warehouse_capacity, 'Hydrated PO must include target_warehouse_capacity');
+      assert.equal(capPo.target_warehouse_capacity.warehouse_id, 2);
+
+      const acceptRes = await api(
+        'PATCH',
+        `/purchase-orders/${capPo.id}/validate`,
+        { decision: 'accept', estimated_ready_date: '2026-12-22' },
+        tokens.prodBio
+      );
+      assert.equal(acceptRes.status, 200);
+
+      // Invalid eta_time -> 400 ERR_BAD_REQUEST
+      const badEtaRes = await api(
+        'POST',
+        `/purchase-orders/${capPo.id}/dispatch`,
+        {
+          box_code: `BOX-PBI18-BADETA-${Date.now().toString().slice(-4)}`,
+          courier_name: 'Armada Uji PBI 18',
+          vehicle_plate: 'N 1800 XX',
+          driver_phone: '081218001800',
+          eta_date: '2026-12-24',
+          eta_time: '25:99',
+          items: [
+            {
+              vaccine_id: 1,
+              batch_code: `MFG-BADETA-${Date.now().toString().slice(-4)}`,
+              expiry_date: '2027-10-01',
+              quantity_doses: 1500
+            }
+          ]
+        },
+        tokens.prodBio
+      );
+      assert.equal(badEtaRes.status, 400);
+      assert.equal(badEtaRes.body.error_code, 'ERR_BAD_REQUEST');
+
+      // Over-capacity dispatch (> remaining_capacity_doses) -> 422 ERR_DOMAIN_VALIDATION and rolls back cleanly
+      const overDoses = ovMlgBefore.remaining_capacity_doses + 500;
+      const overBoxCode = `BOX-PBI18-OVER-${Date.now().toString().slice(-4)}`;
+      const overCapRes = await api(
+        'POST',
+        `/purchase-orders/${capPo.id}/dispatch`,
+        {
+          box_code: overBoxCode,
+          courier_name: 'Armada Uji PBI 18',
+          vehicle_plate: 'N 1800 XX',
+          driver_phone: '081218001800',
+          eta_date: '2026-12-24',
+          eta_time: '14:30',
+          items: [
+            {
+              vaccine_id: 1,
+              batch_code: `MFG-OVER-${Date.now().toString().slice(-4)}`,
+              expiry_date: '2027-10-01',
+              quantity_doses: overDoses
+            }
+          ]
+        },
+        tokens.prodBio
+      );
+      assert.equal(overCapRes.status, 422);
+      assert.equal(overCapRes.body.error_code, 'ERR_DOMAIN_VALIDATION');
+      assert.equal(
+        db.prepare('SELECT id FROM cold_boxes WHERE box_code = ?').get(overBoxCode),
+        undefined,
+        'Over-capacity rollback must not persist newly created box'
+      );
+
+      // Valid dispatch with eta_time = '14:30' and 1500 doses -> 201 and increases reserved_doses by 1500
+      const okDispRes = await api(
+        'POST',
+        `/purchase-orders/${capPo.id}/dispatch`,
+        {
+          box_code: `BOX-PBI18-OK-${Date.now().toString().slice(-4)}`,
+          courier_name: 'Armada Uji PBI 18',
+          vehicle_plate: 'N 1801 XX',
+          driver_phone: '081218001801',
+          eta_date: '2026-12-24',
+          eta_time: '14:30',
+          items: [
+            {
+              vaccine_id: 1,
+              batch_code: `MFG-PBI18-${Date.now().toString().slice(-4)}`,
+              expiry_date: '2027-10-01',
+              quantity_doses: 1500
+            }
+          ]
+        },
+        tokens.prodBio
+      );
+      assert.equal(okDispRes.status, 201);
+      assert.equal(okDispRes.body.data.shipment.eta_time, '14:30');
+
+      const poAfterDisp = await api('GET', `/purchase-orders/${capPo.id}`, null, tokens.gudangMlg);
+      assert.equal(poAfterDisp.status, 200);
+      assert.equal(poAfterDisp.body.data.shipment.eta_time, '14:30');
+      assert.equal(
+        poAfterDisp.body.data.target_warehouse_capacity.reserved_doses,
+        ovMlgBefore.reserved_doses + 1500
+      );
+      assert.equal(
+        poAfterDisp.body.data.target_warehouse_capacity.remaining_capacity_doses,
+        ovMlgBefore.remaining_capacity_doses - 1500
+      );
+
+      const shipsMlg = await api('GET', '/shipments', null, tokens.gudangMlg);
+      const createdShip = shipsMlg.body.data.find((s) => s.id === okDispRes.body.data.shipment.id);
+      assert.ok(createdShip);
+      assert.equal(createdShip.eta_time, '14:30');
+
+      const mlgNotifs = await api('GET', '/notifications', null, tokens.gudangMlg);
+      const dispNotif = mlgNotifs.body.data.find(
+        (n) => n.reference_type === 'shipment' && n.reference_id === okDispRes.body.data.shipment.id
+      );
+      assert.ok(dispNotif);
+      assert.ok(dispNotif.message.includes('14:30'), 'Notification must include eta_time');
+
+      // Receive PO -> reserved_doses returns to previous baseline and used_doses increases by 1500
+      const recvRes = await api(
+        'POST',
+        `/purchase-orders/${capPo.id}/receive`,
+        {
+          arrival_temp_c: 4.1,
+          storage_location: 'Lemari Pendingin Malang 1',
+          condition_status: 'baik_lengkap',
+          notes: 'Diterima lengkap uji PBI 18'
+        },
+        tokens.gudangMlg
+      );
+      assert.equal(recvRes.status, 201);
+
+      const ovAfterRecv = await api('GET', '/overview', null, tokens.dinkes1);
+      const ovMlgAfter = ovAfterRecv.body.data.warehouses.find((w) => w.id === 2);
+      assert.equal(ovMlgAfter.reserved_doses, ovMlgBefore.reserved_doses);
+      assert.equal(ovMlgAfter.used_doses, ovMlgBefore.used_doses + 1500);
+      assert.equal(ovMlgAfter.remaining_capacity_doses, ovMlgBefore.remaining_capacity_doses - 1500);
+    });
   } finally {
     if (server) {
       try {

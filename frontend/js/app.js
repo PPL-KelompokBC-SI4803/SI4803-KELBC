@@ -176,11 +176,15 @@ function showAuthScreen() {
     'sidebarRoleSummary',
     'notifListContainer',
     'printBastContainer',
+    'printDocumentContainer',
     'toastContainer'
   ];
   for (const elId of clearIds) {
     const el = document.getElementById(elId);
-    if (el) el.innerHTML = '';
+    if (el) {
+      el.innerHTML = '';
+      el.classList.remove('print-active');
+    }
   }
   const badgeEl = document.getElementById('userIdentityBadge');
   if (badgeEl) {

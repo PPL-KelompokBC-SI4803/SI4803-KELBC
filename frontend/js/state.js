@@ -21,7 +21,8 @@ export const state = {
   unreadCount: 0,
   boxes: [],
   audioMutedLocally: false,
-  selectedMonitorBoxId: null
+  selectedMonitorBoxId: null,
+  selectedPoId: null
 };
 
 export function saveToken(token) {
@@ -56,6 +57,7 @@ export function clearSessionState() {
   state.searchQuery = '';
   state.audioMutedLocally = false;
   state.selectedMonitorBoxId = null;
+  state.selectedPoId = null;
 }
 
 export function getRoleMenuConfig(role) {
