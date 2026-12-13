@@ -1,8 +1,9 @@
 const jwt = require('jsonwebtoken');
 const { db } = require('../config/database');
+const { getRuntimeSecret } = require('../config/runtimeSecrets');
 const { sendError } = require('../services/errors');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'vaxchain_prod_jwt_signing_key_2026';
+const JWT_SECRET = getRuntimeSecret('JWT_SECRET', { sharedDev: true });
 
 function fetchActiveUserById(userId) {
   return db

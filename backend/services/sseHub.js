@@ -74,7 +74,9 @@ function syncUserStream(userId, updatedUser) {
       if (!updatedUser || updatedUser.status !== 'approved') {
         try {
           client.res.end();
-        } catch (_) {}
+        } catch (_err) {
+          void _err;
+        }
         clients.delete(client);
       } else {
         client.user = updatedUser;
@@ -87,7 +89,9 @@ function closeAllClients() {
   for (const client of Array.from(clients)) {
     try {
       client.res.end();
-    } catch (_) {}
+    } catch (_err) {
+      void _err;
+    }
     clients.delete(client);
   }
 }

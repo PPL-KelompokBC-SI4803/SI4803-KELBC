@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { attachGracefulShutdown } = require('../scripts/serverLifecycle');
 
 const PORT = parseInt(process.env.FRONTEND_PORT || process.env.PORT || '5173', 10);
 const ROOT = path.resolve(__dirname);
@@ -52,8 +53,11 @@ function createFrontendHttpServer(options = {}) {
   const apiBaseUrl = options.apiBaseUrl || defaultApiBase;
 
   return http.createServer((req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    let pathname = decodeURIComponent(parsed.pathname);
+    const pathname = decodeURIComponent(parsed.pathname);
 
     if (pathname === '/favicon.ico' || pathname === '/favicon.svg') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=3600' });
@@ -138,39 +142,7 @@ function startFrontendServer(port = PORT, options = {}) {
 }
 
 if (require.main === module) {
-  let activeServer = null;
-  let closing = false;
-  const gracefulClose = () => {
-    if (closing) return;
-    closing = true;
-    if (!activeServer) {
-      process.exit(0);
-      return;
-    }
-    try {
-      if (typeof activeServer.closeAllConnections === 'function') {
-        activeServer.closeAllConnections();
-      }
-    } catch (_) {}
-    activeServer.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 1000).unref();
-  };
-  process.on('SIGINT', gracefulClose);
-  process.on('SIGTERM', gracefulClose);
-  process.on('SIGBREAK', gracefulClose);
-  process.on('message', (msg) => {
-    if (msg === 'shutdown') gracefulClose();
-  });
-
-  startFrontendServer(PORT)
-    .then((server) => {
-      activeServer = server;
-      if (closing) gracefulClose();
-    })
-    .catch((err) => {
-      console.error('[Frontend Fatal]', err);
-      process.exit(1);
-    });
+  attachGracefulShutdown(() => startFrontendServer(PORT), { label: 'Frontend' });
 }
 
 module.exports = { startFrontendServer };

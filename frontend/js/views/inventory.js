@@ -366,6 +366,19 @@ function renderStockTab(host, batches, refreshFn) {
       }
     </div>
 
+    ${buildInboundHistoryCardHtml(batches)}
+  `;
+
+  host.querySelectorAll('.btn-resolve-batch-quar').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const batch = batches.find((b) => b.id === Number(btn.dataset.batchId));
+      if (batch) openResolveBatchQuarantineModal(batch, refreshFn);
+    });
+  });
+}
+
+function buildInboundHistoryCardHtml(batches) {
+  return `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
         <h3 class="card-title" style="margin-bottom:0;">Riwayat Pencatatan Vaksin Masuk</h3>
@@ -421,13 +434,6 @@ function renderStockTab(host, batches, refreshFn) {
       }
     </div>
   `;
-
-  host.querySelectorAll('.btn-resolve-batch-quar').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const batch = batches.find((b) => b.id === Number(btn.dataset.batchId));
-      if (batch) openResolveBatchQuarantineModal(batch, refreshFn);
-    });
-  });
 }
 
 function renderBoxesTab(host, boxes, batches, refreshFn) {
@@ -523,60 +529,7 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
       }
     </div>
 
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-        <h3 class="card-title" style="margin-bottom:0;">Riwayat Pencatatan Vaksin Masuk</h3>
-        <span class="badge badge-neutral">${batches.length} Catatan Penerimaan</span>
-      </div>
-      ${batches.length === 0
-        ? '<div class="empty-state">Belum ada riwayat pencatatan vaksin masuk.</div>'
-        : `
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Waktu Tercatat</th>
-                  <th>Kode Batch</th>
-                  <th>Vaksin &amp; Pabrik Produsen</th>
-                  <th>Gudang &amp; Lokasi</th>
-                  <th>Jumlah Awal</th>
-                  <th>Suhu Tiba</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${batches
-                  .slice()
-                  .sort((a, b) => Number(b.id) - Number(a.id))
-                  .slice(0, 10)
-                  .map((b) => {
-                    const st = BATCH_STATUS_MAP[b.status] || { label: b.status, badge: 'badge-neutral' };
-                    return `
-                    <tr>
-                      <td>${formatDateId(b.created_at)}</td>
-                      <td><strong>${escapeHtml(b.batch_code)}</strong></td>
-                      <td>
-                        <strong>${escapeHtml(b.vaccine_name)}</strong>
-                        <div class="stat-hint">${escapeHtml(b.manufacturer_name || '-')}</div>
-                      </td>
-                      <td>
-                        ${escapeHtml(b.warehouse_name)}
-                        <div class="stat-hint">${escapeHtml(b.storage_location)}</div>
-                      </td>
-                      <td><strong>${formatDoses(b.initial_quantity)}</strong></td>
-                      <td>
-                        <span class="badge badge-safe">${formatTemp(b.arrival_temp_c)}</span>
-                        <div style="margin-top:4px;"><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></div>
-                      </td>
-                    </tr>
-                  `;
-                  })
-                  .join('')}
-              </tbody>
-            </table>
-          </div>
-        `
-      }
-    </div>
+    ${buildInboundHistoryCardHtml(batches)}
   `;
 
   host.querySelector('#pairWarehouseSensorBtn')?.addEventListener('click', () => {
@@ -1346,7 +1299,9 @@ function openInboundBatchModal(refreshFn) {
             .finally(() => {
               try {
                 activeFallback.clear();
-              } catch (_) {}
+              } catch (_err) {
+                void _err;
+              }
               if (restorePlayGuard) {
                 restorePlayGuard();
                 restorePlayGuard = null;
@@ -1554,7 +1509,7 @@ function openInboundBatchModal(refreshFn) {
             applyBarcode(value);
             return;
           }
-        } catch (err) {
+        } catch (_err) {
           stopCamera();
           setScanStatus('Pemindaian kamera gagal. Gunakan scanner USB atau tempel kode kemasan.');
           return;

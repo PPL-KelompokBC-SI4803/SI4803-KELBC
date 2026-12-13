@@ -64,7 +64,9 @@ export function renderNotificationsUI() {
 
       try {
         await apiRequest(`/notifications/${notifId}/read`, { method: 'PATCH' });
-      } catch (_) {}
+      } catch (_err) {
+        void _err;
+      }
 
       await loadNotifications();
       document.getElementById('notifDropdown')?.classList.add('hidden');

@@ -13,7 +13,12 @@ import {
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { printBastDocument } from '../components/bastPrint.js';
+import {
+  printBastDocument,
+  resolveInitialBoxTemp,
+  bindArrivalTempWarning,
+  collectArrivalTemps
+} from '../components/bastPrint.js';
 import { buildPoDocumentHtml, printPoDocument } from '../components/poPrint.js';
 import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
 
@@ -841,24 +846,6 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
   });
 }
 
-function resolveInitialBoxTemp(box, defaultFallback = 4.2) {
-  const raw = box?.current_temp_c;
-  if (raw !== null && raw !== undefined && raw !== '' && typeof raw !== 'boolean' && Number.isFinite(Number(raw))) {
-    return Number(raw);
-  }
-  if (box && Number.isFinite(Number(box.min_safe_temp_c)) && Number.isFinite(Number(box.max_safe_temp_c))) {
-    return Number(((Number(box.min_safe_temp_c) + Number(box.max_safe_temp_c)) / 2).toFixed(1));
-  }
-  return defaultFallback;
-}
-
-function parseStrictTempInput(rawVal) {
-  const s = String(rawVal ?? '').trim();
-  if (!s) return NaN;
-  const n = Number(s);
-  return Number.isFinite(n) && n >= -80 && n <= 60 ? n : NaN;
-}
-
 function openReceivePoModal(po, refreshFn) {
   const boxes = po.shipment?.boxes || [];
   const items = po.items || [];
@@ -876,7 +863,7 @@ function openReceivePoModal(po, refreshFn) {
               .map((b, idx) => {
                 const minS = Number(b.min_safe_temp_c ?? 2.0);
                 const maxS = Number(b.max_safe_temp_c ?? 8.0);
-                const defVal = resolveInitialBoxTemp(b);
+                const defVal = resolveInitialBoxTemp(b, 4.2);
                 const boxItemsDesc = (b.items || [])
                   .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
                   .join(', ');
@@ -932,7 +919,7 @@ function openReceivePoModal(po, refreshFn) {
                 data-min-temp="${Number(boxes[0].min_safe_temp_c ?? 2.0)}"
                 data-max-temp="${Number(boxes[0].max_safe_temp_c ?? 8.0)}"
                 step="0.1"
-                value="${resolveInitialBoxTemp(boxes[0])}"
+                value="${resolveInitialBoxTemp(boxes[0], 4.2)}"
                 required
               />
               ${(boxes[0].items || []).length > 0
@@ -1002,57 +989,18 @@ function openReceivePoModal(po, refreshFn) {
       <button type="button" id="recPoSubmitBtn" class="btn btn-primary">Konfirmasi Terima &amp; Simpan Stok</button>
     `,
     onMount: () => {
-      const warnEl = document.getElementById('recPoTempWarn');
-      function updateTempWarn() {
-        if (!warnEl) return;
-        const badBoxes = [];
-        document.querySelectorAll('.rec-po-box-temp').forEach((inp) => {
-          const val = parseStrictTempInput(inp.value);
-          const minT = Number(inp.dataset.minTemp);
-          const maxT = Number(inp.dataset.maxTemp);
-          if (Number.isFinite(val) && (val < minT || val > maxT)) {
-            badBoxes.push(`${inp.dataset.boxCode || 'Kotak'} (${formatTemp(val)} di luar ${formatTemp(minT)} s.d. ${formatTemp(maxT)})`);
-          }
-        });
-        if (badBoxes.length > 0) {
-          warnEl.classList.remove('hidden');
-          warnEl.textContent = `Suhu di luar batas aman pada: ${badBoxes.join('; ')}. Pilih kondisi "Suhu Bermasalah (Karantina)" sebelum menyimpan.`;
-        } else {
-          warnEl.classList.add('hidden');
-          warnEl.textContent = '';
-        }
-      }
-      updateTempWarn();
-      document.querySelectorAll('.rec-po-box-temp').forEach((inp) => {
-        inp.addEventListener('input', updateTempWarn);
-      });
+      bindArrivalTempWarning(
+        '.rec-po-box-temp',
+        'recPoTempWarn',
+        'Pilih kondisi "Suhu Bermasalah (Karantina)" sebelum menyimpan.'
+      );
 
       document.getElementById('recPoCancelBtn')?.addEventListener('click', closeModal);
       document.getElementById('recPoSubmitBtn')?.addEventListener('click', async () => {
-        const boxInputs = Array.from(document.querySelectorAll('.rec-po-box-temp'));
-        let boxTemps = null;
-        let singleTemp = null;
-
-        if (boxInputs.length > 0) {
-          boxTemps = [];
-          for (const inp of boxInputs) {
-            const val = parseStrictTempInput(inp.value);
-            if (!Number.isFinite(val)) {
-              showToast(
-                'Suhu Wajib Diisi',
-                `Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C) untuk kotak ${inp.dataset.boxCode || ''}.`.trim(),
-                'peringatan'
-              );
-              return;
-            }
-            boxTemps.push({ box_id: Number(inp.dataset.boxId), arrival_temp_c: val });
-          }
-        } else {
-          singleTemp = parseStrictTempInput(document.getElementById('recPoTemp')?.value);
-          if (!Number.isFinite(singleTemp)) {
-            showToast('Suhu Wajib Diisi', 'Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C).', 'peringatan');
-            return;
-          }
+        const { boxTemps, singleTemp, errorMessage } = collectArrivalTemps('.rec-po-box-temp', 'recPoTemp');
+        if (errorMessage) {
+          showToast('Suhu Wajib Diisi', errorMessage, 'peringatan');
+          return;
         }
 
         const storageLocation = document.getElementById('recPoLocation').value.trim();
@@ -1079,7 +1027,9 @@ function openReceivePoModal(po, refreshFn) {
             try {
               const sRes = await apiRequest(`/shipments/${po.shipment.id}`);
               hydratedShipment = sRes.data;
-            } catch (_) {}
+            } catch (_err) {
+              hydratedShipment = null;
+            }
           }
           closeModal();
           showToast('Penerimaan Pabrik Dicatat', res.message, res.data?.quarantined ? 'peringatan' : 'sukses');

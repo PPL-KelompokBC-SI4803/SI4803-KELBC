@@ -18,6 +18,9 @@ import {
   openBastPreviewModal,
   signatureFieldHtml,
   initializeSignatureCanvas,
+  resolveInitialBoxTemp,
+  bindArrivalTempWarning,
+  collectArrivalTemps,
   openDispatchOrderPreviewModal
 } from '../components/bastPrint.js';
 import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
@@ -1300,7 +1303,9 @@ export async function renderShipmentsView(container) {
             mapSvg.classList.add('is-dragging');
             try {
               mapWrap.setPointerCapture(e.pointerId);
-            } catch (_) {}
+            } catch (_err) {
+              void _err;
+            }
           }
           mapPanX = origPanX + dx;
           mapPanY = origPanY + dy;
@@ -1316,7 +1321,9 @@ export async function renderShipmentsView(container) {
         if (hasCapturedPointer) {
           try {
             if (e?.pointerId !== undefined) mapWrap.releasePointerCapture(e.pointerId);
-          } catch (_) {}
+          } catch (_err) {
+            void _err;
+          }
         }
         hasCapturedPointer = false;
         if (suppressNextMapClick) {
@@ -1781,24 +1788,6 @@ function openShipmentDetailModal(s) {
   });
 }
 
-function resolveInitialBoxTemp(box, defaultFallback = 4.5) {
-  const raw = box?.current_temp_c;
-  if (raw !== null && raw !== undefined && raw !== '' && typeof raw !== 'boolean' && Number.isFinite(Number(raw))) {
-    return Number(raw);
-  }
-  if (box && Number.isFinite(Number(box.min_safe_temp_c)) && Number.isFinite(Number(box.max_safe_temp_c))) {
-    return Number(((Number(box.min_safe_temp_c) + Number(box.max_safe_temp_c)) / 2).toFixed(1));
-  }
-  return defaultFallback;
-}
-
-function parseStrictTempInput(rawVal) {
-  const s = String(rawVal ?? '').trim();
-  if (!s) return NaN;
-  const n = Number(s);
-  return Number.isFinite(n) && n >= -80 && n <= 60 ? n : NaN;
-}
-
 function openBastSignModal(s, refreshFn) {
   const isFactoryReceipt = s.shipment_type === 'pabrik_ke_gudang';
   const boxes = s.boxes || [];
@@ -1956,57 +1945,18 @@ function openBastSignModal(s, refreshFn) {
         'sBastCourierSignature',
         'sBastCourierSignatureClear'
       );
-      const warnEl = document.getElementById('sBastTempWarn');
-      function updateTempWarn() {
-        if (!warnEl) return;
-        const badBoxes = [];
-        document.querySelectorAll('.s-bast-box-temp').forEach((inp) => {
-          const val = parseStrictTempInput(inp.value);
-          const minT = Number(inp.dataset.minTemp);
-          const maxT = Number(inp.dataset.maxTemp);
-          if (Number.isFinite(val) && (val < minT || val > maxT)) {
-            badBoxes.push(`${inp.dataset.boxCode || 'Kotak'} (${formatTemp(val)} di luar ${formatTemp(minT)} s.d. ${formatTemp(maxT)})`);
-          }
-        });
-        if (badBoxes.length > 0) {
-          warnEl.classList.remove('hidden');
-          warnEl.textContent = `Suhu di luar batas aman pada: ${badBoxes.join('; ')}. Pilih kondisi "Suhu Bermasalah (Karantina)" untuk mengkarantina kiriman.`;
-        } else {
-          warnEl.classList.add('hidden');
-          warnEl.textContent = '';
-        }
-      }
-      updateTempWarn();
-      document.querySelectorAll('.s-bast-box-temp').forEach((inp) => {
-        inp.addEventListener('input', updateTempWarn);
-      });
+      bindArrivalTempWarning(
+        '.s-bast-box-temp',
+        'sBastTempWarn',
+        'Pilih kondisi "Suhu Bermasalah (Karantina)" untuk mengkarantina kiriman.'
+      );
 
       document.getElementById('sBastCancelBtn')?.addEventListener('click', closeModal);
       document.getElementById('sBastConfirmBtn')?.addEventListener('click', async () => {
-        const boxInputs = Array.from(document.querySelectorAll('.s-bast-box-temp'));
-        let boxTemps = null;
-        let singleTemp = null;
-
-        if (boxInputs.length > 0) {
-          boxTemps = [];
-          for (const inp of boxInputs) {
-            const val = parseStrictTempInput(inp.value);
-            if (!Number.isFinite(val)) {
-              showToast(
-                'Suhu Wajib Diisi',
-                `Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C) untuk kotak ${inp.dataset.boxCode || ''}.`.trim(),
-                'peringatan'
-              );
-              return;
-            }
-            boxTemps.push({ box_id: Number(inp.dataset.boxId), arrival_temp_c: val });
-          }
-        } else {
-          singleTemp = parseStrictTempInput(document.getElementById('sBastTemp')?.value);
-          if (!Number.isFinite(singleTemp)) {
-            showToast('Suhu Wajib Diisi', 'Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C).', 'peringatan');
-            return;
-          }
+        const { boxTemps, singleTemp, errorMessage } = collectArrivalTemps('.s-bast-box-temp', 'sBastTemp');
+        if (errorMessage) {
+          showToast('Suhu Wajib Diisi', errorMessage, 'peringatan');
+          return;
         }
 
         const storageLocation = isFactoryReceipt ? document.getElementById('sBastLocation').value.trim() : undefined;

@@ -636,11 +636,21 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
               tooShort.push(el.innerText.trim() + ':' + r.height.toFixed(1) + 'px');
             }
           });
+          const sidebarRoleEl = document.querySelector('#sidebar #sidebarRoleSummary');
+          const sidebarRoleText = sidebarRoleEl?.textContent || '';
+          const sidebarLogoutBtn = document.querySelector('#sidebar #logoutBtn');
           return {
             scrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
             text: document.body.innerText,
-            tooShort
+            tooShort,
+            hasSidebarRoleSummary: sidebarRoleText.includes('Masuk sebagai:'),
+            hasSidebarLogoutBtn: Boolean(sidebarLogoutBtn),
+            sidebarRoleBottom: sidebarRoleEl ? sidebarRoleEl.getBoundingClientRect().bottom : 0,
+            sidebarLogoutBottom: sidebarLogoutBtn ? sidebarLogoutBtn.getBoundingClientRect().bottom : 0,
+            hasTopbarLogoutBtn: Boolean(document.querySelector('#topbar #logoutBtn')),
+            hasTopbarIdentityBadge: Boolean(document.querySelector('#topbar #userIdentityBadge'))
           };
         })()`);
         assert.ok(
@@ -652,6 +662,20 @@ async function auditAllViewsAndViewports(page, role, expectedMenus) {
           0,
           `Buttons shorter than 44px for ${role}:${viewId} at ${w}x${h}: ${metrics.tooShort.join(', ')}`
         );
+        assert.equal(metrics.hasSidebarRoleSummary, true, `#sidebar #sidebarRoleSummary must contain "Masuk sebagai:" for ${role}:${viewId} at ${w}x${h}`);
+        assert.equal(metrics.hasSidebarLogoutBtn, true, `#sidebar #logoutBtn must exist inside #sidebar for ${role}:${viewId} at ${w}x${h}`);
+        if (w === 1280) {
+          assert.ok(
+            metrics.sidebarRoleBottom > 0 && metrics.sidebarRoleBottom <= metrics.innerHeight,
+            `#sidebarRoleSummary must stay pinned inside 1280x800 viewport for ${role}:${viewId} (bottom=${metrics.sidebarRoleBottom}, innerHeight=${metrics.innerHeight})`
+          );
+          assert.ok(
+            metrics.sidebarLogoutBottom > 0 && metrics.sidebarLogoutBottom <= metrics.innerHeight,
+            `#logoutBtn must stay pinned inside 1280x800 viewport for ${role}:${viewId} (bottom=${metrics.sidebarLogoutBottom}, innerHeight=${metrics.innerHeight})`
+          );
+        }
+        assert.equal(metrics.hasTopbarLogoutBtn, false, `#logoutBtn must be removed from #topbar for ${role}:${viewId}`);
+        assert.equal(metrics.hasTopbarIdentityBadge, false, `#userIdentityBadge must be removed from #topbar for ${role}:${viewId}`);
         scanBannedText(metrics.text, `${role}:${viewId}:tab${tIdx}`);
       }
     }
@@ -2238,19 +2262,121 @@ async function run() {
       document.getElementById('loginSubmitBtn').click();
     })()`);
     await waitForSelector(logoutTestPage, '#sidebarNav .nav-item');
-    await logoutTestPage.evalJs(`window.location.hash = '#procurement'`);
+    await logoutTestPage.evalJs(`window.location.hash = '#approvals'`);
     await sleep(350);
     const uiIconEmojiCheck = await logoutTestPage.evalJs(`({
       bellText: document.getElementById('notifBellBtn')?.innerText || '',
       menuText: document.getElementById('mobileMenuBtn')?.innerText || '',
       bellSvg: Boolean(document.querySelector('#notifBellBtn svg')),
-      menuSvg: Boolean(document.querySelector('#mobileMenuBtn svg'))
+      menuSvg: Boolean(document.querySelector('#mobileMenuBtn svg')),
+      sidebarRoleText: document.querySelector('#sidebar #sidebarRoleSummary')?.innerText || '',
+      hasSidebarLogout: Boolean(document.querySelector('#sidebar #logoutBtn')),
+      hasTopbarLogout: Boolean(document.querySelector('#topbar #logoutBtn')),
+      hasTopbarBadge: Boolean(document.querySelector('#topbar #userIdentityBadge')),
+      logoutHeight: document.querySelector('#sidebar #logoutBtn')?.getBoundingClientRect().height || 0,
+      logoutBottom: document.querySelector('#sidebar #logoutBtn')?.getBoundingClientRect().bottom || 0,
+      roleSummaryBottom: document.querySelector('#sidebar #sidebarRoleSummary')?.getBoundingClientRect().bottom || 0,
+      innerHeight: window.innerHeight
     })`);
     assert.equal(uiIconEmojiCheck.bellSvg, true, '#notifBellBtn must render inline SVG icon');
     assert.equal(uiIconEmojiCheck.menuSvg, true, '#mobileMenuBtn must render inline SVG icon');
     assert.equal(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u.test(uiIconEmojiCheck.bellText + uiIconEmojiCheck.menuText), false, 'Topbar buttons must not contain emojis');
+    assert.ok(uiIconEmojiCheck.sidebarRoleText.includes('Masuk sebagai:'), 'Sidebar footer must show "Masuk sebagai:"');
+    assert.equal(uiIconEmojiCheck.hasSidebarLogout, true, '#logoutBtn must be inside #sidebar');
+    assert.equal(uiIconEmojiCheck.hasTopbarLogout, false, '#logoutBtn must not exist in #topbar');
+    assert.equal(uiIconEmojiCheck.hasTopbarBadge, false, '#userIdentityBadge must not exist in #topbar');
+    assert.ok(uiIconEmojiCheck.logoutHeight >= 44, `#logoutBtn must have >= 44px height (got ${uiIconEmojiCheck.logoutHeight})`);
+    assert.ok(uiIconEmojiCheck.roleSummaryBottom <= uiIconEmojiCheck.innerHeight, `#sidebarRoleSummary must be inside viewport height (${uiIconEmojiCheck.roleSummaryBottom} <= ${uiIconEmojiCheck.innerHeight})`);
+    assert.ok(uiIconEmojiCheck.logoutBottom <= uiIconEmojiCheck.innerHeight, `#logoutBtn must be inside viewport height (${uiIconEmojiCheck.logoutBottom} <= ${uiIconEmojiCheck.innerHeight})`);
 
-    await logoutTestPage.evalJs(`document.getElementById('logoutBtn').click()`);
+    // Desktop 1280x800 sidebar collapse/expand toggle via #mobileMenuBtn
+    const desktopInitial = await logoutTestPage.evalJs(`({
+      sidebarWidth: Math.round(document.getElementById('sidebar').getBoundingClientRect().width),
+      collapsed: document.getElementById('appShell').classList.contains('sidebar-collapsed'),
+      ariaExpanded: document.getElementById('mobileMenuBtn').getAttribute('aria-expanded'),
+      labelDisplay: getComputedStyle(document.querySelector('#mobileMenuBtn .menu-btn-label')).display,
+      sw: document.documentElement.scrollWidth,
+      iw: window.innerWidth
+    })`);
+    assert.equal(desktopInitial.sidebarWidth, 260, 'Desktop sidebar must start expanded at 260px');
+    assert.equal(desktopInitial.collapsed, false, 'Desktop appShell must not start collapsed');
+    assert.equal(desktopInitial.ariaExpanded, 'true', 'Desktop #mobileMenuBtn aria-expanded must start true');
+    assert.notEqual(desktopInitial.labelDisplay, 'none', 'Menu label must be visible when desktop sidebar is expanded');
+    assert.ok(desktopInitial.sw <= desktopInitial.iw, 'Desktop initial state must have zero horizontal overflow');
+
+    await logoutTestPage.evalJs(`document.getElementById('mobileMenuBtn').click()`);
+    await sleep(300);
+    const desktopCollapsed = await logoutTestPage.evalJs(`({
+      sidebarWidth: Math.round(document.getElementById('sidebar').getBoundingClientRect().width),
+      collapsed: document.getElementById('appShell').classList.contains('sidebar-collapsed'),
+      inert: document.getElementById('sidebar').inert,
+      ariaExpanded: document.getElementById('mobileMenuBtn').getAttribute('aria-expanded'),
+      labelDisplay: getComputedStyle(document.querySelector('#mobileMenuBtn .menu-btn-label')).display,
+      svgWidth: document.querySelector('#mobileMenuBtn svg').getBoundingClientRect().width,
+      sw: document.documentElement.scrollWidth,
+      iw: window.innerWidth
+    })`);
+    assert.equal(desktopCollapsed.collapsed, true, 'Clicking #mobileMenuBtn on desktop must collapse sidebar');
+    assert.equal(desktopCollapsed.sidebarWidth, 0, 'Collapsed desktop sidebar width must be 0');
+    assert.equal(desktopCollapsed.inert, true, 'Collapsed desktop sidebar must be inert');
+    assert.equal(desktopCollapsed.ariaExpanded, 'false', 'Collapsed #mobileMenuBtn aria-expanded must be false');
+    assert.equal(desktopCollapsed.labelDisplay, 'none', 'Menu label must be hidden when collapsed on desktop');
+    assert.ok(desktopCollapsed.svgWidth > 0, 'Hamburger SVG must remain visible when collapsed');
+    assert.ok(desktopCollapsed.sw <= desktopCollapsed.iw, 'Desktop collapsed state must have zero horizontal overflow');
+
+    await logoutTestPage.evalJs(`document.getElementById('mobileMenuBtn').click()`);
+    await sleep(300);
+    const desktopReexpanded = await logoutTestPage.evalJs(`({
+      sidebarWidth: Math.round(document.getElementById('sidebar').getBoundingClientRect().width),
+      collapsed: document.getElementById('appShell').classList.contains('sidebar-collapsed'),
+      inert: document.getElementById('sidebar').inert,
+      ariaExpanded: document.getElementById('mobileMenuBtn').getAttribute('aria-expanded'),
+      labelDisplay: getComputedStyle(document.querySelector('#mobileMenuBtn .menu-btn-label')).display,
+      sw: document.documentElement.scrollWidth,
+      iw: window.innerWidth
+    })`);
+    assert.equal(desktopReexpanded.collapsed, false, 'Clicking hamburger button again must re-expand desktop sidebar');
+    assert.equal(desktopReexpanded.sidebarWidth, 260, 'Re-expanded desktop sidebar width must return to 260px');
+    assert.equal(desktopReexpanded.inert, false, 'Re-expanded desktop sidebar must not be inert');
+    assert.equal(desktopReexpanded.ariaExpanded, 'true', 'Re-expanded #mobileMenuBtn aria-expanded must be true');
+    assert.notEqual(desktopReexpanded.labelDisplay, 'none', 'Menu label must reappear when desktop sidebar re-expands');
+    assert.ok(desktopReexpanded.sw <= desktopReexpanded.iw, 'Desktop re-expanded state must have zero horizontal overflow');
+
+    // Mobile/tablet 768x900 drawer open/close check
+    await logoutTestPage.setViewport(768, 900);
+    await sleep(250);
+    await logoutTestPage.evalJs(`document.getElementById('mobileMenuBtn').click()`);
+    await sleep(300);
+    const mobileDrawerOpen = await logoutTestPage.evalJs(`({
+      isOpen: document.getElementById('sidebar').classList.contains('open'),
+      backdropHidden: document.getElementById('sidebarBackdrop').classList.contains('hidden'),
+      ariaExpanded: document.getElementById('mobileMenuBtn').getAttribute('aria-expanded'),
+      sw: document.documentElement.scrollWidth,
+      iw: window.innerWidth
+    })`);
+    assert.equal(mobileDrawerOpen.isOpen, true, 'Clicking #mobileMenuBtn at 768x900 must open mobile drawer');
+    assert.equal(mobileDrawerOpen.backdropHidden, false, 'Opening mobile drawer must show #sidebarBackdrop');
+    assert.equal(mobileDrawerOpen.ariaExpanded, 'true', 'Open mobile drawer must set aria-expanded="true"');
+    assert.ok(mobileDrawerOpen.sw <= mobileDrawerOpen.iw, 'Mobile open drawer must have zero horizontal overflow');
+
+    await logoutTestPage.evalJs(`document.getElementById('sidebarCloseBtn').click()`);
+    await sleep(300);
+    const mobileDrawerClosed = await logoutTestPage.evalJs(`({
+      isOpen: document.getElementById('sidebar').classList.contains('open'),
+      backdropHidden: document.getElementById('sidebarBackdrop').classList.contains('hidden'),
+      ariaExpanded: document.getElementById('mobileMenuBtn').getAttribute('aria-expanded'),
+      sw: document.documentElement.scrollWidth,
+      iw: window.innerWidth
+    })`);
+    assert.equal(mobileDrawerClosed.isOpen, false, 'Clicking #sidebarCloseBtn must close mobile drawer');
+    assert.equal(mobileDrawerClosed.backdropHidden, true, 'Closing mobile drawer must hide #sidebarBackdrop');
+    assert.equal(mobileDrawerClosed.ariaExpanded, 'false', 'Closed mobile drawer must set aria-expanded="false"');
+    assert.ok(mobileDrawerClosed.sw <= mobileDrawerClosed.iw, 'Mobile closed drawer must have zero horizontal overflow');
+
+    await logoutTestPage.setViewport(1280, 800);
+    await sleep(250);
+
+    await logoutTestPage.evalJs(`document.querySelector('#sidebar #logoutBtn').click()`);
     await sleep(300);
     const afterLogout = await logoutTestPage.evalJs(`({
       idVal: document.getElementById('loginIdentifier')?.value,
