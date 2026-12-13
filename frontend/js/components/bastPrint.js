@@ -1,6 +1,80 @@
 import { escapeHtml, formatTemp, formatDateTimeId, formatDurationMinutes } from '../copy.js';
 import { openModal, closeModal } from './modal.js';
 
+export function resolveInitialBoxTemp(box, defaultFallback = 4.5) {
+  const raw = box?.current_temp_c;
+  if (raw !== null && raw !== undefined && raw !== '' && typeof raw !== 'boolean' && Number.isFinite(Number(raw))) {
+    return Number(raw);
+  }
+  if (box && Number.isFinite(Number(box.min_safe_temp_c)) && Number.isFinite(Number(box.max_safe_temp_c))) {
+    return Number(((Number(box.min_safe_temp_c) + Number(box.max_safe_temp_c)) / 2).toFixed(1));
+  }
+  return defaultFallback;
+}
+
+export function parseStrictTempInput(rawVal) {
+  const s = String(rawVal ?? '').trim();
+  if (!s) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= -80 && n <= 60 ? n : NaN;
+}
+
+export function bindArrivalTempWarning(inputSelector, warnElementId, actionHintText) {
+  const warnEl = document.getElementById(warnElementId);
+  function updateTempWarn() {
+    if (!warnEl) return;
+    const badBoxes = [];
+    document.querySelectorAll(inputSelector).forEach((inp) => {
+      const val = parseStrictTempInput(inp.value);
+      const minT = Number(inp.dataset.minTemp);
+      const maxT = Number(inp.dataset.maxTemp);
+      if (Number.isFinite(val) && (val < minT || val > maxT)) {
+        badBoxes.push(`${inp.dataset.boxCode || 'Kotak'} (${formatTemp(val)} di luar ${formatTemp(minT)} s.d. ${formatTemp(maxT)})`);
+      }
+    });
+    if (badBoxes.length > 0) {
+      warnEl.classList.remove('hidden');
+      warnEl.textContent = `Suhu di luar batas aman pada: ${badBoxes.join('; ')}. ${actionHintText}`;
+    } else {
+      warnEl.classList.add('hidden');
+      warnEl.textContent = '';
+    }
+  }
+  updateTempWarn();
+  document.querySelectorAll(inputSelector).forEach((inp) => {
+    inp.addEventListener('input', updateTempWarn);
+  });
+}
+
+export function collectArrivalTemps(inputSelector, fallbackInputId) {
+  const boxInputs = Array.from(document.querySelectorAll(inputSelector));
+  if (boxInputs.length > 0) {
+    const boxTemps = [];
+    for (const inp of boxInputs) {
+      const val = parseStrictTempInput(inp.value);
+      if (!Number.isFinite(val)) {
+        return {
+          boxTemps: null,
+          singleTemp: null,
+          errorMessage: `Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C) untuk kotak ${inp.dataset.boxCode || ''}.`.trim()
+        };
+      }
+      boxTemps.push({ box_id: Number(inp.dataset.boxId), arrival_temp_c: val });
+    }
+    return { boxTemps, singleTemp: null, errorMessage: null };
+  }
+
+  const singleTemp = parseStrictTempInput(document.getElementById(fallbackInputId)?.value);
+  if (!Number.isFinite(singleTemp)) {
+    return {
+      boxTemps: null,
+      singleTemp: null,
+      errorMessage: 'Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C).'
+    };
+  }
+  return { boxTemps: null, singleTemp, errorMessage: null };
+}
+
 export function signatureFieldHtml({ id, label, name }) {
   const escapedId = escapeHtml(id);
   const escapedLabel = escapeHtml(label);
@@ -294,7 +368,9 @@ export function printDispatchOrderDocument(shipment) {
   try {
     window.__lastPrintedDispatch = shipment.shipment_code;
     window.print();
-  } catch (_) {}
+  } catch (_err) {
+    void _err;
+  }
 }
 
 export function openDispatchOrderPreviewModal(shipment) {

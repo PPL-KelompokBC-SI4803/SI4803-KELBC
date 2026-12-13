@@ -39,7 +39,9 @@ export async function openShipmentScheduleModal({ mode = 'create', shipment = nu
     try {
       const catRes = await apiRequest('/master/catalog');
       state.catalog = catRes.data || state.catalog;
-    } catch (_) {}
+    } catch (_err) {
+      void _err;
+    }
   }
 
   let approvedOrders = [];
@@ -55,7 +57,9 @@ export async function openShipmentScheduleModal({ mode = 'create', shipment = nu
           .map((s) => Number(s.requisition_id))
       );
       approvedOrders = (reqRes.data || []).filter((r) => !activeReqIds.has(Number(r.id)));
-    } catch (_) {}
+    } catch (_err) {
+      approvedOrders = [];
+    }
   }
 
   const warehouses = state.catalog.warehouses || [];

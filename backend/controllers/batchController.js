@@ -1,6 +1,42 @@
 const { db } = require('../config/database');
 const { AppError, sendSuccess, sendError } = require('../services/errors');
 const { canAccessBatch } = require('../services/scopeService');
+
+const BATCH_DETAIL_SELECT = `
+  SELECT
+    b.*,
+    v.sku_code, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c,
+    m.name AS manufacturer_name,
+    w.name AS warehouse_name, w.code AS warehouse_code,
+    reg.region_name
+  FROM batches b
+  JOIN vaccines v ON b.vaccine_id = v.id
+  JOIN manufacturers m ON b.manufacturer_id = m.id
+  JOIN warehouses w ON b.warehouse_id = w.id
+  JOIN regions reg ON b.region_id = reg.id
+  WHERE b.id = ?
+`;
+
+function fetchBatchAndVerifyAccess(req, res, forbiddenMessage) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'ID batch tidak valid.');
+    return null;
+  }
+
+  const batch = db.prepare(BATCH_DETAIL_SELECT).get(id);
+  if (!batch) {
+    sendError(res, 404, 'ERR_NOT_FOUND', 'Batch vaksin tidak ditemukan.');
+    return null;
+  }
+
+  if (!canAccessBatch(req.user, batch)) {
+    sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', forbiddenMessage);
+    return null;
+  }
+
+  return batch;
+}
 const {
   createNotificationsForUsers,
   emitCreatedNotifications,
@@ -79,40 +115,12 @@ function getBatches(req, res) {
 }
 
 function getBatchById(req, res) {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID batch tidak valid.');
-  }
-
-  const batch = db
-    .prepare(`
-      SELECT
-        b.*,
-        v.sku_code, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c,
-        m.name AS manufacturer_name,
-        w.name AS warehouse_name, w.code AS warehouse_code,
-        reg.region_name
-      FROM batches b
-      JOIN vaccines v ON b.vaccine_id = v.id
-      JOIN manufacturers m ON b.manufacturer_id = m.id
-      JOIN warehouses w ON b.warehouse_id = w.id
-      JOIN regions reg ON b.region_id = reg.id
-      WHERE b.id = ?
-    `)
-    .get(id);
-
-  if (!batch) {
-    return sendError(res, 404, 'ERR_NOT_FOUND', 'Batch vaksin tidak ditemukan.');
-  }
-
-  if (!canAccessBatch(req.user, batch)) {
-    return sendError(
-      res,
-      403,
-      'ERR_FORBIDDEN_SCOPE',
-      'Anda tidak memiliki akses ke batch milik gudang wilayah lain.'
-    );
-  }
+  const batch = fetchBatchAndVerifyAccess(
+    req,
+    res,
+    'Anda tidak memiliki akses ke batch milik gudang wilayah lain.'
+  );
+  if (!batch) return;
 
   return sendSuccess(res, 200, 'Rincian batch vaksin berhasil dimuat.', batch);
 }
@@ -249,22 +257,7 @@ function createInboundBatch(req, res) {
       storageLocation
     );
 
-  const created = db
-    .prepare(`
-      SELECT
-        b.*,
-        v.sku_code, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c,
-        m.name AS manufacturer_name,
-        w.name AS warehouse_name, w.code AS warehouse_code,
-        reg.region_name
-      FROM batches b
-      JOIN vaccines v ON b.vaccine_id = v.id
-      JOIN manufacturers m ON b.manufacturer_id = m.id
-      JOIN warehouses w ON b.warehouse_id = w.id
-      JOIN regions reg ON b.region_id = reg.id
-      WHERE b.id = ?
-    `)
-    .get(info.lastInsertRowid);
+  const created = db.prepare(BATCH_DETAIL_SELECT).get(info.lastInsertRowid);
 
   sseHub.broadcastOrderUpdate(
     (u) => u.role === 'dinkes' || (u.role === 'gudang' && u.warehouse_id === warehouse.id),
@@ -281,40 +274,12 @@ function createInboundBatch(req, res) {
 
 function resolveBatchQuarantine(req, res) {
   const user = req.user;
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID batch tidak valid.');
-  }
-
-  const batch = db
-    .prepare(`
-      SELECT
-        b.*,
-        v.sku_code, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c,
-        m.name AS manufacturer_name,
-        w.name AS warehouse_name, w.code AS warehouse_code,
-        reg.region_name
-      FROM batches b
-      JOIN vaccines v ON b.vaccine_id = v.id
-      JOIN manufacturers m ON b.manufacturer_id = m.id
-      JOIN warehouses w ON b.warehouse_id = w.id
-      JOIN regions reg ON b.region_id = reg.id
-      WHERE b.id = ?
-    `)
-    .get(id);
-
-  if (!batch) {
-    return sendError(res, 404, 'ERR_NOT_FOUND', 'Batch vaksin tidak ditemukan.');
-  }
-
-  if (!canAccessBatch(user, batch)) {
-    return sendError(
-      res,
-      403,
-      'ERR_FORBIDDEN_SCOPE',
-      'Anda tidak memiliki akses menyelesaikan karantina batch milik gudang wilayah lain.'
-    );
-  }
+  const batch = fetchBatchAndVerifyAccess(
+    req,
+    res,
+    'Anda tidak memiliki akses menyelesaikan karantina batch milik gudang wilayah lain.'
+  );
+  if (!batch) return;
 
   if (batch.status !== 'terkarantina') {
     return sendError(

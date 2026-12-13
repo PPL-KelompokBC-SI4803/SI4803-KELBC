@@ -1,6 +1,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { getRuntimeSecret } = require('../backend/config/runtimeSecrets');
+const { attachGracefulShutdown } = require('../scripts/serverLifecycle');
 
 const PORT = parseInt(process.env.SIMULATOR_PORT || process.env.PORT || '5174', 10);
 const ROOT = path.resolve(__dirname);
@@ -48,12 +50,15 @@ function createSimulatorHttpServer(options = {}) {
     (process.env.BACKEND_PORT ? `http://localhost:${process.env.BACKEND_PORT}/api` : 'http://localhost:3000/api');
   const simConfig = {
     API_BASE_URL: options.apiBaseUrl || defaultApiBase,
-    SIMULATOR_KEY: options.simulatorKey || process.env.SIMULATOR_API_KEY || 'vaxchain-sim-dev-key-2026'
+    SIMULATOR_KEY: options.simulatorKey || getRuntimeSecret('SIMULATOR_API_KEY', { sharedDev: true })
   };
 
   return http.createServer((req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    let pathname = decodeURIComponent(parsed.pathname);
+    const pathname = decodeURIComponent(parsed.pathname);
 
     if (pathname === '/favicon.ico' || pathname === '/favicon.svg') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=3600' });
@@ -118,39 +123,7 @@ function startSimulatorServer(port = PORT, options = {}) {
 }
 
 if (require.main === module) {
-  let activeServer = null;
-  let closing = false;
-  const gracefulClose = () => {
-    if (closing) return;
-    closing = true;
-    if (!activeServer) {
-      process.exit(0);
-      return;
-    }
-    try {
-      if (typeof activeServer.closeAllConnections === 'function') {
-        activeServer.closeAllConnections();
-      }
-    } catch (_) {}
-    activeServer.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 1000).unref();
-  };
-  process.on('SIGINT', gracefulClose);
-  process.on('SIGTERM', gracefulClose);
-  process.on('SIGBREAK', gracefulClose);
-  process.on('message', (msg) => {
-    if (msg === 'shutdown') gracefulClose();
-  });
-
-  startSimulatorServer(PORT)
-    .then((server) => {
-      activeServer = server;
-      if (closing) gracefulClose();
-    })
-    .catch((err) => {
-      console.error('[Simulator Fatal]', err);
-      process.exit(1);
-    });
+  attachGracefulShutdown(() => startSimulatorServer(PORT), { label: 'Simulator' });
 }
 
 module.exports = { startSimulatorServer };

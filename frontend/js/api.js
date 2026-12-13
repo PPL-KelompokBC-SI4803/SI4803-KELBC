@@ -23,7 +23,7 @@ export async function apiRequest(path, options = {}) {
       ...options,
       headers
     });
-  } catch (err) {
+  } catch (_err) {
     const netErr = new Error('Tidak dapat terhubung ke server utama. Pastikan layanan berjalan.');
     netErr.status = 0;
     throw netErr;

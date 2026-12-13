@@ -2,6 +2,7 @@ const { db } = require('../config/database');
 const { AppError, sendSuccess, sendError } = require('../services/errors');
 const { canAccessShipment } = require('../services/scopeService');
 const { generateNextCode } = require('../services/codeGenerator');
+const { parseArrivalTempPayload } = require('../services/boxService');
 const {
   createNotificationsForUsers,
   emitCreatedNotifications,
@@ -480,56 +481,9 @@ function createBast(req, res) {
   const body = req.body || {};
   const receiverName = typeof body.receiver_name === 'string' ? body.receiver_name.trim() : user.name;
   const conditionStatus = typeof body.condition_status === 'string' ? body.condition_status.trim() : '';
-  const rawArrivalTemp = body.arrival_temp_c;
-  const hasArrivalTemp =
-    rawArrivalTemp !== undefined &&
-    rawArrivalTemp !== null &&
-    rawArrivalTemp !== '' &&
-    typeof rawArrivalTemp !== 'boolean';
-  const arrivalTemp = hasArrivalTemp ? Number(rawArrivalTemp) : NaN;
-  if (hasArrivalTemp && (!Number.isFinite(arrivalTemp) || arrivalTemp < -80 || arrivalTemp > 60)) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Nilai suhu kedatangan harus berupa angka valid antara -80.0°C hingga +60.0°C.'
-    );
-  }
-  const boxTempMap = new Map();
-  if (body.box_temps !== undefined) {
-    if (!Array.isArray(body.box_temps) || body.box_temps.length === 0) {
-      return sendError(
-        res,
-        400,
-        'ERR_BAD_REQUEST',
-        'Daftar suhu kotak pendingin harus berisi minimal satu entri yang valid.'
-      );
-    }
-    for (const bt of body.box_temps) {
-      const bId = Number(bt?.box_id);
-      const rawBt = bt?.arrival_temp_c;
-      const numBt = Number(rawBt);
-      const validBt =
-        Number.isInteger(bId) &&
-        bId > 0 &&
-        !boxTempMap.has(bId) &&
-        rawBt !== undefined &&
-        rawBt !== null &&
-        rawBt !== '' &&
-        typeof rawBt !== 'boolean' &&
-        Number.isFinite(numBt) &&
-        numBt >= -80 &&
-        numBt <= 60;
-      if (!validBt) {
-        return sendError(
-          res,
-          400,
-          'ERR_BAD_REQUEST',
-          'Setiap kotak pendingin harus memiliki ID kotak dan nilai suhu kedatangan yang valid (-80°C s.d. +60°C).'
-        );
-      }
-      boxTempMap.set(bId, numBt);
-    }
+  const { error: tempErr, arrivalTemp, boxTempMap } = parseArrivalTempPayload(body);
+  if (tempErr) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', tempErr);
   }
   const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
   const storageLocation = typeof body.storage_location === 'string' && body.storage_location.trim()
@@ -905,20 +859,22 @@ function createBast(req, res) {
   );
 }
 
-function parseAndValidateSchedulePayload(body, existingShipment = null) {
-  const payload = body && typeof body === 'object' ? body : {};
+function hasPresentValue(val) {
+  return val !== undefined && val !== null && val !== '';
+}
 
-  let reqRow = null;
+function trimmedString(val) {
+  return typeof val === 'string' ? val.trim() : '';
+}
+
+function resolveScheduleRequisitionAndWarehouse(payload, existingShipment) {
   const rawReqId = payload.requisition_id;
-  const reqId =
-    rawReqId !== undefined && rawReqId !== null && rawReqId !== ''
-      ? Number(rawReqId)
-      : existingShipment?.requisition_id || null;
-
-  if (rawReqId !== undefined && rawReqId !== null && rawReqId !== '' && (!Number.isInteger(reqId) || reqId <= 0)) {
+  const reqId = hasPresentValue(rawReqId) ? Number(rawReqId) : existingShipment?.requisition_id || null;
+  if (hasPresentValue(rawReqId) && (!Number.isInteger(reqId) || reqId <= 0)) {
     throw new AppError(400, 'ERR_BAD_REQUEST', 'ID pesanan Puskesmas tidak valid.');
   }
 
+  let reqRow = null;
   if (reqId && !existingShipment) {
     reqRow = db
       .prepare(`
@@ -954,7 +910,7 @@ function parseAndValidateSchedulePayload(body, existingShipment = null) {
   const rawWarehouseId = payload.warehouse_id;
   const warehouseId = existingShipment
     ? existingShipment.warehouse_id
-    : rawWarehouseId !== undefined && rawWarehouseId !== null && rawWarehouseId !== ''
+    : hasPresentValue(rawWarehouseId)
       ? Number(rawWarehouseId)
       : reqRow
         ? reqRow.warehouse_id
@@ -971,8 +927,12 @@ function parseAndValidateSchedulePayload(body, existingShipment = null) {
     throw new AppError(400, 'ERR_BAD_REQUEST', `Gudang pengirim harus sesuai dengan pesanan ${reqRow.order_number} (${reqRow.warehouse_name}).`);
   }
 
+  return { reqRow, warehouse };
+}
+
+function resolveScheduleFleetAndDriver(payload, existingShipment) {
   let fleet = null;
-  if (payload.fleet_vehicle_id !== undefined && payload.fleet_vehicle_id !== null && payload.fleet_vehicle_id !== '') {
+  if (hasPresentValue(payload.fleet_vehicle_id)) {
     const fleetId = Number(payload.fleet_vehicle_id);
     if (!Number.isInteger(fleetId) || fleetId <= 0) {
       throw new AppError(400, 'ERR_BAD_REQUEST', 'Pilihan armada kendaraan tidak valid.');
@@ -983,117 +943,90 @@ function parseAndValidateSchedulePayload(body, existingShipment = null) {
     }
   }
 
-  const fleetName =
-    (typeof payload.fleet_name === 'string' && payload.fleet_name.trim()) ||
-    fleet?.name ||
-    existingShipment?.fleet_name ||
-    '';
-  const courierName =
-    (typeof payload.courier_name === 'string' && payload.courier_name.trim()) ||
-    fleet?.default_driver_name ||
-    existingShipment?.courier_name ||
-    '';
-  const vehiclePlate =
-    (typeof payload.vehicle_plate === 'string' && payload.vehicle_plate.trim().toUpperCase()) ||
-    fleet?.vehicle_plate ||
-    existingShipment?.vehicle_plate ||
-    '';
-  const driverPhone =
-    (typeof payload.driver_phone === 'string' && payload.driver_phone.trim()) ||
-    fleet?.default_driver_phone ||
-    existingShipment?.driver_phone ||
-    '';
+  const fleetName = trimmedString(payload.fleet_name) || fleet?.name || existingShipment?.fleet_name || '';
+  const courierName = trimmedString(payload.courier_name) || fleet?.default_driver_name || existingShipment?.courier_name || '';
+  const vehiclePlate = trimmedString(payload.vehicle_plate).toUpperCase() || fleet?.vehicle_plate || existingShipment?.vehicle_plate || '';
+  const driverPhone = trimmedString(payload.driver_phone) || fleet?.default_driver_phone || existingShipment?.driver_phone || '';
 
-  if (!fleetName) {
-    throw new AppError(400, 'ERR_BAD_REQUEST', 'Nama armada kendaraan pendingin wajib dipilih atau diisi.');
-  }
-  if (!courierName) {
-    throw new AppError(400, 'ERR_BAD_REQUEST', 'Nama pengemudi armada wajib diisi.');
-  }
-  if (!vehiclePlate) {
-    throw new AppError(400, 'ERR_BAD_REQUEST', 'Pelat nomor kendaraan armada wajib diisi.');
-  }
+  if (!fleetName) throw new AppError(400, 'ERR_BAD_REQUEST', 'Nama armada kendaraan pendingin wajib dipilih atau diisi.');
+  if (!courierName) throw new AppError(400, 'ERR_BAD_REQUEST', 'Nama pengemudi armada wajib diisi.');
+  if (!vehiclePlate) throw new AppError(400, 'ERR_BAD_REQUEST', 'Pelat nomor kendaraan armada wajib diisi.');
+
   const phoneDigits = driverPhone.replace(/\D/g, '');
   if (!driverPhone || !/^[0-9+\-\s]+$/.test(driverPhone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
     throw new AppError(400, 'ERR_BAD_REQUEST', 'Nomor telepon pengemudi wajib diisi dengan format yang valid (8-15 digit).');
   }
 
-  const departureDt = parseLocalDateTime(String(payload.departure_at || ''));
-  if (!departureDt) {
-    throw new AppError(400, 'ERR_BAD_REQUEST', 'Tanggal dan jam keberangkatan wajib diisi dengan format yang valid.');
-  }
-  const departureAt = formatLocalDateTime(departureDt);
-
   const coolingType =
-    (typeof payload.cooling_type === 'string' && payload.cooling_type.trim()) ||
+    trimmedString(payload.cooling_type) ||
     fleet?.cooling_type ||
     existingShipment?.cooling_type ||
     'Kotak Gel Pendingin (12 Jam)';
 
   const rawCoolingHours = payload.cooling_durability_hours ?? fleet?.cooling_durability_hours;
   const coolingHours =
-    rawCoolingHours !== undefined && rawCoolingHours !== null && rawCoolingHours !== '' && typeof rawCoolingHours !== 'boolean'
-      ? Number(rawCoolingHours)
-      : NaN;
+    hasPresentValue(rawCoolingHours) && typeof rawCoolingHours !== 'boolean' ? Number(rawCoolingHours) : NaN;
   if (!Number.isFinite(coolingHours) || coolingHours <= 0 || coolingHours > 168) {
     throw new AppError(400, 'ERR_BAD_REQUEST', 'Batas ketahanan pendingin harus berupa angka antara 1 hingga 168 jam.');
   }
 
-  const rawStops = Array.isArray(payload.route_stops) ? payload.route_stops : null;
-  const normalizedStops = [];
-  if (rawStops && rawStops.length > 0) {
-    for (let i = 0; i < rawStops.length; i++) {
-      const st = rawStops[i] || {};
-      const facId =
-        st.facility_id !== undefined && st.facility_id !== null && st.facility_id !== ''
-          ? Number(st.facility_id)
-          : null;
-      let facRow = null;
-      if (facId !== null) {
-        if (!Number.isInteger(facId) || facId <= 0) {
-          throw new AppError(400, 'ERR_BAD_REQUEST', `ID Puskesmas pada titik pemberhentian ke-${i + 1} tidak valid.`);
-        }
-        facRow = db.prepare('SELECT * FROM facilities WHERE id = ?').get(facId);
-        if (!facRow) {
-          throw new AppError(404, 'ERR_NOT_FOUND', `Puskesmas #${facId} pada titik pemberhentian ke-${i + 1} tidak ditemukan.`);
-        }
-      }
-      const stopName = (typeof st.stop_name === 'string' && st.stop_name.trim()) || facRow?.name || '';
-      if (!stopName) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', `Nama tujuan pada titik pemberhentian ke-${i + 1} wajib diisi.`);
-      }
-      const stopAddress = (typeof st.stop_address === 'string' && st.stop_address.trim()) || facRow?.address || '';
-      const distKm = st.distance_km !== undefined && st.distance_km !== null && st.distance_km !== '' ? Number(st.distance_km) : 0;
-      if (!Number.isFinite(distKm) || distKm < 0) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', `Jarak rute pada titik ke-${i + 1} tidak valid.`);
-      }
-      const segMinutes =
-        st.segment_minutes !== undefined && st.segment_minutes !== null && st.segment_minutes !== ''
-          ? Number(st.segment_minutes)
-          : null;
-      if (segMinutes !== null && (!Number.isFinite(segMinutes) || segMinutes < 0)) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', `Estimasi waktu tempuh pada titik ke-${i + 1} tidak valid.`);
-      }
-      const stopReqId =
-        st.requisition_id !== undefined && st.requisition_id !== null && st.requisition_id !== ''
-          ? Number(st.requisition_id)
-          : i === 0 && reqRow
-            ? reqRow.id
-            : null;
+  return { fleet, fleetName, courierName, vehiclePlate, driverPhone, coolingType, coolingHours };
+}
 
-      normalizedStops.push({
-        stop_order: i + 1,
-        facility_id: facRow ? facRow.id : null,
-        requisition_id: Number.isInteger(stopReqId) && stopReqId > 0 ? stopReqId : null,
-        stop_name: stopName,
-        stop_address: stopAddress,
-        distance_km: Number(distKm.toFixed(1)),
-        segment_minutes: segMinutes !== null ? Math.round(segMinutes) : null
-      });
+function normalizeScheduleStopItem(st, idx, reqRow) {
+  const facId = hasPresentValue(st.facility_id) ? Number(st.facility_id) : null;
+  let facRow = null;
+  if (facId !== null) {
+    if (!Number.isInteger(facId) || facId <= 0) {
+      throw new AppError(400, 'ERR_BAD_REQUEST', `ID Puskesmas pada titik pemberhentian ke-${idx + 1} tidak valid.`);
     }
-  } else if (reqRow) {
+    facRow = db.prepare('SELECT * FROM facilities WHERE id = ?').get(facId);
+    if (!facRow) {
+      throw new AppError(404, 'ERR_NOT_FOUND', `Puskesmas #${facId} pada titik pemberhentian ke-${idx + 1} tidak ditemukan.`);
+    }
+  }
+
+  const stopName = trimmedString(st.stop_name) || facRow?.name || '';
+  if (!stopName) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', `Nama tujuan pada titik pemberhentian ke-${idx + 1} wajib diisi.`);
+  }
+
+  const distKm = hasPresentValue(st.distance_km) ? Number(st.distance_km) : 0;
+  if (!Number.isFinite(distKm) || distKm < 0) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', `Jarak rute pada titik ke-${idx + 1} tidak valid.`);
+  }
+
+  const segMinutes = hasPresentValue(st.segment_minutes) ? Number(st.segment_minutes) : null;
+  if (segMinutes !== null && (!Number.isFinite(segMinutes) || segMinutes < 0)) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', `Estimasi waktu tempuh pada titik ke-${idx + 1} tidak valid.`);
+  }
+
+  const stopReqId = hasPresentValue(st.requisition_id)
+    ? Number(st.requisition_id)
+    : idx === 0 && reqRow
+      ? reqRow.id
+      : null;
+
+  return {
+    stop_order: idx + 1,
+    facility_id: facRow ? facRow.id : null,
+    requisition_id: Number.isInteger(stopReqId) && stopReqId > 0 ? stopReqId : null,
+    stop_name: stopName,
+    stop_address: trimmedString(st.stop_address) || facRow?.address || '',
+    distance_km: Number(distKm.toFixed(1)),
+    segment_minutes: segMinutes !== null ? Math.round(segMinutes) : null
+  };
+}
+
+function normalizeScheduleStops(payload, reqRow, existingShipment) {
+  const rawStops = Array.isArray(payload.route_stops) ? payload.route_stops : null;
+  if (rawStops && rawStops.length > 0) {
+    return rawStops.map((st, idx) => normalizeScheduleStopItem(st || {}, idx, reqRow));
+  }
+
+  if (reqRow) {
     const defaultDist = Number(payload.route_distance_km || 25);
-    normalizedStops.push({
+    return [{
       stop_order: 1,
       facility_id: reqRow.facility_id,
       requisition_id: reqRow.id,
@@ -1101,10 +1034,12 @@ function parseAndValidateSchedulePayload(body, existingShipment = null) {
       stop_address: reqRow.facility_address || '',
       distance_km: Number.isFinite(defaultDist) && defaultDist >= 0 ? Number(defaultDist.toFixed(1)) : 25,
       segment_minutes: null
-    });
-  } else if (existingShipment && existingShipment.facility_id) {
+    }];
+  }
+
+  if (existingShipment && existingShipment.facility_id) {
     const existingFac = db.prepare('SELECT * FROM facilities WHERE id = ?').get(existingShipment.facility_id);
-    normalizedStops.push({
+    return [{
       stop_order: 1,
       facility_id: existingShipment.facility_id,
       requisition_id: existingShipment.requisition_id || null,
@@ -1112,15 +1047,60 @@ function parseAndValidateSchedulePayload(body, existingShipment = null) {
       stop_address: existingFac?.address || '',
       distance_km: Number(payload.route_distance_km || existingShipment.route_distance_km || 25),
       segment_minutes: null
-    });
-  } else {
-    throw new AppError(400, 'ERR_BAD_REQUEST', 'Minimal satu titik tujuan rute pengiriman wajib dipilih.');
+    }];
   }
 
+  throw new AppError(400, 'ERR_BAD_REQUEST', 'Minimal satu titik tujuan rute pengiriman wajib dipilih.');
+}
+
+function assignStopEtas(normalizedStops, departureDt, travelDurationMinutes, sumStopMinutes) {
+  const hasAllStopSegs = normalizedStops.every((s) => s.segment_minutes !== null && s.segment_minutes > 0);
+  let cumulativeMinutes = 0;
+  for (let i = 0; i < normalizedStops.length; i++) {
+    const s = normalizedStops[i];
+    if (hasAllStopSegs && sumStopMinutes === travelDurationMinutes) {
+      cumulativeMinutes += s.segment_minutes;
+    } else if (hasAllStopSegs && sumStopMinutes > 0) {
+      const runningSegs = normalizedStops.slice(0, i + 1).reduce((a, x) => a + x.segment_minutes, 0);
+      cumulativeMinutes =
+        i === normalizedStops.length - 1
+          ? travelDurationMinutes
+          : Math.round((runningSegs / sumStopMinutes) * travelDurationMinutes);
+    } else {
+      cumulativeMinutes =
+        i === normalizedStops.length - 1
+          ? travelDurationMinutes
+          : Math.round(((i + 1) / normalizedStops.length) * travelDurationMinutes);
+    }
+    s.eta_minutes_from_start = cumulativeMinutes;
+    s.estimated_arrival_at = formatLocalDateTime(new Date(departureDt.getTime() + cumulativeMinutes * 60000));
+  }
+}
+
+function parseAndValidateSchedulePayload(body, existingShipment = null) {
+  const payload = body && typeof body === 'object' ? body : {};
+  const { reqRow, warehouse } = resolveScheduleRequisitionAndWarehouse(payload, existingShipment);
+  const {
+    fleet,
+    fleetName,
+    courierName,
+    vehiclePlate,
+    driverPhone,
+    coolingType,
+    coolingHours
+  } = resolveScheduleFleetAndDriver(payload, existingShipment);
+
+  const departureDt = parseLocalDateTime(String(payload.departure_at || ''));
+  if (!departureDt) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Tanggal dan jam keberangkatan wajib diisi dengan format yang valid.');
+  }
+  const departureAt = formatLocalDateTime(departureDt);
+
+  const normalizedStops = normalizeScheduleStops(payload, reqRow, existingShipment);
   const sumStopMinutes = normalizedStops.reduce((acc, s) => acc + (s.segment_minutes || 0), 0);
   const rawTravelMinutes = payload.travel_duration_minutes;
   let travelDurationMinutes =
-    rawTravelMinutes !== undefined && rawTravelMinutes !== null && rawTravelMinutes !== '' && typeof rawTravelMinutes !== 'boolean'
+    hasPresentValue(rawTravelMinutes) && typeof rawTravelMinutes !== 'boolean'
       ? Number(rawTravelMinutes)
       : sumStopMinutes > 0
         ? sumStopMinutes
@@ -1140,39 +1120,16 @@ function parseAndValidateSchedulePayload(body, existingShipment = null) {
     );
   }
 
-  const hasAllStopSegs = normalizedStops.every((s) => s.segment_minutes !== null && s.segment_minutes > 0);
-  let cumulativeMinutes = 0;
-  for (let i = 0; i < normalizedStops.length; i++) {
-    const s = normalizedStops[i];
-    if (hasAllStopSegs && sumStopMinutes === travelDurationMinutes) {
-      cumulativeMinutes += s.segment_minutes;
-    } else if (hasAllStopSegs && sumStopMinutes > 0) {
-      cumulativeMinutes =
-        i === normalizedStops.length - 1
-          ? travelDurationMinutes
-          : Math.round(((i === 0 ? s.segment_minutes : normalizedStops.slice(0, i + 1).reduce((a, x) => a + x.segment_minutes, 0)) / sumStopMinutes) * travelDurationMinutes);
-    } else {
-      cumulativeMinutes =
-        i === normalizedStops.length - 1
-          ? travelDurationMinutes
-          : Math.round(((i + 1) / normalizedStops.length) * travelDurationMinutes);
-    }
-    s.eta_minutes_from_start = cumulativeMinutes;
-    s.estimated_arrival_at = formatLocalDateTime(new Date(departureDt.getTime() + cumulativeMinutes * 60000));
-  }
+  assignStopEtas(normalizedStops, departureDt, travelDurationMinutes, sumStopMinutes);
 
   const rawTotalDist = payload.route_distance_km;
   const stopsDistSum = normalizedStops.reduce((acc, s) => acc + (s.distance_km || 0), 0);
   const routeDistanceKm =
-    rawTotalDist !== undefined && rawTotalDist !== null && rawTotalDist !== '' && Number.isFinite(Number(rawTotalDist)) && Number(rawTotalDist) >= 0
+    hasPresentValue(rawTotalDist) && Number.isFinite(Number(rawTotalDist)) && Number(rawTotalDist) >= 0
       ? Number(Number(rawTotalDist).toFixed(1))
       : Number(stopsDistSum.toFixed(1));
 
   const targetArrivalAt = formatLocalDateTime(new Date(departureDt.getTime() + travelDurationMinutes * 60000));
-  const etaDate = targetArrivalAt.slice(0, 10);
-  const primaryFacilityId = normalizedStops[0]?.facility_id || reqRow?.facility_id || existingShipment?.facility_id || null;
-  const scheduleNotes = typeof payload.schedule_notes === 'string' ? payload.schedule_notes.trim() : '';
-
   return {
     reqRow,
     warehouse,
@@ -1183,13 +1140,13 @@ function parseAndValidateSchedulePayload(body, existingShipment = null) {
     driverPhone,
     departureAt,
     targetArrivalAt,
-    etaDate,
+    etaDate: targetArrivalAt.slice(0, 10),
     travelDurationMinutes,
     routeDistanceKm,
     coolingType,
     coolingHours,
-    primaryFacilityId,
-    scheduleNotes,
+    primaryFacilityId: normalizedStops[0]?.facility_id || reqRow?.facility_id || existingShipment?.facility_id || null,
+    scheduleNotes: trimmedString(payload.schedule_notes),
     normalizedStops
   };
 }
