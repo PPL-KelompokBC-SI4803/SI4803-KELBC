@@ -1,6 +1,6 @@
 const SIM_CONFIG = {
   API_BASE_URL: (window.__VAXCHAIN_SIM_CONFIG__ && window.__VAXCHAIN_SIM_CONFIG__.API_BASE_URL) || 'http://localhost:3000/api',
-  SIMULATOR_KEY: (window.__VAXCHAIN_SIM_CONFIG__ && window.__VAXCHAIN_SIM_CONFIG__.SIMULATOR_KEY) || 'vaxchain-sim-dev-key-2026'
+  SIMULATOR_KEY: (window.__VAXCHAIN_SIM_CONFIG__ && window.__VAXCHAIN_SIM_CONFIG__.SIMULATOR_KEY) || ''
 };
 
 const state = {

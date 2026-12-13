@@ -3,6 +3,7 @@ import { state } from '../state.js';
 import { escapeHtml, formatDoses, formatDateTimeId, formatDateId, REQUISITION_STATUS_MAP } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
+import { openShipmentScheduleModal } from '../components/shipmentScheduleModal.js';
 
 export async function renderApprovalsView(container) {
   container.innerHTML = '<div class="empty-state">Memuat daftar pesanan Puskesmas...</div>';
@@ -83,6 +84,20 @@ export async function renderApprovalsView(container) {
         if (order) openReviewModal(order, () => renderApprovalsView(container));
       });
     });
+
+    container.querySelectorAll('.btn-schedule-order').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const orderId = Number(btn.dataset.orderId);
+        const order = orders.find((o) => o.id === orderId);
+        if (order) {
+          openShipmentScheduleModal({
+            mode: 'create',
+            requisition: order,
+            onSaved: () => renderApprovalsView(container)
+          });
+        }
+      });
+    });
   } catch (err) {
     container.innerHTML = `<div class="inline-alert danger">${escapeHtml(err.message)}</div>`;
   }
@@ -138,6 +153,10 @@ function renderOrdersTable(list, isPending) {
                       <button type="button" class="btn ${isPending ? 'btn-primary' : 'btn-secondary'} btn-review-order" data-order-id="${o.id}">
                         ${isPending ? 'Periksa &amp; Setujui' : 'Lihat Rincian'}
                       </button>
+                      ${!isPending && o.status === 'disetujui_dinkes' && !o.shipment
+                        ? `<button type="button" class="btn btn-primary btn-schedule-order" data-order-id="${o.id}">Jadwalkan Armada</button>`
+                        : ''
+                      }
                     </div>
                   </td>
                 </tr>

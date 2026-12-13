@@ -5,6 +5,7 @@ const { db, initDb } = require('./config/database');
 const { seedDatabase } = require('./seeders/seed_initial_data');
 const { AppError, sendError } = require('./services/errors');
 const sseHub = require('./services/sseHub');
+const { attachGracefulShutdown } = require('../scripts/serverLifecycle');
 
 const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
@@ -22,10 +23,29 @@ const simulatorRoutes = require('./routes/simulatorRoutes');
 
 const app = express();
 const PORT = parseInt(process.env.BACKEND_PORT || process.env.PORT || '3000', 10);
+app.disable('x-powered-by');
+
+const LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+const EXTRA_ORIGINS = String(process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 
 app.use(
   cors({
-    origin: '*',
+    origin(origin, callback) {
+      if (!origin || LOCAL_ORIGIN_REGEX.test(origin) || EXTRA_ORIGINS.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Simulator-Key']
   })
@@ -89,7 +109,7 @@ app.use('/api', (req, res) => {
 });
 
 // Global Error Handler (handles malformed JSON with 400, AppError with exact status, etc.)
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400 && 'body' in err))) {
     return sendError(
       res,
@@ -143,53 +163,13 @@ function startBackendServer(port = PORT) {
 }
 
 if (require.main === module) {
-  let activeServer = null;
-  let closing = false;
-  const gracefulClose = () => {
-    if (closing) return;
-    closing = true;
-    sseHub.closeAllClients();
-    if (!activeServer) {
-      try {
-        db.close();
-      } catch (_) {}
-      process.exit(0);
-      return;
+  attachGracefulShutdown(() => startBackendServer(PORT), {
+    label: 'Backend',
+    onBeforeExit: () => {
+      sseHub.closeAllClients();
+      db.close();
     }
-    try {
-      if (typeof activeServer.closeAllConnections === 'function') {
-        activeServer.closeAllConnections();
-      }
-    } catch (_) {}
-    activeServer.close(() => {
-      try {
-        db.close();
-      } catch (_) {}
-      process.exit(0);
-    });
-    setTimeout(() => {
-      try {
-        db.close();
-      } catch (_) {}
-      process.exit(0);
-    }, 1000).unref();
-  };
-  process.on('SIGINT', gracefulClose);
-  process.on('SIGTERM', gracefulClose);
-  process.on('SIGBREAK', gracefulClose);
-  process.on('message', (msg) => {
-    if (msg === 'shutdown') gracefulClose();
   });
-
-  startBackendServer(PORT)
-    .then((server) => {
-      activeServer = server;
-      if (closing) gracefulClose();
-    })
-    .catch((err) => {
-      console.error('[Backend Fatal]', err);
-      process.exit(1);
-    });
 }
 
 module.exports = { app, startBackendServer, ensureDatabaseReady };

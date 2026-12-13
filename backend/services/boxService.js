@@ -232,6 +232,54 @@ function getBoxWithMetaByIdOrCode(boxIdOrCode) {
   return db.prepare(query).get(isNum ? Number(boxIdOrCode) : String(boxIdOrCode).trim());
 }
 
+function parseArrivalTempPayload(body = {}) {
+  const rawArrivalTemp = body.arrival_temp_c;
+  const hasArrivalTemp =
+    rawArrivalTemp !== undefined &&
+    rawArrivalTemp !== null &&
+    rawArrivalTemp !== '' &&
+    typeof rawArrivalTemp !== 'boolean';
+  const arrivalTemp = hasArrivalTemp ? Number(rawArrivalTemp) : NaN;
+  if (hasArrivalTemp && (!Number.isFinite(arrivalTemp) || arrivalTemp < -80 || arrivalTemp > 60)) {
+    return {
+      error: 'Nilai suhu kedatangan harus berupa angka valid antara -80.0°C hingga +60.0°C.'
+    };
+  }
+
+  const boxTempMap = new Map();
+  if (body.box_temps !== undefined) {
+    if (!Array.isArray(body.box_temps) || body.box_temps.length === 0) {
+      return {
+        error: 'Daftar suhu kotak pendingin harus berisi minimal satu entri yang valid.'
+      };
+    }
+    for (const bt of body.box_temps) {
+      const bId = Number(bt?.box_id);
+      const rawBt = bt?.arrival_temp_c;
+      const numBt = Number(rawBt);
+      const validBt =
+        Number.isInteger(bId) &&
+        bId > 0 &&
+        !boxTempMap.has(bId) &&
+        rawBt !== undefined &&
+        rawBt !== null &&
+        rawBt !== '' &&
+        typeof rawBt !== 'boolean' &&
+        Number.isFinite(numBt) &&
+        numBt >= -80 &&
+        numBt <= 60;
+      if (!validBt) {
+        return {
+          error: 'Setiap kotak pendingin harus memiliki ID kotak dan nilai suhu kedatangan yang valid (-80°C s.d. +60°C).'
+        };
+      }
+      boxTempMap.set(bId, numBt);
+    }
+  }
+
+  return { error: null, arrivalTemp, boxTempMap };
+}
+
 module.exports = {
   computeSafeRange,
   getActiveBoxItems,
@@ -243,5 +291,6 @@ module.exports = {
   buildRouteDisplay,
   getLocalTodayIso,
   isBatchExpired,
-  assertBoxHealthyForPacking
+  assertBoxHealthyForPacking,
+  parseArrivalTempPayload
 };

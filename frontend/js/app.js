@@ -6,7 +6,6 @@ import { showToast } from './components/toast.js';
 import { closeModal } from './components/modal.js';
 import {
   loadAlarmsAndSyncBanner,
-  renderAlarmBanner,
   setAlarmRefreshCallback
 } from './components/alarmBanner.js';
 import {
@@ -28,6 +27,7 @@ import { renderShipmentsView } from './views/shipments.js';
 import { renderUsersView } from './views/users.js';
 
 let fallbackPollTimerId = null;
+const MOBILE_SIDEBAR_QUERY = window.matchMedia('(max-width: 1080px)');
 
 function renderSidebarAndIdentity() {
   const user = state.user;
@@ -53,29 +53,25 @@ function renderSidebarAndIdentity() {
     navEl.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => {
         navigateToView(btn.dataset.view);
-        closeMobileSidebar();
+        if (isMobileViewport()) closeSidebar();
       });
     });
   }
 
-  const badgeEl = document.getElementById('userIdentityBadge');
   const entityLabel =
     user.warehouse_name ||
     user.facility_name ||
     user.manufacturer_name ||
     user.region_name ||
     'Provinsi Jawa Timur';
-  if (badgeEl) {
-    badgeEl.textContent = `Masuk sebagai: ${ROLE_LABELS[user.role] || user.role} (${user.name})`;
-    badgeEl.title = `${user.name} — ${entityLabel}`;
-  }
+  const roleLabel = ROLE_LABELS[user.role] || user.role;
 
   const footerBox = document.getElementById('sidebarRoleSummary');
   if (footerBox) {
     footerBox.innerHTML = `
-      <div style="font-weight:700;color:#ffffff;">${escapeHtml(user.name)}</div>
-      <div>${escapeHtml(ROLE_LABELS[user.role] || user.role)}</div>
-      <div>${escapeHtml(entityLabel)}</div>
+      <div class="sidebar-role-label">Masuk sebagai:</div>
+      <div class="sidebar-role-primary">${escapeHtml(roleLabel)} (${escapeHtml(user.name)})</div>
+      <div class="sidebar-role-entity">${escapeHtml(entityLabel)}</div>
     `;
   }
 }
@@ -121,14 +117,61 @@ function renderCurrentView() {
   if (view === 'users') return renderUsersView(container);
 }
 
-function openMobileSidebar() {
-  document.getElementById('sidebar')?.classList.add('open');
-  document.getElementById('sidebarBackdrop')?.classList.remove('hidden');
+function isMobileViewport() {
+  return MOBILE_SIDEBAR_QUERY.matches;
 }
 
-function closeMobileSidebar() {
+function syncSidebarAccessibility() {
+  const appShell = document.getElementById('appShell');
+  const sidebar = document.getElementById('sidebar');
+  const toggleBtn = document.getElementById('mobileMenuBtn');
+  if (!appShell || !sidebar) return;
+
+  const isExpanded = isMobileViewport()
+    ? sidebar.classList.contains('open')
+    : !appShell.classList.contains('sidebar-collapsed');
+
+  sidebar.inert = !isExpanded;
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', String(isExpanded));
+    toggleBtn.setAttribute('aria-label', isExpanded ? 'Tutup menu navigasi' : 'Buka menu navigasi');
+  }
+}
+
+function openSidebar() {
+  if (isMobileViewport()) {
+    document.getElementById('sidebar')?.classList.add('open');
+    document.getElementById('sidebarBackdrop')?.classList.remove('hidden');
+  } else {
+    document.getElementById('appShell')?.classList.remove('sidebar-collapsed');
+  }
+  syncSidebarAccessibility();
+}
+
+function closeSidebar() {
+  if (isMobileViewport()) {
+    document.getElementById('sidebar')?.classList.remove('open');
+    document.getElementById('sidebarBackdrop')?.classList.add('hidden');
+  } else {
+    document.getElementById('appShell')?.classList.add('sidebar-collapsed');
+  }
+  syncSidebarAccessibility();
+}
+
+function toggleSidebar() {
+  const isExpanded = isMobileViewport()
+    ? document.getElementById('sidebar')?.classList.contains('open')
+    : !document.getElementById('appShell')?.classList.contains('sidebar-collapsed');
+
+  if (isExpanded) closeSidebar();
+  else openSidebar();
+}
+
+function resetSidebarState() {
+  document.getElementById('appShell')?.classList.remove('sidebar-collapsed');
   document.getElementById('sidebar')?.classList.remove('open');
   document.getElementById('sidebarBackdrop')?.classList.add('hidden');
+  syncSidebarAccessibility();
 }
 
 function showAppShell() {
@@ -188,11 +231,6 @@ function showAuthScreen() {
       el.classList.remove('print-active');
     }
   }
-  const badgeEl = document.getElementById('userIdentityBadge');
-  if (badgeEl) {
-    badgeEl.textContent = '';
-    badgeEl.title = '';
-  }
   const bannerEl = document.getElementById('emergencyAlarmBanner');
   if (bannerEl) {
     bannerEl.innerHTML = '';
@@ -206,6 +244,7 @@ function showAuthScreen() {
   const titleEl = document.getElementById('pageTitle');
   if (titleEl) titleEl.textContent = 'VaxChain ID';
 
+  resetSidebarState();
   document.getElementById('appShell')?.classList.add('hidden');
   document.getElementById('authScreen')?.classList.remove('hidden');
 }
@@ -224,7 +263,9 @@ async function startAuthenticatedSession(user) {
   try {
     const catRes = await apiRequest('/master/catalog');
     state.catalog = catRes.data;
-  } catch (_) {}
+  } catch (_err) {
+    state.catalog = state.catalog || null;
+  }
 
   const hashView = window.location.hash.replace('#', '').trim();
   const pathView = window.location.pathname.replace(/^\/+/, '').trim();
@@ -233,6 +274,7 @@ async function startAuthenticatedSession(user) {
   const initialView = menuConfig.items.some((i) => i.id === requestedView) ? requestedView : menuConfig.home;
 
   showAppShell();
+  resetSidebarState();
   navigateToView(initialView);
   await Promise.all([loadAlarmsAndSyncBanner(), loadNotifications()]);
 
@@ -308,8 +350,24 @@ async function bootstrap() {
   initAuthScreen(startAuthenticatedSession);
 
   document.getElementById('logoutBtn')?.addEventListener('click', handleLogout);
-  document.getElementById('mobileMenuBtn')?.addEventListener('click', openMobileSidebar);
-  document.getElementById('sidebarBackdrop')?.addEventListener('click', closeMobileSidebar);
+  document.getElementById('mobileMenuBtn')?.addEventListener('click', toggleSidebar);
+  document.getElementById('sidebarCloseBtn')?.addEventListener('click', closeSidebar);
+  document.getElementById('sidebarBackdrop')?.addEventListener('click', closeSidebar);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isMobileViewport() && document.getElementById('sidebar')?.classList.contains('open')) {
+      closeSidebar();
+      document.getElementById('mobileMenuBtn')?.focus();
+    }
+  });
+
+  MOBILE_SIDEBAR_QUERY.addEventListener('change', () => {
+    if (!isMobileViewport()) {
+      document.getElementById('sidebar')?.classList.remove('open');
+      document.getElementById('sidebarBackdrop')?.classList.add('hidden');
+    }
+    syncSidebarAccessibility();
+  });
 
   const searchInput = document.getElementById('globalSearchInput');
   let searchTimer = null;

@@ -1,6 +1,7 @@
+const { getRuntimeSecret } = require('../config/runtimeSecrets');
 const { sendError } = require('../services/errors');
 
-const SIMULATOR_API_KEY = process.env.SIMULATOR_API_KEY || 'vaxchain-sim-dev-key-2026';
+const SIMULATOR_API_KEY = getRuntimeSecret('SIMULATOR_API_KEY', { sharedDev: true });
 
 function simulatorAuth(req, res, next) {
   const providedKey = req.headers['x-simulator-key'];

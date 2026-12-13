@@ -53,11 +53,13 @@ const ALL_TABLES_DROP_ORDER = [
   'temperature_alarms',
   'temperature_logs',
   'bast_records',
+  'shipment_route_stops',
   'shipment_boxes',
   'requisition_allocations',
   'box_items',
   'cold_boxes',
   'shipments',
+  'fleet_vehicles',
   'requisition_items',
   'requisitions',
   'batches',
@@ -278,6 +280,19 @@ function createSchema() {
       allocated_doses INTEGER NOT NULL DEFAULT 0
     );
 
+    CREATE TABLE IF NOT EXISTS fleet_vehicles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code VARCHAR(32) NOT NULL UNIQUE,
+      name VARCHAR(120) NOT NULL,
+      vehicle_plate VARCHAR(32) NOT NULL,
+      default_driver_name VARCHAR(120) NOT NULL,
+      default_driver_phone VARCHAR(32) NOT NULL,
+      cooling_type VARCHAR(80) NOT NULL DEFAULT 'Kotak Gel Pendingin (12 Jam)',
+      cooling_durability_hours REAL NOT NULL DEFAULT 12.0,
+      warehouse_id INTEGER REFERENCES warehouses(id),
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
     CREATE TABLE IF NOT EXISTS shipments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       shipment_code VARCHAR(40) NOT NULL UNIQUE,
@@ -289,16 +304,39 @@ function createSchema() {
       manufacturer_id INTEGER REFERENCES manufacturers(id),
       warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
       facility_id INTEGER REFERENCES facilities(id),
+      fleet_vehicle_id INTEGER REFERENCES fleet_vehicles(id),
+      fleet_name VARCHAR(120),
       courier_name VARCHAR(120) NOT NULL,
       vehicle_plate VARCHAR(32) NOT NULL,
       driver_phone VARCHAR(32) NOT NULL,
       status VARCHAR(32) NOT NULL DEFAULT 'siap_kirim',
+      departure_at DATETIME,
       dispatched_at DATETIME,
       eta_date TEXT NOT NULL,
       eta_time TEXT,
+      target_arrival_at DATETIME,
+      travel_duration_minutes INTEGER,
+      route_distance_km REAL,
+      cooling_type VARCHAR(80),
+      cooling_durability_hours REAL,
+      schedule_notes TEXT,
       arrived_at DATETIME,
       created_by_user_id INTEGER NOT NULL REFERENCES users(id),
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS shipment_route_stops (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      shipment_id INTEGER NOT NULL REFERENCES shipments(id) ON DELETE CASCADE,
+      stop_order INTEGER NOT NULL,
+      facility_id INTEGER REFERENCES facilities(id),
+      requisition_id INTEGER REFERENCES requisitions(id),
+      stop_name VARCHAR(150) NOT NULL,
+      stop_address TEXT,
+      distance_km REAL NOT NULL DEFAULT 0,
+      eta_minutes_from_start INTEGER NOT NULL DEFAULT 0,
+      estimated_arrival_at DATETIME,
+      status VARCHAR(24) NOT NULL DEFAULT 'terjadwal'
     );
 
     CREATE TABLE IF NOT EXISTS cold_boxes (
@@ -520,9 +558,53 @@ function ensurePbi18Columns() {
   }
 }
 
+function ensurePbi13Columns() {
+  const shipmentColumns = db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name);
+  const missingCols = [
+    ['fleet_vehicle_id', 'INTEGER REFERENCES fleet_vehicles(id)'],
+    ['fleet_name', 'VARCHAR(120)'],
+    ['departure_at', 'DATETIME'],
+    ['target_arrival_at', 'DATETIME'],
+    ['travel_duration_minutes', 'INTEGER'],
+    ['route_distance_km', 'REAL'],
+    ['cooling_type', 'VARCHAR(80)'],
+    ['cooling_durability_hours', 'REAL'],
+    ['schedule_notes', 'TEXT']
+  ];
+  for (const [colName, colType] of missingCols) {
+    if (!shipmentColumns.includes(colName)) {
+      db.exec(`ALTER TABLE shipments ADD COLUMN ${colName} ${colType}`);
+    }
+  }
+}
+
+function ensurePbi13FleetSeed() {
+  const fleetCount = db.prepare('SELECT COUNT(*) AS cnt FROM fleet_vehicles').get().cnt;
+  if (fleetCount > 0) return;
+
+  const warehouseIds = new Set(db.prepare('SELECT id FROM warehouses').all().map((w) => w.id));
+  const defaults = [
+    [1, 'ARM-SBY-01', 'Truk Pendingin Box 01', 'L 8821 AB', 'Agus Setiawan', '081234560099', 'Pendingin Aktif Kendaraan (24 Jam)', 24.0, 1],
+    [2, 'ARM-SBY-02', 'Truk Pendingin Box 02', 'L 9045 CD', 'Slamet Riyadi', '081234560122', 'Kotak Gel Pendingin (12 Jam)', 12.0, 1],
+    [3, 'ARM-MLG-01', 'Mobil Vaksin Lapangan 01', 'N 9124 AB', 'Bambang Sutrisno', '081234567801', 'Kotak Gel Pendingin (12 Jam)', 12.0, 2],
+    [4, 'ARM-JBR-01', 'Mobil Vaksin Lapangan 02', 'P 8812 CD', 'Eko Prasetyo', '081234567802', 'Kotak Es Pasif (8 Jam)', 8.0, 3]
+  ];
+  const insertFleet = db.prepare(`
+    INSERT OR IGNORE INTO fleet_vehicles (
+      id, code, name, vehicle_plate, default_driver_name, default_driver_phone,
+      cooling_type, cooling_durability_hours, warehouse_id, is_active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `);
+  for (const row of defaults) {
+    if (warehouseIds.has(row[8])) {
+      insertFleet.run(...row);
+    }
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
-    console.log('[Database] Resetting/migrating to 22-table production schema...');
+    console.log('[Database] Resetting/migrating to 24-table production schema...');
     dropAllTables();
   }
   createSchema();
@@ -531,6 +613,8 @@ function initDb({ forceReset = false } = {}) {
   ensurePbi11Columns();
   ensurePbi17Columns();
   ensurePbi18Columns();
+  ensurePbi13Columns();
+  ensurePbi13FleetSeed();
 }
 
 module.exports = {

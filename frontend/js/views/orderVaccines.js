@@ -11,7 +11,12 @@ import {
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { printBastDocument } from '../components/bastPrint.js';
+import {
+  printBastDocument,
+  resolveInitialBoxTemp,
+  bindArrivalTempWarning,
+  collectArrivalTemps
+} from '../components/bastPrint.js';
 
 let activeOrderTab = 'catalog';
 let orderViewRenderSeq = 0;
@@ -533,7 +538,7 @@ function renderTrackOrders(host, orders, refreshFn) {
       const isRejectedOrQuar = o.status === 'ditolak' || o.status === 'terkarantina_pengiriman';
       const boxes = o.shipment?.boxes || [];
       const canReceiveBast =
-        o.shipment && ['dalam_perjalanan', 'tiba'].includes(o.shipment.status);
+        o.shipment && ['dalam_perjalanan', 'terlambat', 'tiba'].includes(o.shipment.status);
 
       return `
         <div class="card">
@@ -638,24 +643,6 @@ function renderTrackOrders(host, orders, refreshFn) {
       }
     });
   });
-}
-
-function resolveInitialBoxTemp(box, defaultFallback = 4.5) {
-  const raw = box?.current_temp_c;
-  if (raw !== null && raw !== undefined && raw !== '' && typeof raw !== 'boolean' && Number.isFinite(Number(raw))) {
-    return Number(raw);
-  }
-  if (box && Number.isFinite(Number(box.min_safe_temp_c)) && Number.isFinite(Number(box.max_safe_temp_c))) {
-    return Number(((Number(box.min_safe_temp_c) + Number(box.max_safe_temp_c)) / 2).toFixed(1));
-  }
-  return defaultFallback;
-}
-
-function parseStrictTempInput(rawVal) {
-  const s = String(rawVal ?? '').trim();
-  if (!s) return NaN;
-  const n = Number(s);
-  return Number.isFinite(n) && n >= -80 && n <= 60 ? n : NaN;
 }
 
 async function openBastModalFromTrack(shipmentId, refreshFn) {
@@ -790,57 +777,18 @@ async function openBastModalFromTrack(shipmentId, refreshFn) {
         <button type="button" id="bastConfirmBtn" class="btn btn-primary">Konfirmasi Terima &amp; Cetak Bukti</button>
       `,
       onMount: () => {
-        const warnEl = document.getElementById('trackBastTempWarn');
-        function updateTempWarn() {
-          if (!warnEl) return;
-          const badBoxes = [];
-          document.querySelectorAll('.track-bast-box-temp').forEach((inp) => {
-            const val = parseStrictTempInput(inp.value);
-            const minT = Number(inp.dataset.minTemp);
-            const maxT = Number(inp.dataset.maxTemp);
-            if (Number.isFinite(val) && (val < minT || val > maxT)) {
-              badBoxes.push(`${inp.dataset.boxCode || 'Kotak'} (${formatTemp(val)} di luar ${formatTemp(minT)} s.d. ${formatTemp(maxT)})`);
-            }
-          });
-          if (badBoxes.length > 0) {
-            warnEl.classList.remove('hidden');
-            warnEl.textContent = `Suhu di luar batas aman pada: ${badBoxes.join('; ')}. Pilih kondisi "Suhu Bermasalah (Karantina)" untuk mengkarantina kiriman.`;
-          } else {
-            warnEl.classList.add('hidden');
-            warnEl.textContent = '';
-          }
-        }
-        updateTempWarn();
-        document.querySelectorAll('.track-bast-box-temp').forEach((inp) => {
-          inp.addEventListener('input', updateTempWarn);
-        });
+        bindArrivalTempWarning(
+          '.track-bast-box-temp',
+          'trackBastTempWarn',
+          'Pilih kondisi "Suhu Bermasalah (Karantina)" untuk mengkarantina kiriman.'
+        );
 
         document.getElementById('bastCancelBtn')?.addEventListener('click', closeModal);
         document.getElementById('bastConfirmBtn')?.addEventListener('click', async () => {
-          const boxInputs = Array.from(document.querySelectorAll('.track-bast-box-temp'));
-          let boxTemps = null;
-          let singleTemp = null;
-
-          if (boxInputs.length > 0) {
-            boxTemps = [];
-            for (const inp of boxInputs) {
-              const val = parseStrictTempInput(inp.value);
-              if (!Number.isFinite(val)) {
-                showToast(
-                  'Suhu Wajib Diisi',
-                  `Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C) untuk kotak ${inp.dataset.boxCode || ''}.`.trim(),
-                  'peringatan'
-                );
-                return;
-              }
-              boxTemps.push({ box_id: Number(inp.dataset.boxId), arrival_temp_c: val });
-            }
-          } else {
-            singleTemp = parseStrictTempInput(document.getElementById('bastArrivalTemp')?.value);
-            if (!Number.isFinite(singleTemp)) {
-              showToast('Suhu Wajib Diisi', 'Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C).', 'peringatan');
-              return;
-            }
+          const { boxTemps, singleTemp, errorMessage } = collectArrivalTemps('.track-bast-box-temp', 'bastArrivalTemp');
+          if (errorMessage) {
+            showToast('Suhu Wajib Diisi', errorMessage, 'peringatan');
+            return;
           }
 
           const payload = {

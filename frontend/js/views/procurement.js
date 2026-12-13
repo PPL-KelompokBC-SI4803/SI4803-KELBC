@@ -7,11 +7,18 @@ import {
   formatDateTimeId,
   formatTemp,
   getTodayIso,
-  PO_STATUS_MAP
+  PO_STATUS_MAP,
+  pickUniqueCourierAssignment,
+  getUsedFleetSets
 } from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
-import { printBastDocument } from '../components/bastPrint.js';
+import {
+  printBastDocument,
+  resolveInitialBoxTemp,
+  bindArrivalTempWarning,
+  collectArrivalTemps
+} from '../components/bastPrint.js';
 import { buildPoDocumentHtml, printPoDocument } from '../components/poPrint.js';
 import { printSuratJalanDocument } from '../components/suratJalanPrint.js';
 
@@ -19,12 +26,14 @@ export async function renderProcurementView(container) {
   container.innerHTML = '<div class="empty-state">Memuat daftar pesanan ke pabrik...</div>';
 
   try {
-    const [poRes, boxesRes] = await Promise.all([
+    const [poRes, boxesRes, shipsRes] = await Promise.all([
       apiRequest('/purchase-orders'),
-      state.user?.role === 'produsen' ? apiRequest('/cold-boxes') : Promise.resolve({ data: [] })
+      state.user?.role === 'produsen' ? apiRequest('/cold-boxes') : Promise.resolve({ data: [] }),
+      state.user?.role === 'produsen' ? apiRequest('/shipments').catch(() => ({ data: [] })) : Promise.resolve({ data: [] })
     ]);
     const orders = poRes.data || [];
     const mfgBoxes = boxesRes.data || [];
+    const existingShipments = shipsRes?.data || [];
     const role = state.user?.role;
     const q = state.searchQuery.trim().toLowerCase();
 
@@ -171,7 +180,7 @@ export async function renderProcurementView(container) {
     container.querySelectorAll('.btn-open-po-detail').forEach((btn) => {
       btn.addEventListener('click', () => {
         const po = orders.find((o) => o.id === Number(btn.dataset.poId));
-        if (po) openPoDetailModal(po, mfgBoxes, () => renderProcurementView(container));
+        if (po) openPoDetailModal(po, mfgBoxes, existingShipments, () => renderProcurementView(container));
       });
     });
 
@@ -397,7 +406,11 @@ function openCreatePoModal(refreshFn) {
   });
 }
 
-function openPoDetailModal(po, mfgBoxes, refreshFn) {
+function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
+  if (typeof existingShipments === 'function') {
+    refreshFn = existingShipments;
+    existingShipments = [];
+  }
   const isProdusen = state.user?.role === 'produsen';
   const canValidate = isProdusen && po.status === 'menunggu_konfirmasi';
   const canDispatch = isProdusen && ['diproses_pabrik', 'siap_kirim'].includes(po.status);
@@ -405,6 +418,11 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
   const readyBoxes = (mfgBoxes || []).filter((b) => b.custody_type === 'manufacturer' && b.health_status === 'normal');
   const defaultReadyDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const defaultEtaDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const assignedCourier = pickUniqueCourierAssignment(existingShipments || [], {
+    type: 'produsen',
+    manufacturerId: po.manufacturer_id
+  });
+  const { usedCouriers, usedPlates } = getUsedFleetSets(existingShipments || []);
 
   let actionSectionHtml = '';
   if (canValidate) {
@@ -510,29 +528,34 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
           </div>
         </div>
 
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;">
+          <span class="stat-hint" style="margin-top:0;">Pengantar &amp; pelat kendaraan dipilih otomatis agar berbeda tiap pengiriman.</span>
+          <button type="button" id="poDispNextCourierBtn" class="btn btn-secondary">Ganti Armada</button>
+        </div>
+        <div id="poDispDupWarn" class="inline-alert danger hidden" style="margin-top:8px;"></div>
         <div class="form-row-2" style="margin-top:8px;">
           <div class="form-group">
             <label for="poDispCourier" class="form-label">Nama Pengantar</label>
-            <input type="text" id="poDispCourier" class="form-control" value="Armada Khusus Rantai Dingin" required />
+            <input type="text" id="poDispCourier" class="form-control" value="${escapeHtml(assignedCourier.courier_name)}" required />
           </div>
           <div class="form-group">
             <label for="poDispPlate" class="form-label">Pelat Nomor Kendaraan</label>
-            <input type="text" id="poDispPlate" class="form-control" value="D 9045 XY" required />
+            <input type="text" id="poDispPlate" class="form-control" value="${escapeHtml(assignedCourier.vehicle_plate)}" required />
           </div>
         </div>
-        <div class="form-group" style="margin-top:8px;">
-          <label for="poDispPhone" class="form-label">Nomor Telepon Pengantar</label>
-          <input type="text" id="poDispPhone" class="form-control" value="081200008899" required />
-        </div>
         <div class="form-row-2" style="margin-top:8px;">
+          <div class="form-group">
+            <label for="poDispPhone" class="form-label">Nomor Telepon Pengantar</label>
+            <input type="text" id="poDispPhone" class="form-control" value="${escapeHtml(assignedCourier.driver_phone)}" required />
+          </div>
           <div class="form-group">
             <label for="poDispEta" class="form-label">Perkiraan Tanggal Tiba</label>
             <input type="date" id="poDispEta" class="form-control" value="${defaultEtaDate}" required />
           </div>
-          <div class="form-group">
-            <label for="poDispEtaTime" class="form-label">Perkiraan Jam Tiba (WIB)</label>
-            <input type="time" id="poDispEtaTime" class="form-control" value="09:00" />
-          </div>
+        </div>
+        <div class="form-group" style="margin-top:8px;">
+          <label for="poDispEtaTime" class="form-label">Perkiraan Jam Tiba (WIB)</label>
+          <input type="time" id="poDispEtaTime" class="form-control" value="09:00" />
         </div>
       </div>
     `;
@@ -726,6 +749,49 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
         sel.addEventListener('change', updatePoDispCompatBanner);
       });
 
+      const poCourierInp = document.getElementById('poDispCourier');
+      const poPlateInp = document.getElementById('poDispPlate');
+      const poPhoneInp = document.getElementById('poDispPhone');
+      const poDupWarnEl = document.getElementById('poDispDupWarn');
+      const poVirtualUsed = [...(existingShipments || [])];
+
+      const updatePoFleetDupWarn = () => {
+        if (!poDupWarnEl) return;
+        const curName = (poCourierInp?.value || '').trim().toLowerCase();
+        const curPlate = (poPlateInp?.value || '').trim().toUpperCase();
+        const dupReasons = [];
+        if (curName && usedCouriers.has(curName)) dupReasons.push('Nama pengantar sudah dipakai pengiriman lain');
+        if (curPlate && usedPlates.has(curPlate)) dupReasons.push(`Pelat ${curPlate} sudah dipakai pengiriman lain`);
+        if (dupReasons.length > 0) {
+          poDupWarnEl.classList.remove('hidden');
+          poDupWarnEl.textContent = `Peringatan: ${dupReasons.join(' & ')}. Klik "Ganti Armada" agar tetap unik.`;
+        } else {
+          poDupWarnEl.classList.add('hidden');
+          poDupWarnEl.textContent = '';
+        }
+      };
+      poCourierInp?.addEventListener('input', updatePoFleetDupWarn);
+      poPlateInp?.addEventListener('input', updatePoFleetDupWarn);
+      updatePoFleetDupWarn();
+
+      document.getElementById('poDispNextCourierBtn')?.addEventListener('click', () => {
+        if (poCourierInp?.value.trim() || poPlateInp?.value.trim()) {
+          poVirtualUsed.push({
+            status: 'dalam_perjalanan',
+            courier_name: poCourierInp?.value.trim(),
+            vehicle_plate: poPlateInp?.value.trim()
+          });
+        }
+        const next = pickUniqueCourierAssignment(poVirtualUsed, {
+          type: 'produsen',
+          manufacturerId: po.manufacturer_id
+        });
+        if (poCourierInp) poCourierInp.value = next.courier_name;
+        if (poPlateInp) poPlateInp.value = next.vehicle_plate;
+        if (poPhoneInp) poPhoneInp.value = next.driver_phone;
+        updatePoFleetDupWarn();
+      });
+
       document.getElementById('poDispSubmitBtn')?.addEventListener('click', async () => {
         const altCodeSuffix = `${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 90 + 10)}`;
         const items = (po.items || []).map((i) => {
@@ -780,24 +846,6 @@ function openPoDetailModal(po, mfgBoxes, refreshFn) {
   });
 }
 
-function resolveInitialBoxTemp(box, defaultFallback = 4.2) {
-  const raw = box?.current_temp_c;
-  if (raw !== null && raw !== undefined && raw !== '' && typeof raw !== 'boolean' && Number.isFinite(Number(raw))) {
-    return Number(raw);
-  }
-  if (box && Number.isFinite(Number(box.min_safe_temp_c)) && Number.isFinite(Number(box.max_safe_temp_c))) {
-    return Number(((Number(box.min_safe_temp_c) + Number(box.max_safe_temp_c)) / 2).toFixed(1));
-  }
-  return defaultFallback;
-}
-
-function parseStrictTempInput(rawVal) {
-  const s = String(rawVal ?? '').trim();
-  if (!s) return NaN;
-  const n = Number(s);
-  return Number.isFinite(n) && n >= -80 && n <= 60 ? n : NaN;
-}
-
 function openReceivePoModal(po, refreshFn) {
   const boxes = po.shipment?.boxes || [];
   const items = po.items || [];
@@ -815,7 +863,7 @@ function openReceivePoModal(po, refreshFn) {
               .map((b, idx) => {
                 const minS = Number(b.min_safe_temp_c ?? 2.0);
                 const maxS = Number(b.max_safe_temp_c ?? 8.0);
-                const defVal = resolveInitialBoxTemp(b);
+                const defVal = resolveInitialBoxTemp(b, 4.2);
                 const boxItemsDesc = (b.items || [])
                   .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
                   .join(', ');
@@ -871,7 +919,7 @@ function openReceivePoModal(po, refreshFn) {
                 data-min-temp="${Number(boxes[0].min_safe_temp_c ?? 2.0)}"
                 data-max-temp="${Number(boxes[0].max_safe_temp_c ?? 8.0)}"
                 step="0.1"
-                value="${resolveInitialBoxTemp(boxes[0])}"
+                value="${resolveInitialBoxTemp(boxes[0], 4.2)}"
                 required
               />
               ${(boxes[0].items || []).length > 0
@@ -941,57 +989,18 @@ function openReceivePoModal(po, refreshFn) {
       <button type="button" id="recPoSubmitBtn" class="btn btn-primary">Konfirmasi Terima &amp; Simpan Stok</button>
     `,
     onMount: () => {
-      const warnEl = document.getElementById('recPoTempWarn');
-      function updateTempWarn() {
-        if (!warnEl) return;
-        const badBoxes = [];
-        document.querySelectorAll('.rec-po-box-temp').forEach((inp) => {
-          const val = parseStrictTempInput(inp.value);
-          const minT = Number(inp.dataset.minTemp);
-          const maxT = Number(inp.dataset.maxTemp);
-          if (Number.isFinite(val) && (val < minT || val > maxT)) {
-            badBoxes.push(`${inp.dataset.boxCode || 'Kotak'} (${formatTemp(val)} di luar ${formatTemp(minT)} s.d. ${formatTemp(maxT)})`);
-          }
-        });
-        if (badBoxes.length > 0) {
-          warnEl.classList.remove('hidden');
-          warnEl.textContent = `Suhu di luar batas aman pada: ${badBoxes.join('; ')}. Pilih kondisi "Suhu Bermasalah (Karantina)" sebelum menyimpan.`;
-        } else {
-          warnEl.classList.add('hidden');
-          warnEl.textContent = '';
-        }
-      }
-      updateTempWarn();
-      document.querySelectorAll('.rec-po-box-temp').forEach((inp) => {
-        inp.addEventListener('input', updateTempWarn);
-      });
+      bindArrivalTempWarning(
+        '.rec-po-box-temp',
+        'recPoTempWarn',
+        'Pilih kondisi "Suhu Bermasalah (Karantina)" sebelum menyimpan.'
+      );
 
       document.getElementById('recPoCancelBtn')?.addEventListener('click', closeModal);
       document.getElementById('recPoSubmitBtn')?.addEventListener('click', async () => {
-        const boxInputs = Array.from(document.querySelectorAll('.rec-po-box-temp'));
-        let boxTemps = null;
-        let singleTemp = null;
-
-        if (boxInputs.length > 0) {
-          boxTemps = [];
-          for (const inp of boxInputs) {
-            const val = parseStrictTempInput(inp.value);
-            if (!Number.isFinite(val)) {
-              showToast(
-                'Suhu Wajib Diisi',
-                `Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C) untuk kotak ${inp.dataset.boxCode || ''}.`.trim(),
-                'peringatan'
-              );
-              return;
-            }
-            boxTemps.push({ box_id: Number(inp.dataset.boxId), arrival_temp_c: val });
-          }
-        } else {
-          singleTemp = parseStrictTempInput(document.getElementById('recPoTemp')?.value);
-          if (!Number.isFinite(singleTemp)) {
-            showToast('Suhu Wajib Diisi', 'Masukkan suhu kedatangan yang valid (-80°C s.d. +60°C).', 'peringatan');
-            return;
-          }
+        const { boxTemps, singleTemp, errorMessage } = collectArrivalTemps('.rec-po-box-temp', 'recPoTemp');
+        if (errorMessage) {
+          showToast('Suhu Wajib Diisi', errorMessage, 'peringatan');
+          return;
         }
 
         const storageLocation = document.getElementById('recPoLocation').value.trim();
@@ -1018,7 +1027,9 @@ function openReceivePoModal(po, refreshFn) {
             try {
               const sRes = await apiRequest(`/shipments/${po.shipment.id}`);
               hydratedShipment = sRes.data;
-            } catch (_) {}
+            } catch (_err) {
+              hydratedShipment = null;
+            }
           }
           closeModal();
           showToast('Penerimaan Pabrik Dicatat', res.message, res.data?.quarantined ? 'peringatan' : 'sukses');

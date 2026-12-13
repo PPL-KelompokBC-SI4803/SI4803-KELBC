@@ -1,7 +1,13 @@
 const { spawn, execFileSync } = require('child_process');
 const path = require('path');
+const { getRuntimeSecret } = require('../backend/config/runtimeSecrets');
 
 const ROOT = path.resolve(__dirname, '..');
+const sharedEnv = {
+  ...process.env,
+  JWT_SECRET: getRuntimeSecret('JWT_SECRET', { sharedDev: true }),
+  SIMULATOR_API_KEY: getRuntimeSecret('SIMULATOR_API_KEY', { sharedDev: true })
+};
 
 const services = [
   { name: 'BACKEND', script: path.join(ROOT, 'backend', 'server.js'), color: '\x1b[36m' },
@@ -22,11 +28,15 @@ function forceKillSync() {
     if (!isChildAlive(c)) continue;
     try {
       c.kill();
-    } catch (_) {}
+    } catch (_err) {
+      void _err;
+    }
     if (process.platform === 'win32' && c.pid) {
       try {
         execFileSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch (_) {}
+      } catch (_err) {
+        void _err;
+      }
     }
   }
 }
@@ -51,10 +61,12 @@ function shutdown(exitCode = 0) {
           } else {
             c.kill();
           }
-        } catch (_) {
+        } catch (_err) {
           try {
             c.kill();
-          } catch (_) {}
+          } catch (_killErr) {
+            void _killErr;
+          }
         }
       })
   );
@@ -75,7 +87,7 @@ function shutdown(exitCode = 0) {
 for (const svc of services) {
   const child = spawn(process.execPath, [svc.script], {
     cwd: ROOT,
-    env: process.env,
+    env: sharedEnv,
     stdio: ['ignore', 'pipe', 'pipe', 'ipc']
   });
 

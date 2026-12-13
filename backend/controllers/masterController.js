@@ -50,6 +50,16 @@ function getCatalog(req, res) {
     `)
     .all();
 
+  const fleets = db
+    .prepare(`
+      SELECT fv.*, w.name AS warehouse_name, w.code AS warehouse_code
+      FROM fleet_vehicles fv
+      LEFT JOIN warehouses w ON fv.warehouse_id = w.id
+      WHERE fv.is_active = 1
+      ORDER BY fv.id ASC
+    `)
+    .all();
+
   let warehouseStock = [];
   if (user.role === 'puskesmas' && user.default_warehouse_id) {
     warehouseStock = db
@@ -86,6 +96,7 @@ function getCatalog(req, res) {
     facilities,
     manufacturers,
     vaccines,
+    fleets,
     warehouse_stock: warehouseStock
   });
 }
@@ -98,7 +109,7 @@ function getOverview(req, res) {
     .prepare("SELECT COUNT(*) AS cnt FROM temperature_alarms WHERE status IN ('aktif', 'diketahui')")
     .get().cnt;
   const inTransitShipments = db
-    .prepare("SELECT COUNT(*) AS cnt FROM shipments WHERE status IN ('siap_kirim', 'dalam_perjalanan', 'tiba')")
+    .prepare("SELECT COUNT(*) AS cnt FROM shipments WHERE status IN ('siap_kirim', 'dalam_perjalanan', 'terlambat', 'tiba')")
     .get().cnt;
   const pendingUsers = db
     .prepare("SELECT COUNT(*) AS cnt FROM users WHERE status = 'pending'")

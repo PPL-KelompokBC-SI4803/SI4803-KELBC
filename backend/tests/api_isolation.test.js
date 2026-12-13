@@ -2050,7 +2050,7 @@ async function run() {
         SELECT COUNT(*) AS count FROM sqlite_master
         WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
       `).get().count;
-      assert.equal(coreTableCount, 22);
+      assert.equal(coreTableCount, 24);
 
       const warehouse = db.prepare(`
         SELECT warehouse_id FROM users
@@ -2442,6 +2442,195 @@ async function run() {
       assert.equal(ovMlgAfter.reserved_doses, ovMlgBefore.reserved_doses);
       assert.equal(ovMlgAfter.used_doses, ovMlgBefore.used_doses + 1500);
       assert.equal(ovMlgAfter.remaining_capacity_doses, ovMlgBefore.remaining_capacity_doses - 1500);
+    });
+
+    // 20. PBI 13 (PPLBC-13): Delivery Scheduling, Fleet Assignment, Multi-Drop Route & Cooling Durability
+    await test('PBI 13: Dinkes schedule creation, RBAC guard, cooling capacity check, multi-drop visibility & pack merge', async () => {
+      const cat = await api('GET', '/master/catalog', null, tokens.dinkes1);
+      assert.equal(cat.status, 200);
+      assert.ok(Array.isArray(cat.body.data.fleets) && cat.body.data.fleets.length >= 4);
+
+      // Create and approve a Surabaya requisition for Wonokromo (facility_id = 1)
+      const pbi13OrdRes = await api('POST', '/requisitions', {
+        urgency: 'mendesak',
+        notes: 'Pesanan uji jadwal pengiriman PBI 13',
+        items: [{ vaccine_id: 1, requested_doses: 200 }]
+      }, tokens.pkmWnk);
+      assert.equal(pbi13OrdRes.status, 201);
+      const ordId = pbi13OrdRes.body.data.id;
+      const ordItemId = pbi13OrdRes.body.data.items[0].id;
+
+      const appRes = await api('PATCH', `/requisitions/${ordId}/review`, { decision: 'approve' }, tokens.dinkes1);
+      assert.equal(appRes.status, 200);
+
+      // Non-dinkes cannot call POST /shipments/schedule -> 403
+      const gudangSchedFail = await api('POST', '/shipments/schedule', {
+        warehouse_id: 1,
+        requisition_id: ordId,
+        fleet_vehicle_id: 1,
+        departure_at: '2026-12-07 08:00',
+        travel_duration_minutes: 90,
+        cooling_durability_hours: 12,
+        route_stops: [{ facility_id: 1, distance_km: 20, segment_minutes: 90 }]
+      }, tokens.gudangSby);
+      assert.equal(gudangSchedFail.status, 403);
+
+      // Exceeding cooling durability -> 422 ERR_COOLING_CAPACITY_EXCEEDED
+      const exceedCooling = await api('POST', '/shipments/schedule', {
+        warehouse_id: 1,
+        requisition_id: ordId,
+        fleet_vehicle_id: 4,
+        departure_at: '2026-12-07 08:00',
+        travel_duration_minutes: 540,
+        cooling_durability_hours: 8,
+        route_stops: [{ facility_id: 1, distance_km: 150, segment_minutes: 540 }]
+      }, tokens.dinkes1);
+      assert.equal(exceedCooling.status, 422);
+      assert.equal(exceedCooling.body.error_code, 'ERR_COOLING_CAPACITY_EXCEEDED');
+
+      // Valid multi-drop schedule (Wonokromo -> Tambaksari) with 12-hour cooler & 135-min travel
+      const schedOk = await api('POST', '/shipments/schedule', {
+        warehouse_id: 1,
+        requisition_id: ordId,
+        fleet_vehicle_id: 2,
+        departure_at: '2026-12-07 08:00',
+        travel_duration_minutes: 135,
+        cooling_type: 'Kotak Gel Pendingin (12 Jam)',
+        cooling_durability_hours: 12,
+        schedule_notes: 'Rute Surabaya Selatan lalu Surabaya Timur',
+        route_stops: [
+          { facility_id: 1, requisition_id: ordId, distance_km: 18.5, segment_minutes: 75 },
+          { facility_id: 2, distance_km: 14.0, segment_minutes: 60 }
+        ]
+      }, tokens.dinkes1);
+      assert.equal(schedOk.status, 201);
+      const ship = schedOk.body.data;
+      assert.equal(ship.status, 'siap_kirim');
+      assert.equal(ship.fleet_name, 'Truk Pendingin Box 02');
+      assert.equal(ship.target_arrival_at, '2026-12-07 10:15');
+      assert.equal(ship.route_stops.length, 2);
+      assert.equal(ship.route_stops[0].estimated_arrival_at, '2026-12-07 09:15');
+      assert.equal(ship.route_stops[1].estimated_arrival_at, '2026-12-07 10:15');
+      assert.equal(ship.retention_summary.margin_minutes, 585);
+      assert.equal(ship.retention_summary.status, 'aman');
+
+      // Multi-drop stop #2 (PKM Tambaksari) can view shipment, while Malang PKM Kepanjen gets 403
+      const tbsView = await api('GET', `/shipments/${ship.id}`, null, tokens.pkmTbs);
+      assert.equal(tbsView.status, 200);
+      const kpjBlocked = await api('GET', `/shipments/${ship.id}`, null, tokens.pkmKpj);
+      assert.equal(kpjBlocked.status, 403);
+
+      // Update schedule to 24-hour active cooler -> 200
+      const updSched = await api('PATCH', `/shipments/${ship.id}/schedule`, {
+        fleet_vehicle_id: 1,
+        departure_at: '2026-12-07 09:00',
+        travel_duration_minutes: 120,
+        cooling_type: 'Pendingin Aktif Kendaraan (24 Jam)',
+        cooling_durability_hours: 24,
+        route_stops: [
+          { facility_id: 1, requisition_id: ordId, distance_km: 18.5, segment_minutes: 70 },
+          { facility_id: 2, distance_km: 14.0, segment_minutes: 50 }
+        ]
+      }, tokens.dinkes1);
+      assert.equal(updSched.status, 200);
+      assert.equal(updSched.body.data.fleet_name, 'Truk Pendingin Box 01');
+      assert.equal(updSched.body.data.target_arrival_at, '2026-12-07 11:00');
+
+      // Cannot depart or mark terlambat on an unpacked scheduled shipment before warehouse packs cold boxes -> 422
+      const prematureDepart = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'dalam_perjalanan'
+      }, tokens.dinkes1);
+      assert.equal(prematureDepart.status, 422);
+      assert.equal(prematureDepart.body.error_code, 'ERR_DOMAIN_VALIDATION');
+
+      const prematureDelay = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'terlambat'
+      }, tokens.gudangSby);
+      assert.equal(prematureDelay.status, 422);
+      assert.equal(prematureDelay.body.error_code, 'ERR_DOMAIN_VALIDATION');
+
+      // Gudang packs and dispatches order -> merges cleanly into existing scheduled shipment
+      const fefoPrev = await api('POST', `/requisitions/${ordId}/fefo-preview`, null, tokens.gudangSby);
+      assert.equal(fefoPrev.status, 200);
+      assert.equal(fefoPrev.body.data.scheduled_shipment.id, ship.id);
+
+      const boxRes = await api('POST', '/cold-boxes', {
+        box_code: `BOX-PBI13-${Date.now().toString(36).slice(-4).toUpperCase()}`,
+        label: 'Kotak Uji PBI 13',
+        box_category: 'transit_puskesmas'
+      }, tokens.gudangSby);
+      assert.equal(boxRes.status, 201);
+      const fefoItems = fefoPrev.body.data.plan_items[0].allocations.map((a) => ({
+        requisition_item_id: ordItemId,
+        batch_id: a.batch_id,
+        quantity_doses: a.quantity_doses
+      }));
+
+      const mergedDisp = await api('POST', `/requisitions/${ordId}/pack-and-dispatch`, {
+        box_allocations: [{ box_id: boxRes.body.data.id, items: fefoItems }],
+        courier_name: updSched.body.data.courier_name,
+        vehicle_plate: updSched.body.data.vehicle_plate,
+        driver_phone: updSched.body.data.driver_phone,
+        eta_date: updSched.body.data.eta_date
+      }, tokens.gudangSby);
+      assert.equal(mergedDisp.status, 201, `Unexpected pack-and-dispatch response: ${JSON.stringify(mergedDisp.body)}`);
+      assert.equal(mergedDisp.body.data.id, ship.id);
+      assert.equal(mergedDisp.body.data.status, 'dalam_perjalanan');
+
+      // PBI 14: Mark shipment terlambat -> 200, keeps active schedule guard (409), can return to dalam_perjalanan & still allow BAST from terlambat
+      const markDelayed = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'terlambat'
+      }, tokens.gudangSby);
+      assert.equal(markDelayed.status, 200);
+      assert.equal(markDelayed.body.data.status, 'terlambat');
+
+      const dupSchedWhileDelayed = await api('POST', '/shipments/schedule', {
+        warehouse_id: 1,
+        requisition_id: ordId,
+        fleet_vehicle_id: 1,
+        departure_at: '2026-12-07 10:00',
+        travel_duration_minutes: 60,
+        cooling_durability_hours: 12,
+        route_stops: [{ facility_id: 1, distance_km: 15, segment_minutes: 60 }]
+      }, tokens.dinkes1);
+      assert.equal(dupSchedWhileDelayed.status, 422);
+
+      const overviewDelayed = await api('GET', '/overview', null, tokens.dinkes1);
+      assert.equal(overviewDelayed.status, 200);
+      assert.ok(overviewDelayed.body.data.summary.in_transit_shipments >= 1);
+
+      const resumeTransit = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'dalam_perjalanan'
+      }, tokens.gudangSby);
+      assert.equal(resumeTransit.status, 200);
+      assert.equal(resumeTransit.body.data.status, 'dalam_perjalanan');
+
+      const markDelayedAgain = await api('PATCH', `/shipments/${ship.id}/status`, {
+        status: 'terlambat'
+      }, tokens.dinkes1);
+      assert.equal(markDelayedAgain.status, 200);
+      assert.equal(markDelayedAgain.body.data.status, 'terlambat');
+
+      // Secondary route stop (PKM Tambaksari) cannot sign BAST -> 403, primary stop (PKM Wonokromo) can -> 201
+      const tbsBastDenied = await api('POST', `/shipments/${ship.id}/bast`, {
+        receiver_name: 'Petugas Tambaksari',
+        condition_status: 'baik_lengkap',
+        arrival_temp_c: 4.5
+      }, tokens.pkmTbs);
+      assert.equal(tbsBastDenied.status, 403);
+      assert.equal(tbsBastDenied.body.error_code, 'ERR_FORBIDDEN_SCOPE');
+
+      const wnkBastOk = await api('POST', `/shipments/${ship.id}/bast`, {
+        receiver_name: 'Petugas Wonokromo',
+        condition_status: 'baik_lengkap',
+        arrival_temp_c: 4.5
+      }, tokens.pkmWnk);
+      assert.equal(wnkBastOk.status, 201);
+
+      const completedShip = await api('GET', `/shipments/${ship.id}`, null, tokens.dinkes1);
+      assert.equal(completedShip.status, 200);
+      assert.equal(completedShip.body.data.status, 'diterima_bast');
+      assert.ok(completedShip.body.data.route_stops.every((st) => st.status === 'selesai'));
     });
   } finally {
     if (server) {
