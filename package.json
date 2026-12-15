@@ -18,6 +18,8 @@
     "test:e2e": "node tests/e2e_simulator_alarms.test.js",
     "test:ui": "node tests/ui_audit_responsive_jargon.test.js",
     "test:shutdown": "node tests/dev_all_shutdown.test.js",
+    "test:pbi8": "node tests/pbi8_telemetry_alarm.test.js",
+    "test:pbi11": "node tests/pbi11_requisition.test.js",
     "test:pbi3": "node tests/pbi3_inbound_batch.test.js",
     "test:pbi14": "node tests/pbi14_fleet_tracking.test.js",
     "test:pbi1": "node tests/pbi1_auth_session.test.js",
@@ -27,7 +29,7 @@
     "test:pbi18": "node tests/pbi18_dispatch_surat_jalan.test.js",
     "test:pbi-galih": "npm run test:pbi1 && npm run test:pbi4",
     "test:pbi-hanafi": "npm run test:pbi2 && npm run test:pbi17 && npm run test:pbi18",
-    "test": "npm run test:api && npm run test:e2e && npm run test:ui && npm run test:pbi3 && npm run test:pbi14"
+    "test": "npm run test:api && npm run test:e2e && npm run test:ui && npm run test:shutdown && npm run test:pbi3 && npm run test:pbi14 && npm run test:pbi-zafir && npm run test:pbi8 && npm run test:pbi11"
   },
   "keywords": [
     "vaxchain",
