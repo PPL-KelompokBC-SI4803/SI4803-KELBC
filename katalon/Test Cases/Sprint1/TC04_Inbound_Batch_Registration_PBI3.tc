@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseEntity>
+   <description>Verifikasi pencatatan penerimaan batch vaksin inbound baru ke antrean FEFO dan pembaruan KPI (PBI 3 Aron)</description>
+   <name>TC04_Inbound_Batch_Registration_PBI3</name>
+   <tag>sprint1, inbound, pbi3, aron, fefo</tag>
+   <comment></comment>
+   <recordOption>OTHER</recordOption>
+   <testCaseGuid>8269d9c2-7b58-4ca7-9e73-b5f7e34ef004</testCaseGuid>
+</TestCaseEntity>

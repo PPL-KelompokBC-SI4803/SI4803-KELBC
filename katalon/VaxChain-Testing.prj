@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Project>
+   <description>Otomasi Pengujian Katalon Studio untuk VaxChain ID (SI4803-KELBC)</description>
+   <name>VaxChain-Testing</name>
+   <tag></tag>
+   <UUID>d7e8b61a-4c22-48bf-9861-55dbfa01e69b</UUID>
+   <freeLicense>true</freeLicense>
+   <migratedVersion>5.9.0</migratedVersion>
+   <modifiedEdition>ENTERPRISE</modifiedEdition>
+   <modifiedVersion>11.1.2</modifiedVersion>
+   <pageLoadTimeout>0</pageLoadTimeout>
+   <projectFileLocation>D:\GIT PUSH\SI4803-KELBC\katalon\VaxChain-Testing.prj</projectFileLocation>
+   <sourceContent>
+      <sourceFolderList>
+         <sourceFolderUrl>Include/scripts/groovy</sourceFolderUrl>
+      </sourceFolderList>
+      <systemFolderList>
+         <systemFolderConfiguration>
+            <url>Include/scripts/groovy</url>
+         </systemFolderConfiguration>
+         <systemFolderConfiguration>
+            <url>Include/features</url>
+         </systemFolderConfiguration>
+         <systemFolderConfiguration>
+            <url>Include/config</url>
+         </systemFolderConfiguration>
+      </systemFolderList>
+   </sourceContent>
+   <timeStampOfCreated>1793594034085</timeStampOfCreated>
+   <type>WEB</type>
+</Project>
