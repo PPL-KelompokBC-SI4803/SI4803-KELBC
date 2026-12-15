@@ -7,32 +7,40 @@ function canAccessBatch(user, batch) {
   return false;
 }
 
+function canPuskesmasAccessBox(user, box, activeShipment) {
+  if (
+    box.facility_id != null &&
+    box.facility_id === user.facility_id &&
+    (box.custody_type === 'in_transit' || box.custody_type === 'facility')
+  ) {
+    return true;
+  }
+  return Boolean(
+    activeShipment &&
+      activeShipment.shipment_type === 'gudang_ke_puskesmas' &&
+      activeShipment.facility_id === user.facility_id
+  );
+}
+
+function canProdusenAccessBox(user, box, activeShipment) {
+  if (box.manufacturer_id == null || box.manufacturer_id !== user.manufacturer_id) {
+    return false;
+  }
+  if (box.custody_type === 'manufacturer') return true;
+  return (
+    box.custody_type === 'in_transit' &&
+    (!activeShipment || activeShipment.shipment_type === 'pabrik_ke_gudang')
+  );
+}
+
 function canAccessBox(user, box, activeShipment = null) {
   if (!user || !box) return false;
   if (user.role === 'dinkes') return true;
   if (user.role === 'gudang') {
     return box.warehouse_id != null && box.warehouse_id === user.warehouse_id;
   }
-  if (user.role === 'puskesmas') {
-    if (box.facility_id != null && box.facility_id === user.facility_id) {
-      if (box.custody_type === 'in_transit' || box.custody_type === 'facility') {
-        return true;
-      }
-    }
-    if (activeShipment && activeShipment.shipment_type === 'gudang_ke_puskesmas') {
-      return activeShipment.facility_id === user.facility_id;
-    }
-    return false;
-  }
-  if (user.role === 'produsen') {
-    return (
-      box.manufacturer_id != null &&
-      box.manufacturer_id === user.manufacturer_id &&
-      (box.custody_type === 'manufacturer' ||
-        (box.custody_type === 'in_transit' &&
-          (!activeShipment || activeShipment.shipment_type === 'pabrik_ke_gudang')))
-    );
-  }
+  if (user.role === 'puskesmas') return canPuskesmasAccessBox(user, box, activeShipment);
+  if (user.role === 'produsen') return canProdusenAccessBox(user, box, activeShipment);
   return false;
 }
 
@@ -94,18 +102,19 @@ function getBoxRoutingEntities(box) {
   }
 
   const warehouseId = box.warehouse_id || (shipment ? shipment.warehouse_id : null);
-  const facilityId =
-    shipment && shipment.shipment_type === 'gudang_ke_puskesmas'
-      ? shipment.facility_id
-      : box.custody_type === 'facility' || box.custody_type === 'in_transit'
-        ? box.facility_id
-        : null;
-  const manufacturerId =
-    shipment && shipment.shipment_type === 'pabrik_ke_gudang'
-      ? shipment.manufacturer_id
-      : box.custody_type === 'manufacturer'
-        ? box.manufacturer_id
-        : null;
+  let facilityId = null;
+  if (shipment && shipment.shipment_type === 'gudang_ke_puskesmas') {
+    facilityId = shipment.facility_id;
+  } else if (box.custody_type === 'facility' || box.custody_type === 'in_transit') {
+    facilityId = box.facility_id;
+  }
+
+  let manufacturerId = null;
+  if (shipment && shipment.shipment_type === 'pabrik_ke_gudang') {
+    manufacturerId = shipment.manufacturer_id;
+  } else if (box.custody_type === 'manufacturer') {
+    manufacturerId = box.manufacturer_id;
+  }
 
   return {
     shipment,

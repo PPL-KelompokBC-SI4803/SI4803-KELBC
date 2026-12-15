@@ -40,7 +40,8 @@ function readSharedDevSecrets() {
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch (_err) {
+  } catch {
+    // Non-fatal: corrupt or unreadable temp secret cache falls back to empty object
     return {};
   }
 }

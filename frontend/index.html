@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VaxChain ID — Pengelolaan Vaksin &amp; Kotak Pendingin</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/css/tokens.css" />
-  <link rel="stylesheet" href="/css/layout.css" />
-  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
 </head>
 <body>
   <!-- LAYAR MASUK & PENDAFTARAN -->
@@ -41,7 +41,7 @@
               placeholder="Contoh: admin.dinkes@jatimprov.go.id"
               autocomplete="username"
               required
-            />
+            >
           </div>
 
           <div class="form-group">
@@ -54,7 +54,7 @@
                 placeholder="Masukkan kata sandi Anda"
                 autocomplete="current-password"
                 required
-              />
+              >
               <button type="button" id="toggleLoginPassBtn" class="btn btn-secondary btn-toggle-pass">
                 Lihat Sandi
               </button>
@@ -97,11 +97,11 @@
         <form id="registerForm" class="auth-form hidden" novalidate>
           <div class="form-group">
             <label for="regName" class="form-label">Nama Lengkap</label>
-            <input type="text" id="regName" class="form-control" placeholder="Contoh: dr. Siti Aminah" required />
+            <input type="text" id="regName" class="form-control" placeholder="Contoh: dr. Siti Aminah" required>
           </div>
           <div class="form-group">
             <label for="regEmail" class="form-label">Alamat Email</label>
-            <input type="email" id="regEmail" class="form-control" placeholder="Contoh: siti@puskesmas.go.id" required />
+            <input type="email" id="regEmail" class="form-control" placeholder="Contoh: siti@puskesmas.go.id" required>
           </div>
           <div class="form-row-2">
             <div class="form-group">
@@ -121,16 +121,16 @@
           </div>
           <div class="form-group">
             <label for="regFacilityNote" class="form-label">Nama Puskesmas / Gudang / Perusahaan</label>
-            <input type="text" id="regFacilityNote" class="form-control" placeholder="Contoh: Puskesmas Sukolilo Surabaya" required />
+            <input type="text" id="regFacilityNote" class="form-control" placeholder="Contoh: Puskesmas Sukolilo Surabaya" required>
           </div>
           <div class="form-row-2">
             <div class="form-group">
               <label for="regPassword" class="form-label">Kata Sandi</label>
-              <input type="password" id="regPassword" class="form-control" placeholder="Minimal 6 karakter" required />
+              <input type="password" id="regPassword" class="form-control" placeholder="Minimal 6 karakter" autocomplete="new-password" required>
             </div>
             <div class="form-group">
               <label for="regConfirmPassword" class="form-label">Ulangi Kata Sandi</label>
-              <input type="password" id="regConfirmPassword" class="form-control" placeholder="Ketik ulang kata sandi" required />
+              <input type="password" id="regConfirmPassword" class="form-control" placeholder="Ketik ulang kata sandi" autocomplete="new-password" required>
             </div>
           </div>
           <button type="submit" id="registerSubmitBtn" class="btn btn-primary btn-login-submit">
@@ -209,7 +209,7 @@
             class="form-control topbar-search"
             placeholder="Cari nomor pesanan, batch, atau kotak..."
             aria-label="Cari data di halaman ini"
-          />
+          >
 
           <div class="audio-pill-group">
             <button type="button" id="audioStatusBtn" class="btn btn-audio-pill">
@@ -231,13 +231,13 @@
               </span>
               <span id="notifUnreadBadge" class="notif-badge hidden">0</span>
             </button>
-            <div id="notifDropdown" class="notif-dropdown hidden" role="region" aria-label="Daftar Pemberitahuan">
+            <section id="notifDropdown" class="notif-dropdown hidden" aria-label="Daftar Pemberitahuan">
               <div class="notif-dropdown-header">
                 <strong>Pemberitahuan Terbaru</strong>
                 <button type="button" id="markAllNotifBtn" class="btn-link">Tandai Semua Dibaca</button>
               </div>
               <div id="notifListContainer" class="notif-list"></div>
-            </div>
+            </section>
           </div>
         </div>
       </header>
@@ -248,7 +248,7 @@
   </div>
 
   <!-- MODAL & TOAST & PRINT BAST -->
-  <div id="modalHost" class="modal-overlay hidden" role="dialog" aria-modal="true"></div>
+  <div id="modalHost" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Dialog Sistem VaxChain"></div>
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
   <div id="printBastContainer" class="print-bast-only"></div>
   <div id="printDocumentContainer" class="print-bast-only"></div>

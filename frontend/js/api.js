@@ -65,7 +65,8 @@ export function connectSseStream(handlers = {}) {
       try {
         const data = JSON.parse(ev.data);
         handlers[name](data);
-      } catch (_) {
+      } catch {
+        // Fallback to null when SSE payload is not valid JSON
         handlers[name](null);
       }
     });

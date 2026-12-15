@@ -56,12 +56,14 @@ function hydrateRequisitions(rows) {
     const shipment = getShipmentStmt.get(row.id) || null;
     const boxes = shipment
       ? getShipmentBoxesStmt.all(shipment.id).map((b) => {
-          const tempLog = shipment.bast_number ? getBoxBastTempStmt.get(shipment.id, b.id) : null;
+          let arrivalTemp = null;
+          if (shipment.bast_number) {
+            const tempLog = getBoxBastTempStmt.get(shipment.id, b.id);
+            arrivalTemp = tempLog ? tempLog.temperature_c : shipment.bast_arrival_temp_c;
+          }
           return {
             ...b,
-            arrival_temp_c: shipment.bast_number
-              ? (tempLog ? tempLog.temperature_c : shipment.bast_arrival_temp_c)
-              : null
+            arrival_temp_c: arrivalTemp
           };
         })
       : [];
@@ -193,10 +195,7 @@ function parseOptionalStrictString(rawVal, fallbackVal) {
   return typeof rawVal === 'string' ? rawVal.trim() : '';
 }
 
-function createRequisition(req, res) {
-  const user = req.user;
-  const body = req.body || {};
-
+function resolveFacilityForRequisition(user, body) {
   if (
     user.role === 'puskesmas' &&
     body.facility_id !== undefined &&
@@ -204,26 +203,41 @@ function createRequisition(req, res) {
     body.facility_id !== '' &&
     Number(body.facility_id) !== user.facility_id
   ) {
-    return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda hanya dapat membuat pesanan untuk Puskesmas Anda sendiri.');
+    return { error: [403, 'ERR_FORBIDDEN_SCOPE', 'Anda hanya dapat membuat pesanan untuk Puskesmas Anda sendiri.'] };
   }
 
   const facilityId = user.role === 'puskesmas' ? user.facility_id : parseOptionalStrictInt(body.facility_id, NaN);
   if (!Number.isInteger(facilityId) || facilityId <= 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Puskesmas pemesan wajib ditentukan.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Puskesmas pemesan wajib ditentukan.'] };
   }
 
   const facility = db.prepare('SELECT * FROM facilities WHERE id = ?').get(facilityId);
   if (!facility) {
-    return sendError(res, 404, 'ERR_NOT_FOUND', 'Data Puskesmas tidak ditemukan.');
+    return { error: [404, 'ERR_NOT_FOUND', 'Data Puskesmas tidak ditemukan.'] };
   }
 
   if (user.role === 'puskesmas' && facility.id !== user.facility_id) {
-    return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda hanya dapat membuat pesanan untuk Puskesmas Anda sendiri.');
+    return { error: [403, 'ERR_FORBIDDEN_SCOPE', 'Anda hanya dapat membuat pesanan untuk Puskesmas Anda sendiri.'] };
   }
 
+  return { facility };
+}
+
+function validateReplacementOrder(replacementForId, user) {
+  if (!replacementForId) return null;
+  const origOrder = db.prepare('SELECT id, facility_id FROM requisitions WHERE id = ?').get(replacementForId);
+  if (!origOrder) {
+    return [404, 'ERR_NOT_FOUND', 'Pesanan asal yang akan diganti tidak ditemukan.'];
+  }
+  if (user.role === 'puskesmas' && origOrder.facility_id !== user.facility_id) {
+    return [403, 'ERR_FORBIDDEN_SCOPE', 'Tidak dapat mengajukan penggantian untuk pesanan Puskesmas lain.'];
+  }
+  return null;
+}
+
+function validateRequisitionMetadata(user, body, facility, todayIso) {
   const urgency = body.urgency === 'mendesak' ? 'mendesak' : 'biasa';
   const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
-  const todayIso = getLocalTodayIso();
   const requesterName = parseOptionalStrictString(body.requester_name, String(user.name || '').trim());
   const requesterPhone = parseOptionalStrictString(body.requester_phone, String(facility.phone || '').trim());
   const neededDate = parseOptionalStrictString(body.needed_date, todayIso);
@@ -233,105 +247,160 @@ function createRequisition(req, res) {
   );
 
   if (!requesterName) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Nama petugas pemohon wajib diisi.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Nama petugas pemohon wajib diisi.'] };
   }
   if (!requesterPhone) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Nomor kontak petugas wajib diisi.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Nomor kontak petugas wajib diisi.'] };
   }
   const phoneDigits = requesterPhone.replace(/\D/g, '');
   if (!/^[0-9+\-\s]+$/.test(requesterPhone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Format nomor kontak petugas tidak valid.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Format nomor kontak petugas tidak valid.'] };
   }
   if (!isValidCalendarDate(neededDate)) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Tanggal kebutuhan dosis wajib dipilih.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Tanggal kebutuhan dosis wajib dipilih.'] };
   }
   if (neededDate < todayIso) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Tanggal kebutuhan tidak boleh sebelum hari ini.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Tanggal kebutuhan tidak boleh sebelum hari ini.'] };
   }
   if (!Number.isInteger(requestedWarehouseId) || requestedWarehouseId <= 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Gudang penyuplai wajib dipilih.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Gudang penyuplai wajib dipilih.'] };
   }
 
   const targetWarehouse = db.prepare(
     'SELECT id, region_id, name FROM warehouses WHERE id = ? AND is_active = 1'
   ).get(requestedWarehouseId);
   if (!targetWarehouse || targetWarehouse.region_id !== facility.region_id) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Gudang penyuplai harus berada pada wilayah Puskesmas.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Gudang penyuplai harus berada pada wilayah Puskesmas.'] };
   }
+
   const replacementForId = body.replacement_for_order_id ? Number(body.replacement_for_order_id) : null;
-
-  if (replacementForId) {
-    const origOrder = db.prepare('SELECT id, facility_id FROM requisitions WHERE id = ?').get(replacementForId);
-    if (!origOrder) {
-      return sendError(res, 404, 'ERR_NOT_FOUND', 'Pesanan asal yang akan diganti tidak ditemukan.');
-    }
-    if (user.role === 'puskesmas' && origOrder.facility_id !== user.facility_id) {
-      return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Tidak dapat mengajukan penggantian untuk pesanan Puskesmas lain.');
-    }
+  const replacementErr = validateReplacementOrder(replacementForId, user);
+  if (replacementErr) {
+    return { error: replacementErr };
   }
 
-  if (!Array.isArray(body.items) || body.items.length === 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Keranjang pesanan masih kosong. Pilih minimal satu jenis vaksin.');
+  return { urgency, notes, requesterName, requesterPhone, neededDate, targetWarehouse, replacementForId };
+}
+
+function parseRequisitionItemLine(item, allowedReasons) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) {
+    return { error: [400, 'ERR_BAD_REQUEST', 'Setiap item pesanan vaksin harus berupa objek yang valid.'] };
+  }
+  const vaccineId = parseOptionalStrictInt(item.vaccine_id, NaN);
+  const requestedDoses = parseOptionalStrictInt(item.requested_doses, NaN);
+  const physicalStockDoses = parseOptionalStrictInt(item.physical_stock_doses, 0);
+  const needReason = parseOptionalStrictString(item.need_reason, 'Imunisasi Rutin');
+
+  if (!Number.isInteger(vaccineId) || vaccineId <= 0 || !Number.isInteger(requestedDoses) || requestedDoses <= 0) {
+    return { error: [400, 'ERR_BAD_REQUEST', 'Setiap jenis vaksin harus memiliki jumlah dosis bulat lebih dari 0.'] };
+  }
+  if (!Number.isInteger(physicalStockDoses) || physicalStockDoses < 0) {
+    return { error: [400, 'ERR_BAD_REQUEST', 'Sisa stok fisik harus berupa bilangan 0 atau lebih.'] };
+  }
+  if (!allowedReasons.includes(needReason)) {
+    return { error: [400, 'ERR_BAD_REQUEST', 'Alasan kebutuhan vaksin wajib dipilih.'] };
+  }
+  const vax = db.prepare('SELECT id, name FROM vaccines WHERE id = ? AND is_active = 1').get(vaccineId);
+  if (!vax) {
+    return { error: [404, 'ERR_NOT_FOUND', `Jenis vaksin #${vaccineId} tidak ditemukan.`] };
   }
 
-  // Merge duplicate vaccine lines in cart cleanly without silently overwriting explicit PBI 11 fields
+  return {
+    vaccineId,
+    vaxName: vax.name,
+    requestedDoses,
+    physicalStockDoses,
+    needReason,
+    hasExplicitPhysicalStock: item.physical_stock_doses !== undefined,
+    hasExplicitNeedReason: item.need_reason !== undefined
+  };
+}
+
+function mergeAndValidateReqItems(rawItems) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return { error: [400, 'ERR_BAD_REQUEST', 'Keranjang pesanan masih kosong. Pilih minimal satu jenis vaksin.'] };
+  }
+
   const allowedReasons = ['Imunisasi Rutin', 'Crash Program', 'Stok Menipis'];
   const mergedItems = new Map();
-  for (const item of body.items) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Setiap item pesanan vaksin harus berupa objek yang valid.');
-    }
-    const vaccineId = parseOptionalStrictInt(item.vaccine_id, NaN);
-    const requestedDoses = parseOptionalStrictInt(item.requested_doses, NaN);
-    const physicalStockDoses = parseOptionalStrictInt(item.physical_stock_doses, 0);
-    const needReason = parseOptionalStrictString(item.need_reason, 'Imunisasi Rutin');
 
-    if (!Number.isInteger(vaccineId) || vaccineId <= 0 || !Number.isInteger(requestedDoses) || requestedDoses <= 0) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Setiap jenis vaksin harus memiliki jumlah dosis bulat lebih dari 0.');
-    }
-    if (!Number.isInteger(physicalStockDoses) || physicalStockDoses < 0) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Sisa stok fisik harus berupa bilangan 0 atau lebih.');
-    }
-    if (!allowedReasons.includes(needReason)) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Alasan kebutuhan vaksin wajib dipilih.');
-    }
-    const vax = db.prepare('SELECT id, name FROM vaccines WHERE id = ? AND is_active = 1').get(vaccineId);
-    if (!vax) {
-      return sendError(res, 404, 'ERR_NOT_FOUND', `Jenis vaksin #${vaccineId} tidak ditemukan.`);
+  for (const item of rawItems) {
+    const parsed = parseRequisitionItemLine(item, allowedReasons);
+    if (parsed.error) return { error: parsed.error };
+
+    const current = mergedItems.get(parsed.vaccineId);
+    if (!current) {
+      mergedItems.set(parsed.vaccineId, {
+        requested_doses: parsed.requestedDoses,
+        physical_stock_doses: parsed.physicalStockDoses,
+        need_reason: parsed.needReason,
+        hasExplicitPhysicalStock: parsed.hasExplicitPhysicalStock,
+        hasExplicitNeedReason: parsed.hasExplicitNeedReason
+      });
+      continue;
     }
 
-    const hasExplicitPhysicalStock = item.physical_stock_doses !== undefined;
-    const hasExplicitNeedReason = item.need_reason !== undefined;
-    const current = mergedItems.get(vaccineId);
-    if (current) {
-      if (
-        (hasExplicitPhysicalStock && current.hasExplicitPhysicalStock && current.physical_stock_doses !== physicalStockDoses) ||
-        (hasExplicitNeedReason && current.hasExplicitNeedReason && current.need_reason !== needReason)
-      ) {
-        return sendError(
-          res,
+    const stockConflict =
+      parsed.hasExplicitPhysicalStock &&
+      current.hasExplicitPhysicalStock &&
+      current.physical_stock_doses !== parsed.physicalStockDoses;
+    const reasonConflict =
+      parsed.hasExplicitNeedReason &&
+      current.hasExplicitNeedReason &&
+      current.need_reason !== parsed.needReason;
+
+    if (stockConflict || reasonConflict) {
+      return {
+        error: [
           400,
           'ERR_BAD_REQUEST',
-          `Data stok fisik atau alasan kebutuhan untuk vaksin ${vax.name} tidak konsisten antar baris.`
-        );
-      }
-      mergedItems.set(vaccineId, {
-        requested_doses: current.requested_doses + requestedDoses,
-        physical_stock_doses: hasExplicitPhysicalStock ? physicalStockDoses : current.physical_stock_doses,
-        need_reason: hasExplicitNeedReason ? needReason : current.need_reason,
-        hasExplicitPhysicalStock: current.hasExplicitPhysicalStock || hasExplicitPhysicalStock,
-        hasExplicitNeedReason: current.hasExplicitNeedReason || hasExplicitNeedReason
-      });
-    } else {
-      mergedItems.set(vaccineId, {
-        requested_doses: requestedDoses,
-        physical_stock_doses: physicalStockDoses,
-        need_reason: needReason,
-        hasExplicitPhysicalStock,
-        hasExplicitNeedReason
-      });
+          `Data stok fisik atau alasan kebutuhan untuk vaksin ${parsed.vaxName} tidak konsisten antar baris.`
+        ]
+      };
     }
+
+    mergedItems.set(parsed.vaccineId, {
+      requested_doses: current.requested_doses + parsed.requestedDoses,
+      physical_stock_doses: parsed.hasExplicitPhysicalStock ? parsed.physicalStockDoses : current.physical_stock_doses,
+      need_reason: parsed.hasExplicitNeedReason ? parsed.needReason : current.need_reason,
+      hasExplicitPhysicalStock: current.hasExplicitPhysicalStock || parsed.hasExplicitPhysicalStock,
+      hasExplicitNeedReason: current.hasExplicitNeedReason || parsed.hasExplicitNeedReason
+    });
   }
+
+  return { mergedItems };
+}
+
+function createRequisition(req, res) {
+  const user = req.user;
+  const body = req.body || {};
+
+  const facilityRes = resolveFacilityForRequisition(user, body);
+  if (facilityRes.error) {
+    return sendError(res, ...facilityRes.error);
+  }
+  const { facility } = facilityRes;
+
+  const todayIso = getLocalTodayIso();
+  const metaRes = validateRequisitionMetadata(user, body, facility, todayIso);
+  if (metaRes.error) {
+    return sendError(res, ...metaRes.error);
+  }
+  const {
+    urgency,
+    notes,
+    requesterName,
+    requesterPhone,
+    neededDate,
+    targetWarehouse,
+    replacementForId
+  } = metaRes;
+
+  const itemsRes = mergeAndValidateReqItems(body.items);
+  if (itemsRes.error) {
+    return sendError(res, ...itemsRes.error);
+  }
+  const { mergedItems } = itemsRes;
 
   let createdOrder;
   let createdNotifs = [];
@@ -418,106 +487,66 @@ function createRequisition(req, res) {
   );
 }
 
-function reviewRequisition(req, res) {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID pesanan tidak valid.');
-  }
-
-  const reqRow = db
+function getHydratedRequisitionRowById(id) {
+  const row = db
     .prepare(`
-      SELECT r.*, f.name AS facility_name, w.name AS warehouse_name
+      SELECT r.*, f.name AS facility_name, f.code AS facility_code, reg.region_name,
+             w.name AS warehouse_name, w.code AS warehouse_code, u.name AS requested_by_name,
+             rev.name AS reviewed_by_name
       FROM requisitions r
       JOIN facilities f ON r.facility_id = f.id
+      JOIN regions reg ON r.region_id = reg.id
       JOIN warehouses w ON r.warehouse_id = w.id
+      JOIN users u ON r.requested_by_user_id = u.id
+      LEFT JOIN users rev ON r.reviewed_by_user_id = rev.id
       WHERE r.id = ?
     `)
     .get(id);
+  const [hydrated] = hydrateRequisitions([row]);
+  return hydrated;
+}
 
-  if (!reqRow) {
-    return sendError(res, 404, 'ERR_NOT_FOUND', 'Pesanan vaksin tidak ditemukan.');
-  }
+function executeRejectRequisition(req, res, id, reqRow, reason) {
+  let updatedOrder;
+  let createdNotifs = [];
+  db.transaction(() => {
+    db.prepare(`
+      UPDATE requisitions
+      SET status = 'ditolak',
+          reviewed_by_user_id = ?,
+          reviewed_at = CURRENT_TIMESTAMP,
+          rejection_reason = ?,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(req.user.id, reason, id);
 
-  if (reqRow.status !== 'menunggu_persetujuan') {
-    return sendError(
-      res,
-      422,
-      'ERR_DOMAIN_VALIDATION',
-      `Pesanan ${reqRow.order_number} sudah diproses sebelumnya (status: ${reqRow.status}).`
-    );
-  }
+    updatedOrder = getHydratedRequisitionRowById(id);
 
-  const body = req.body || {};
-  const decision = typeof body.decision === 'string' ? body.decision.trim().toLowerCase() : '';
-  if (!['approve', 'reject'].includes(decision)) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Keputusan persetujuan tidak valid.');
-  }
+    const puskesmasIds = getApprovedUserIdsByFilter({
+      roles: ['puskesmas'],
+      facilityId: reqRow.facility_id
+    });
+    createdNotifs = createNotificationsForUsers(puskesmasIds, {
+      region_id: reqRow.region_id,
+      category: 'persetujuan_pesanan',
+      severity: 'peringatan',
+      title: `Pesanan ${reqRow.order_number} Ditolak`,
+      message: `Pesanan Anda ditolak oleh Dinas Kesehatan. Alasan: ${reason}`,
+      reference_type: 'requisition',
+      reference_id: id
+    });
+  })();
 
-  if (decision === 'reject') {
-    const reason = typeof body.rejection_reason === 'string' ? body.rejection_reason.trim() : '';
-    if (!reason) {
-      return sendError(
-        res,
-        400,
-        'ERR_BAD_REQUEST',
-        'Alasan penolakan wajib diisi saat menolak pesanan.'
-      );
-    }
+  emitCreatedNotifications(createdNotifs);
+  sseHub.broadcastOrderUpdate(
+    (u) => u.role === 'dinkes' || (u.role === 'puskesmas' && u.facility_id === reqRow.facility_id),
+    { type: 'requisition_updated', requisition: updatedOrder }
+  );
 
-    let updatedOrder;
-    let createdNotifs = [];
-    db.transaction(() => {
-      db.prepare(`
-        UPDATE requisitions
-        SET status = 'ditolak',
-            reviewed_by_user_id = ?,
-            reviewed_at = CURRENT_TIMESTAMP,
-            rejection_reason = ?,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(req.user.id, reason, id);
+  return sendSuccess(res, 200, `Pesanan ${reqRow.order_number} berhasil ditolak.`, updatedOrder);
+}
 
-      const row = db
-        .prepare(`
-          SELECT r.*, f.name AS facility_name, f.code AS facility_code, reg.region_name,
-                 w.name AS warehouse_name, w.code AS warehouse_code, u.name AS requested_by_name,
-                 rev.name AS reviewed_by_name
-          FROM requisitions r
-          JOIN facilities f ON r.facility_id = f.id
-          JOIN regions reg ON r.region_id = reg.id
-          JOIN warehouses w ON r.warehouse_id = w.id
-          JOIN users u ON r.requested_by_user_id = u.id
-          LEFT JOIN users rev ON r.reviewed_by_user_id = rev.id
-          WHERE r.id = ?
-        `)
-        .get(id);
-      [updatedOrder] = hydrateRequisitions([row]);
-
-      const puskesmasIds = getApprovedUserIdsByFilter({
-        roles: ['puskesmas'],
-        facilityId: reqRow.facility_id
-      });
-      createdNotifs = createNotificationsForUsers(puskesmasIds, {
-        region_id: reqRow.region_id,
-        category: 'persetujuan_pesanan',
-        severity: 'peringatan',
-        title: `Pesanan ${reqRow.order_number} Ditolak`,
-        message: `Pesanan Anda ditolak oleh Dinas Kesehatan. Alasan: ${reason}`,
-        reference_type: 'requisition',
-        reference_id: id
-      });
-    })();
-
-    emitCreatedNotifications(createdNotifs);
-    sseHub.broadcastOrderUpdate(
-      (u) => u.role === 'dinkes' || (u.role === 'puskesmas' && u.facility_id === reqRow.facility_id),
-      { type: 'requisition_updated', requisition: updatedOrder }
-    );
-
-    return sendSuccess(res, 200, `Pesanan ${reqRow.order_number} berhasil ditolak.`, updatedOrder);
-  }
-
-  // Approve flow
+function executeApproveRequisition(req, res, id, reqRow, body) {
   const existingItems = db
     .prepare('SELECT * FROM requisition_items WHERE requisition_id = ?')
     .all(id);
@@ -557,21 +586,7 @@ function reviewRequisition(req, res) {
       WHERE id = ?
     `).run(req.user.id, id);
 
-    const row = db
-      .prepare(`
-        SELECT r.*, f.name AS facility_name, f.code AS facility_code, reg.region_name,
-               w.name AS warehouse_name, w.code AS warehouse_code, u.name AS requested_by_name,
-               rev.name AS reviewed_by_name
-        FROM requisitions r
-        JOIN facilities f ON r.facility_id = f.id
-        JOIN regions reg ON r.region_id = reg.id
-        JOIN warehouses w ON r.warehouse_id = w.id
-        JOIN users u ON r.requested_by_user_id = u.id
-        LEFT JOIN users rev ON r.reviewed_by_user_id = rev.id
-        WHERE r.id = ?
-      `)
-      .get(id);
-    [updatedOrder] = hydrateRequisitions([row]);
+    updatedOrder = getHydratedRequisitionRowById(id);
 
     const puskesmasIds = getApprovedUserIdsByFilter({
       roles: ['puskesmas'],
@@ -618,6 +633,57 @@ function reviewRequisition(req, res) {
     `Pesanan ${reqRow.order_number} berhasil disetujui dan diteruskan ke ${reqRow.warehouse_name}.`,
     updatedOrder
   );
+}
+
+function reviewRequisition(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID pesanan tidak valid.');
+  }
+
+  const reqRow = db
+    .prepare(`
+      SELECT r.*, f.name AS facility_name, w.name AS warehouse_name
+      FROM requisitions r
+      JOIN facilities f ON r.facility_id = f.id
+      JOIN warehouses w ON r.warehouse_id = w.id
+      WHERE r.id = ?
+    `)
+    .get(id);
+
+  if (!reqRow) {
+    return sendError(res, 404, 'ERR_NOT_FOUND', 'Pesanan vaksin tidak ditemukan.');
+  }
+
+  if (reqRow.status !== 'menunggu_persetujuan') {
+    return sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Pesanan ${reqRow.order_number} sudah diproses sebelumnya (status: ${reqRow.status}).`
+    );
+  }
+
+  const body = req.body || {};
+  const decision = typeof body.decision === 'string' ? body.decision.trim().toLowerCase() : '';
+  if (!['approve', 'reject'].includes(decision)) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Keputusan persetujuan tidak valid.');
+  }
+
+  if (decision === 'reject') {
+    const reason = typeof body.rejection_reason === 'string' ? body.rejection_reason.trim() : '';
+    if (!reason) {
+      return sendError(
+        res,
+        400,
+        'ERR_BAD_REQUEST',
+        'Alasan penolakan wajib diisi saat menolak pesanan.'
+      );
+    }
+    return executeRejectRequisition(req, res, id, reqRow, reason);
+  }
+
+  return executeApproveRequisition(req, res, id, reqRow, body);
 }
 
 function computeFefoPlanForRequisition(reqRow) {
@@ -767,6 +833,377 @@ function fefoPreview(req, res) {
   });
 }
 
+function resolveUniqueDeliveryNote(rawNoteNo, existingScheduled) {
+  const deliveryNoteNumber = rawNoteNo || existingScheduled?.delivery_note_number || generateNextCode('SJ');
+  const dupSj = existingScheduled
+    ? db
+        .prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ? AND id != ?')
+        .get(deliveryNoteNumber, existingScheduled.id)
+    : db
+        .prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ?')
+        .get(deliveryNoteNumber);
+  if (dupSj) {
+    throw new AppError(409, 'ERR_CONFLICT', `Nomor Surat Jalan '${deliveryNoteNumber}' sudah digunakan.`);
+  }
+  return deliveryNoteNumber;
+}
+
+function validateDispatchBox(boxAlloc, seenBoxIds, reqRow) {
+  if (!boxAlloc || typeof boxAlloc !== 'object' || typeof boxAlloc.box_id === 'boolean') {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Format alokasi kotak pendingin tidak valid.');
+  }
+  const boxId = Number(boxAlloc.box_id);
+  if (!Number.isInteger(boxId) || boxId <= 0) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Kotak pendingin wajib dipilih untuk setiap paket.');
+  }
+  if (seenBoxIds.has(boxId)) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Kotak pendingin yang sama tidak boleh dicantumkan dua kali.');
+  }
+  seenBoxIds.add(boxId);
+
+  const box = db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(boxId);
+  if (!box) {
+    throw new AppError(404, 'ERR_NOT_FOUND', `Kotak pendingin #${boxId} tidak ditemukan.`);
+  }
+  if (box.warehouse_id !== reqRow.warehouse_id) {
+    throw new AppError(403, 'ERR_FORBIDDEN_SCOPE', `Kotak ${box.box_code} bukan milik ${reqRow.warehouse_name}.`);
+  }
+  if (box.box_category !== 'transit_puskesmas') {
+    throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Unit ${box.box_code} bukan kotak transit Puskesmas dan tidak dapat dikirim.`);
+  }
+  assertBoxHealthyForPacking(box);
+  if (box.custody_type !== 'warehouse' || box.active_shipment_id !== null) {
+    throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${box.box_code} sedang digunakan pada pengiriman lain.`);
+  }
+  if (!Array.isArray(boxAlloc.items) || boxAlloc.items.length === 0) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', `Kotak ${box.box_code} belum diisi jenis vaksin apa pun.`);
+  }
+
+  const existingBoxItems = getActiveBoxItems(box.id);
+  if (existingBoxItems.length > 0) {
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Kotak ${box.box_code} masih berisi stok vaksin gudang lain yang belum dialokasikan. Gunakan kotak transit yang kosong.`
+    );
+  }
+  return { box, existingBoxItems };
+}
+
+function fetchAndValidateDispatchBatch(batchId, reqRow, reqItem, todayIso) {
+  const batch = db
+    .prepare(`
+      SELECT b.*, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c
+      FROM batches b
+      JOIN vaccines v ON b.vaccine_id = v.id
+      WHERE b.id = ?
+    `)
+    .get(batchId);
+
+  if (!batch) {
+    throw new AppError(404, 'ERR_NOT_FOUND', `Batch #${batchId} tidak ditemukan.`);
+  }
+  if (batch.warehouse_id !== reqRow.warehouse_id) {
+    throw new AppError(403, 'ERR_FORBIDDEN_SCOPE', `Batch ${batch.batch_code} bukan milik ${reqRow.warehouse_name}.`);
+  }
+  if (batch.status === 'terkarantina') {
+    throw new AppError(
+      422,
+      'ERR_QUARANTINED_BATCH_BLOCKED',
+      `Batch ${batch.batch_code} berstatus Terkarantina dan dilarang dikirimkan.`
+    );
+  }
+  if (isBatchExpired(batch, todayIso)) {
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Batch ${batch.batch_code} sudah kedaluwarsa (${batch.expiry_date}) dan dilarang dikirimkan.`
+    );
+  }
+  if (batch.status !== 'tersedia') {
+    throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Batch ${batch.batch_code} tidak berstatus tersedia.`);
+  }
+  if (batch.vaccine_id !== reqItem.vaccine_id) {
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Batch ${batch.batch_code} (${batch.vaccine_name}) tidak sesuai dengan pesanan ${reqItem.vaccine_name}.`
+    );
+  }
+  return batch;
+}
+
+function validateDispatchItemLine(line, reqRow, reqItemMap, todayIso) {
+  if (
+    !line ||
+    typeof line !== 'object' ||
+    typeof line.requisition_item_id === 'boolean' ||
+    typeof line.batch_id === 'boolean' ||
+    typeof line.quantity_doses === 'boolean'
+  ) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Rincian alokasi item kotak tidak valid.');
+  }
+  const reqItemId = Number(line.requisition_item_id);
+  const batchId = Number(line.batch_id);
+  const qty = Number(line.quantity_doses);
+
+  if (!Number.isInteger(reqItemId) || !Number.isInteger(batchId) || !Number.isInteger(qty) || qty <= 0) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Rincian alokasi item kotak harus memiliki batch dan jumlah dosis (> 0).');
+  }
+
+  const reqItem = reqItemMap.get(reqItemId);
+  if (!reqItem) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', `Item pesanan #${reqItemId} tidak termasuk dalam pesanan ${reqRow.order_number}.`);
+  }
+
+  const batch = fetchAndValidateDispatchBatch(batchId, reqRow, reqItem, todayIso);
+  return { reqItem, batch, qty };
+}
+
+function buildVerifiedBoxPacks(boxAllocations, reqRow, reqItemMap, todayIso) {
+  const seenBoxIds = new Set();
+  const totalAllocatedPerReqItem = new Map();
+  const totalAllocatedPerBatch = new Map();
+  const usedBatchIdsByVaccine = new Map();
+  const verifiedBoxPacks = [];
+
+  for (const boxAlloc of boxAllocations) {
+    const { box, existingBoxItems } = validateDispatchBox(boxAlloc, seenBoxIds, reqRow);
+    const packItems = [];
+
+    for (const line of boxAlloc.items) {
+      const packItem = validateDispatchItemLine(line, reqRow, reqItemMap, todayIso);
+      const { reqItem, batch, qty } = packItem;
+
+      totalAllocatedPerReqItem.set(reqItem.id, (totalAllocatedPerReqItem.get(reqItem.id) || 0) + qty);
+      totalAllocatedPerBatch.set(batch.id, (totalAllocatedPerBatch.get(batch.id) || 0) + qty);
+
+      if (!usedBatchIdsByVaccine.has(batch.vaccine_id)) {
+        usedBatchIdsByVaccine.set(batch.vaccine_id, new Map());
+      }
+      const vMap = usedBatchIdsByVaccine.get(batch.vaccine_id);
+      vMap.set(batch.id, (vMap.get(batch.id) || 0) + qty);
+
+      packItems.push(packItem);
+    }
+
+    const { min_safe_temp_c, max_safe_temp_c } = validateVaccinesCompatibility(
+      existingBoxItems,
+      packItems.map((p) => p.batch)
+    );
+
+    verifiedBoxPacks.push({
+      box,
+      packItems,
+      min_safe_temp_c,
+      max_safe_temp_c,
+      existingItemsCount: existingBoxItems.length
+    });
+  }
+
+  return { verifiedBoxPacks, totalAllocatedPerReqItem, totalAllocatedPerBatch, usedBatchIdsByVaccine };
+}
+
+function assertExactReqItemAllocations(reqItems, totalAllocatedPerReqItem) {
+  for (const reqItem of reqItems) {
+    const targetQty = reqItem.approved_doses || reqItem.requested_doses;
+    const gotQty = totalAllocatedPerReqItem.get(reqItem.id) || 0;
+    if (gotQty !== targetQty) {
+      throw new AppError(
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Jumlah ${reqItem.vaccine_name} yang dikemas (${gotQty} dosis) harus tepat sama dengan jumlah yang disetujui (${targetQty} dosis).`
+      );
+    }
+  }
+}
+
+function assertBatchStockSufficient(totalAllocatedPerBatch) {
+  const getBatchStmt = db.prepare('SELECT id, batch_code, available_quantity FROM batches WHERE id = ?');
+  for (const [batchId, requestedQty] of totalAllocatedPerBatch.entries()) {
+    const b = getBatchStmt.get(batchId);
+    if (requestedQty > b.available_quantity) {
+      throw new AppError(
+        422,
+        'ERR_INSUFFICIENT_STOCK',
+        `Stok batch ${b.batch_code} tidak mencukupi (tersedia ${b.available_quantity} dosis, diminta ${requestedQty} dosis).`
+      );
+    }
+  }
+}
+
+function assertVaccineFefoOrder(warehouseId, vaccineId, usedMap, todayIso) {
+  const orderedBatches = db
+    .prepare(`
+      SELECT id, batch_code, expiry_date, available_quantity
+      FROM batches
+      WHERE warehouse_id = ? AND vaccine_id = ? AND status = 'tersedia' AND available_quantity > 0
+      ORDER BY expiry_date ASC, id ASC
+    `)
+    .all(warehouseId, vaccineId)
+    .filter((b) => !isBatchExpired(b, todayIso));
+
+  let maxUsedExpiry = null;
+  let maxUsedIdAtMaxExpiry = 0;
+  for (const b of orderedBatches) {
+    if (!usedMap.has(b.id)) continue;
+    if (!maxUsedExpiry || b.expiry_date > maxUsedExpiry || (b.expiry_date === maxUsedExpiry && b.id > maxUsedIdAtMaxExpiry)) {
+      maxUsedExpiry = b.expiry_date;
+      maxUsedIdAtMaxExpiry = b.id;
+    }
+  }
+  if (!maxUsedExpiry) return;
+
+  for (const b of orderedBatches) {
+    const isEarlier =
+      b.expiry_date < maxUsedExpiry ||
+      (b.expiry_date === maxUsedExpiry && b.id < maxUsedIdAtMaxExpiry);
+    if (!isEarlier) continue;
+    const usedFromEarlier = usedMap.get(b.id) || 0;
+    if (b.available_quantity - usedFromEarlier > 0) {
+      throw new AppError(
+        422,
+        'ERR_FEFO_VIOLATION',
+        `Pelanggaran urutan kedaluwarsa: Batch ${b.batch_code} (kedaluwarsa ${b.expiry_date}) harus dihabiskan terlebih dahulu sebelum mengambil batch berikutnya.`
+      );
+    }
+  }
+}
+
+function assertStrictFefoOrder(usedBatchIdsByVaccine, warehouseId, todayIso) {
+  for (const [vaccineId, usedMap] of usedBatchIdsByVaccine.entries()) {
+    assertVaccineFefoOrder(warehouseId, vaccineId, usedMap, todayIso);
+  }
+}
+
+function upsertDispatchShipment(existingScheduled, reqRow, dispatchMeta, userId) {
+  const { deliveryNoteNumber, courierName, vehiclePlate, driverPhone, etaDate } = dispatchMeta;
+  if (existingScheduled) {
+    db.prepare(`
+      UPDATE shipments
+      SET delivery_note_number = ?,
+          courier_name = ?,
+          vehicle_plate = ?,
+          driver_phone = ?,
+          status = 'dalam_perjalanan',
+          dispatched_at = CURRENT_TIMESTAMP,
+          eta_date = ?
+      WHERE id = ?
+    `).run(
+      deliveryNoteNumber,
+      courierName,
+      vehiclePlate,
+      driverPhone,
+      etaDate,
+      existingScheduled.id
+    );
+    db.prepare("UPDATE shipment_route_stops SET status = 'dalam_perjalanan' WHERE shipment_id = ?")
+      .run(existingScheduled.id);
+    return { shipmentId: existingScheduled.id, shipmentCode: existingScheduled.shipment_code };
+  }
+
+  const shipmentCode = generateNextCode('KRM');
+  const shipInfo = db
+    .prepare(`
+      INSERT INTO shipments (
+        shipment_code, delivery_note_number, shipment_type,
+        po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
+        courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date, created_by_user_id
+      ) VALUES (?, ?, 'gudang_ke_puskesmas', NULL, ?, ?, NULL, ?, ?, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?)
+    `)
+    .run(
+      shipmentCode,
+      deliveryNoteNumber,
+      reqRow.id,
+      reqRow.region_id,
+      reqRow.warehouse_id,
+      reqRow.facility_id,
+      courierName,
+      vehiclePlate,
+      driverPhone,
+      etaDate,
+      userId
+    );
+  const shipmentId = shipInfo.lastInsertRowid;
+
+  const facRow = db.prepare('SELECT id, name, address FROM facilities WHERE id = ?').get(reqRow.facility_id);
+  if (facRow) {
+    db.prepare(`
+      INSERT INTO shipment_route_stops (
+        shipment_id, stop_order, facility_id, requisition_id, stop_name, stop_address,
+        distance_km, eta_minutes_from_start, estimated_arrival_at, status
+      ) VALUES (?, 1, ?, ?, ?, ?, 0, 0, NULL, 'dalam_perjalanan')
+    `).run(shipmentId, facRow.id, reqRow.id, facRow.name, facRow.address || null);
+  }
+  return { shipmentId, shipmentCode };
+}
+
+function commitDispatchBoxPacks(verifiedBoxPacks, shipmentId, reqRow, userId) {
+  const deductBatchStmt = db.prepare(`
+    UPDATE batches
+    SET available_quantity = available_quantity - ?,
+        status = CASE WHEN (available_quantity - ?) <= 0 THEN 'habis' ELSE status END
+    WHERE id = ? AND available_quantity >= ?
+  `);
+  const insertAllocStmt = db.prepare(`
+    INSERT INTO requisition_allocations (requisition_item_id, batch_id, box_id, allocated_doses)
+    VALUES (?, ?, ?, ?)
+  `);
+  const insertBoxItemStmt = db.prepare(`
+    INSERT INTO box_items (box_id, batch_id, vaccine_id, quantity_doses, status, packed_by_user_id)
+    VALUES (?, ?, ?, ?, 'di_dalam_kotak', ?)
+  `);
+  const insertShipBoxStmt = db.prepare('INSERT INTO shipment_boxes (shipment_id, box_id) VALUES (?, ?)');
+  const updateBoxStmt = db.prepare(`
+    UPDATE cold_boxes
+    SET custody_type = 'in_transit',
+        facility_id = ?,
+        active_shipment_id = ?,
+        current_temp_c = ?,
+        min_safe_temp_c = ?,
+        max_safe_temp_c = ?
+    WHERE id = ?
+  `);
+
+  for (const vp of verifiedBoxPacks) {
+    for (const item of vp.packItems) {
+      const resUpd = deductBatchStmt.run(item.qty, item.qty, item.batch.id, item.qty);
+      if (resUpd.changes === 0) {
+        throw new AppError(422, 'ERR_INSUFFICIENT_STOCK', `Gagal memotong stok batch ${item.batch.batch_code}.`);
+      }
+      insertAllocStmt.run(item.reqItem.id, item.batch.id, vp.box.id, item.qty);
+      insertBoxItemStmt.run(vp.box.id, item.batch.id, item.batch.vaccine_id, item.qty, userId);
+    }
+    insertShipBoxStmt.run(shipmentId, vp.box.id);
+    const shouldInitTemp =
+      vp.existingItemsCount === 0 &&
+      vp.box.health_status === 'normal' &&
+      (vp.box.current_temp_c < vp.min_safe_temp_c || vp.box.current_temp_c > vp.max_safe_temp_c);
+    const nextBoxTemp = shouldInitTemp
+      ? Number(((vp.min_safe_temp_c + vp.max_safe_temp_c) / 2).toFixed(1))
+      : vp.box.current_temp_c;
+    updateBoxStmt.run(reqRow.facility_id, shipmentId, nextBoxTemp, vp.min_safe_temp_c, vp.max_safe_temp_c, vp.box.id);
+    recalculateBoxSafeRange(vp.box.id);
+  }
+}
+
+function createDispatchNotifications(reqRow, shipmentCode, shipmentId, boxesLabel, courierName) {
+  const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
+  const puskesmasIds = getApprovedUserIdsByFilter({
+    roles: ['puskesmas'],
+    facilityId: reqRow.facility_id
+  });
+  return createNotificationsForUsers([...dinkesIds, ...puskesmasIds], {
+    region_id: reqRow.region_id,
+    category: 'pengiriman',
+    severity: 'info',
+    title: `Pengiriman Dikirim: ${shipmentCode} (${reqRow.order_number})`,
+    message: `${reqRow.warehouse_name} telah mengirim kotak ${boxesLabel} menuju ${reqRow.facility_name} (Pengantar: ${courierName}).`,
+    reference_type: 'shipment',
+    reference_id: shipmentId
+  });
+}
+
 function packAndDispatch(req, res) {
   const user = req.user;
   const id = Number(req.params.id);
@@ -821,18 +1258,7 @@ function packAndDispatch(req, res) {
       .prepare("SELECT * FROM shipments WHERE requisition_id = ? AND status = 'siap_kirim' ORDER BY id DESC LIMIT 1")
       .get(reqRow.id);
 
-    const deliveryNoteNumber = rawNoteNo || existingScheduled?.delivery_note_number || generateNextCode('SJ');
-    const dupSj = existingScheduled
-      ? db
-          .prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ? AND id != ?')
-          .get(deliveryNoteNumber, existingScheduled.id)
-      : db
-          .prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ?')
-          .get(deliveryNoteNumber);
-    if (dupSj) {
-      throw new AppError(409, 'ERR_CONFLICT', `Nomor Surat Jalan '${deliveryNoteNumber}' sudah digunakan.`);
-    }
-
+    const deliveryNoteNumber = resolveUniqueDeliveryNote(rawNoteNo, existingScheduled);
     const reqItems = db
       .prepare(`
         SELECT ri.*, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c
@@ -843,320 +1269,24 @@ function packAndDispatch(req, res) {
       .all(reqRow.id);
     const reqItemMap = new Map(reqItems.map((ri) => [ri.id, ri]));
 
-    const seenBoxIds = new Set();
-    const totalAllocatedPerReqItem = new Map();
-    const totalAllocatedPerBatch = new Map();
-    const usedBatchIdsByVaccine = new Map();
-    const verifiedBoxPacks = [];
+    const {
+      verifiedBoxPacks,
+      totalAllocatedPerReqItem,
+      totalAllocatedPerBatch,
+      usedBatchIdsByVaccine
+    } = buildVerifiedBoxPacks(body.box_allocations, reqRow, reqItemMap, todayIso);
 
-    for (const boxAlloc of body.box_allocations) {
-      if (!boxAlloc || typeof boxAlloc !== 'object' || typeof boxAlloc.box_id === 'boolean') {
-        throw new AppError(400, 'ERR_BAD_REQUEST', 'Format alokasi kotak pendingin tidak valid.');
-      }
-      const boxId = Number(boxAlloc.box_id);
-      if (!Number.isInteger(boxId) || boxId <= 0) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', 'Kotak pendingin wajib dipilih untuk setiap paket.');
-      }
-      if (seenBoxIds.has(boxId)) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', 'Kotak pendingin yang sama tidak boleh dicantumkan dua kali.');
-      }
-      seenBoxIds.add(boxId);
+    assertExactReqItemAllocations(reqItems, totalAllocatedPerReqItem);
+    assertBatchStockSufficient(totalAllocatedPerBatch);
+    assertStrictFefoOrder(usedBatchIdsByVaccine, reqRow.warehouse_id, todayIso);
 
-      const box = db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(boxId);
-      if (!box) {
-        throw new AppError(404, 'ERR_NOT_FOUND', `Kotak pendingin #${boxId} tidak ditemukan.`);
-      }
-      if (box.warehouse_id !== reqRow.warehouse_id) {
-        throw new AppError(403, 'ERR_FORBIDDEN_SCOPE', `Kotak ${box.box_code} bukan milik ${reqRow.warehouse_name}.`);
-      }
-      if (box.box_category !== 'transit_puskesmas') {
-        throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Unit ${box.box_code} bukan kotak transit Puskesmas dan tidak dapat dikirim.`);
-      }
-      assertBoxHealthyForPacking(box);
-      if (box.custody_type !== 'warehouse' || box.active_shipment_id !== null) {
-        throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${box.box_code} sedang digunakan pada pengiriman lain.`);
-      }
-      if (!Array.isArray(boxAlloc.items) || boxAlloc.items.length === 0) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', `Kotak ${box.box_code} belum diisi jenis vaksin apa pun.`);
-      }
-
-      const existingBoxItems = getActiveBoxItems(box.id);
-      if (existingBoxItems.length > 0) {
-        throw new AppError(
-          422,
-          'ERR_DOMAIN_VALIDATION',
-          `Kotak ${box.box_code} masih berisi stok vaksin gudang lain yang belum dialokasikan. Gunakan kotak transit yang kosong.`
-        );
-      }
-      const packItems = [];
-
-      for (const line of boxAlloc.items) {
-        if (
-          !line ||
-          typeof line !== 'object' ||
-          typeof line.requisition_item_id === 'boolean' ||
-          typeof line.batch_id === 'boolean' ||
-          typeof line.quantity_doses === 'boolean'
-        ) {
-          throw new AppError(400, 'ERR_BAD_REQUEST', 'Rincian alokasi item kotak tidak valid.');
-        }
-        const reqItemId = Number(line.requisition_item_id);
-        const batchId = Number(line.batch_id);
-        const qty = Number(line.quantity_doses);
-
-        if (!Number.isInteger(reqItemId) || !Number.isInteger(batchId) || !Number.isInteger(qty) || qty <= 0) {
-          throw new AppError(400, 'ERR_BAD_REQUEST', 'Rincian alokasi item kotak harus memiliki batch dan jumlah dosis (> 0).');
-        }
-
-        const reqItem = reqItemMap.get(reqItemId);
-        if (!reqItem) {
-          throw new AppError(400, 'ERR_BAD_REQUEST', `Item pesanan #${reqItemId} tidak termasuk dalam pesanan ${reqRow.order_number}.`);
-        }
-
-        const batch = db
-          .prepare(`
-            SELECT b.*, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c
-            FROM batches b
-            JOIN vaccines v ON b.vaccine_id = v.id
-            WHERE b.id = ?
-          `)
-          .get(batchId);
-
-        if (!batch) {
-          throw new AppError(404, 'ERR_NOT_FOUND', `Batch #${batchId} tidak ditemukan.`);
-        }
-        if (batch.warehouse_id !== reqRow.warehouse_id) {
-          throw new AppError(403, 'ERR_FORBIDDEN_SCOPE', `Batch ${batch.batch_code} bukan milik ${reqRow.warehouse_name}.`);
-        }
-        if (batch.status === 'terkarantina') {
-          throw new AppError(
-            422,
-            'ERR_QUARANTINED_BATCH_BLOCKED',
-            `Batch ${batch.batch_code} berstatus Terkarantina dan dilarang dikirimkan.`
-          );
-        }
-        if (isBatchExpired(batch, todayIso)) {
-          throw new AppError(
-            422,
-            'ERR_DOMAIN_VALIDATION',
-            `Batch ${batch.batch_code} sudah kedaluwarsa (${batch.expiry_date}) dan dilarang dikirimkan.`
-          );
-        }
-        if (batch.status !== 'tersedia') {
-          throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Batch ${batch.batch_code} tidak berstatus tersedia.`);
-        }
-        if (batch.vaccine_id !== reqItem.vaccine_id) {
-          throw new AppError(
-            422,
-            'ERR_DOMAIN_VALIDATION',
-            `Batch ${batch.batch_code} (${batch.vaccine_name}) tidak sesuai dengan pesanan ${reqItem.vaccine_name}.`
-          );
-        }
-
-        totalAllocatedPerReqItem.set(reqItemId, (totalAllocatedPerReqItem.get(reqItemId) || 0) + qty);
-        totalAllocatedPerBatch.set(batchId, (totalAllocatedPerBatch.get(batchId) || 0) + qty);
-
-        if (!usedBatchIdsByVaccine.has(batch.vaccine_id)) {
-          usedBatchIdsByVaccine.set(batch.vaccine_id, new Map());
-        }
-        const vMap = usedBatchIdsByVaccine.get(batch.vaccine_id);
-        vMap.set(batchId, (vMap.get(batchId) || 0) + qty);
-
-        packItems.push({ reqItem, batch, qty });
-      }
-
-      // Multi-vaccine cold-box safe temperature compatibility check
-      const { min_safe_temp_c, max_safe_temp_c } = validateVaccinesCompatibility(
-        existingBoxItems,
-        packItems.map((p) => p.batch)
-      );
-
-      verifiedBoxPacks.push({
-        box,
-        packItems,
-        min_safe_temp_c,
-        max_safe_temp_c,
-        existingItemsCount: existingBoxItems.length
-      });
-    }
-
-    // Verify exact required doses per requisition item
-    for (const reqItem of reqItems) {
-      const targetQty = reqItem.approved_doses || reqItem.requested_doses;
-      const gotQty = totalAllocatedPerReqItem.get(reqItem.id) || 0;
-      if (gotQty !== targetQty) {
-        throw new AppError(
-          422,
-          'ERR_DOMAIN_VALIDATION',
-          `Jumlah ${reqItem.vaccine_name} yang dikemas (${gotQty} dosis) harus tepat sama dengan jumlah yang disetujui (${targetQty} dosis).`
-        );
-      }
-    }
-
-    // Verify batch stock sufficiency
-    for (const [batchId, requestedQty] of totalAllocatedPerBatch.entries()) {
-      const b = db.prepare('SELECT id, batch_code, available_quantity FROM batches WHERE id = ?').get(batchId);
-      if (requestedQty > b.available_quantity) {
-        throw new AppError(
-          422,
-          'ERR_INSUFFICIENT_STOCK',
-          `Stok batch ${b.batch_code} tidak mencukupi (tersedia ${b.available_quantity} dosis, diminta ${requestedQty} dosis).`
-        );
-      }
-    }
-
-    // STRICT FEFO enforcement: no later-expiring batch (or same-date higher id) may be picked while an earlier available non-expired batch of the same vaccine still has remaining doses
-    for (const [vaccineId, usedMap] of usedBatchIdsByVaccine.entries()) {
-      const orderedBatches = db
-        .prepare(`
-          SELECT id, batch_code, expiry_date, available_quantity
-          FROM batches
-          WHERE warehouse_id = ? AND vaccine_id = ? AND status = 'tersedia' AND available_quantity > 0
-          ORDER BY expiry_date ASC, id ASC
-        `)
-        .all(reqRow.warehouse_id, vaccineId)
-        .filter((b) => !isBatchExpired(b, todayIso));
-
-      // Find the latest (expiry_date, id) among batches used
-      let maxUsedExpiry = null;
-      let maxUsedIdAtMaxExpiry = 0;
-      for (const b of orderedBatches) {
-        if (usedMap.has(b.id)) {
-          if (!maxUsedExpiry || b.expiry_date > maxUsedExpiry) {
-            maxUsedExpiry = b.expiry_date;
-            maxUsedIdAtMaxExpiry = b.id;
-          } else if (b.expiry_date === maxUsedExpiry && b.id > maxUsedIdAtMaxExpiry) {
-            maxUsedIdAtMaxExpiry = b.id;
-          }
-        }
-      }
-      if (maxUsedExpiry) {
-        for (const b of orderedBatches) {
-          const isEarlier =
-            b.expiry_date < maxUsedExpiry ||
-            (b.expiry_date === maxUsedExpiry && b.id < maxUsedIdAtMaxExpiry);
-          if (isEarlier) {
-            const usedFromEarlier = usedMap.get(b.id) || 0;
-            const remainingEarlier = b.available_quantity - usedFromEarlier;
-            if (remainingEarlier > 0) {
-              throw new AppError(
-                422,
-                'ERR_FEFO_VIOLATION',
-                `Pelanggaran urutan kedaluwarsa: Batch ${b.batch_code} (kedaluwarsa ${b.expiry_date}) harus dihabiskan terlebih dahulu sebelum mengambil batch berikutnya.`
-              );
-            }
-          }
-        }
-      }
-    }
-
-    // Reuse scheduled shipment if Dinkes already created one, otherwise create a fresh shipment
-    let shipmentCode;
-    let shipmentId;
-    if (existingScheduled) {
-      shipmentCode = existingScheduled.shipment_code;
-      shipmentId = existingScheduled.id;
-      db.prepare(`
-        UPDATE shipments
-        SET delivery_note_number = ?,
-            courier_name = ?,
-            vehicle_plate = ?,
-            driver_phone = ?,
-            status = 'dalam_perjalanan',
-            dispatched_at = CURRENT_TIMESTAMP,
-            eta_date = ?
-        WHERE id = ?
-      `).run(
-        deliveryNoteNumber,
-        courierName,
-        vehiclePlate,
-        driverPhone,
-        etaDate,
-        shipmentId
-      );
-      db.prepare("UPDATE shipment_route_stops SET status = 'dalam_perjalanan' WHERE shipment_id = ?").run(shipmentId);
-    } else {
-      shipmentCode = generateNextCode('KRM');
-      const shipInfo = db
-        .prepare(`
-          INSERT INTO shipments (
-            shipment_code, delivery_note_number, shipment_type,
-            po_id, requisition_id, region_id, manufacturer_id, warehouse_id, facility_id,
-            courier_name, vehicle_plate, driver_phone, status, dispatched_at, eta_date, created_by_user_id
-          ) VALUES (?, ?, 'gudang_ke_puskesmas', NULL, ?, ?, NULL, ?, ?, ?, ?, ?, 'dalam_perjalanan', CURRENT_TIMESTAMP, ?, ?)
-        `)
-        .run(
-          shipmentCode,
-          deliveryNoteNumber,
-          reqRow.id,
-          reqRow.region_id,
-          reqRow.warehouse_id,
-          reqRow.facility_id,
-          courierName,
-          vehiclePlate,
-          driverPhone,
-          etaDate,
-          user.id
-        );
-      shipmentId = shipInfo.lastInsertRowid;
-
-      const facRow = db.prepare('SELECT id, name, address FROM facilities WHERE id = ?').get(reqRow.facility_id);
-      if (facRow) {
-        db.prepare(`
-          INSERT INTO shipment_route_stops (
-            shipment_id, stop_order, facility_id, requisition_id, stop_name, stop_address,
-            distance_km, eta_minutes_from_start, estimated_arrival_at, status
-          ) VALUES (?, 1, ?, ?, ?, ?, 0, 0, NULL, 'dalam_perjalanan')
-        `).run(shipmentId, facRow.id, reqRow.id, facRow.name, facRow.address || null);
-      }
-    }
-
-    const deductBatchStmt = db.prepare(`
-      UPDATE batches
-      SET available_quantity = available_quantity - ?,
-          status = CASE WHEN (available_quantity - ?) <= 0 THEN 'habis' ELSE status END
-      WHERE id = ? AND available_quantity >= ?
-    `);
-    const insertAllocStmt = db.prepare(`
-      INSERT INTO requisition_allocations (requisition_item_id, batch_id, box_id, allocated_doses)
-      VALUES (?, ?, ?, ?)
-    `);
-    const insertBoxItemStmt = db.prepare(`
-      INSERT INTO box_items (box_id, batch_id, vaccine_id, quantity_doses, status, packed_by_user_id)
-      VALUES (?, ?, ?, ?, 'di_dalam_kotak', ?)
-    `);
-    const insertShipBoxStmt = db.prepare('INSERT INTO shipment_boxes (shipment_id, box_id) VALUES (?, ?)');
-    const updateBoxStmt = db.prepare(`
-      UPDATE cold_boxes
-      SET custody_type = 'in_transit',
-          facility_id = ?,
-          active_shipment_id = ?,
-          current_temp_c = ?,
-          min_safe_temp_c = ?,
-          max_safe_temp_c = ?
-      WHERE id = ?
-    `);
-
-    for (const vp of verifiedBoxPacks) {
-      for (const item of vp.packItems) {
-        const resUpd = deductBatchStmt.run(item.qty, item.qty, item.batch.id, item.qty);
-        if (resUpd.changes === 0) {
-          throw new AppError(422, 'ERR_INSUFFICIENT_STOCK', `Gagal memotong stok batch ${item.batch.batch_code}.`);
-        }
-        insertAllocStmt.run(item.reqItem.id, item.batch.id, vp.box.id, item.qty);
-        insertBoxItemStmt.run(vp.box.id, item.batch.id, item.batch.vaccine_id, item.qty, user.id);
-      }
-      insertShipBoxStmt.run(shipmentId, vp.box.id);
-      const shouldInitTemp =
-        vp.existingItemsCount === 0 &&
-        vp.box.health_status === 'normal' &&
-        (vp.box.current_temp_c < vp.min_safe_temp_c || vp.box.current_temp_c > vp.max_safe_temp_c);
-      const nextBoxTemp = shouldInitTemp
-        ? Number(((vp.min_safe_temp_c + vp.max_safe_temp_c) / 2).toFixed(1))
-        : vp.box.current_temp_c;
-      updateBoxStmt.run(reqRow.facility_id, shipmentId, nextBoxTemp, vp.min_safe_temp_c, vp.max_safe_temp_c, vp.box.id);
-      recalculateBoxSafeRange(vp.box.id);
-    }
+    const { shipmentId, shipmentCode } = upsertDispatchShipment(
+      existingScheduled,
+      reqRow,
+      { deliveryNoteNumber, courierName, vehiclePlate, driverPhone, etaDate },
+      user.id
+    );
+    commitDispatchBoxPacks(verifiedBoxPacks, shipmentId, reqRow, user.id);
 
     const updateReqItemStmt = db.prepare('UPDATE requisition_items SET allocated_doses = ? WHERE id = ?');
     for (const [reqItemId, qty] of totalAllocatedPerReqItem.entries()) {
@@ -1171,21 +1301,7 @@ function packAndDispatch(req, res) {
 
     shipmentResult = db.prepare('SELECT * FROM shipments WHERE id = ?').get(shipmentId);
     const boxesLabel = verifiedBoxPacks.map((v) => v.box.box_code).join(', ');
-
-    const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
-    const puskesmasIds = getApprovedUserIdsByFilter({
-      roles: ['puskesmas'],
-      facilityId: reqRow.facility_id
-    });
-    createdNotifs = createNotificationsForUsers([...dinkesIds, ...puskesmasIds], {
-      region_id: reqRow.region_id,
-      category: 'pengiriman',
-      severity: 'info',
-      title: `Pengiriman Dikirim: ${shipmentCode} (${reqRow.order_number})`,
-      message: `${reqRow.warehouse_name} telah mengirim kotak ${boxesLabel} menuju ${reqRow.facility_name} (Pengantar: ${courierName}).`,
-      reference_type: 'shipment',
-      reference_id: shipmentId
-    });
+    createdNotifs = createDispatchNotifications(reqRow, shipmentCode, shipmentId, boxesLabel, courierName);
   })();
 
   emitCreatedNotifications(createdNotifs);

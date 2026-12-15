@@ -55,7 +55,8 @@ export async function loadRegistrationRegions() {
   try {
     const res = await apiRequest('/auth/regions', { skipAuth: true });
     cachedRegions = res.data || [];
-  } catch (_) {
+  } catch {
+    // Gunakan daftar wilayah cadangan saat endpoint wilayah tidak dapat dijangkau
     cachedRegions = [];
   }
   populateRegistrationRegions(roleEl?.value || 'puskesmas');

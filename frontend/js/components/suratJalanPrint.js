@@ -65,7 +65,8 @@ export function buildSuratJalanHtml(shipment, po = null) {
     })
     .join('');
 
-  const etaDisplay = `${formatDateId(shipment.eta_date)}${shipment.eta_time ? ` pukul ${escapeHtml(shipment.eta_time)} WIB` : ''}`;
+  const etaTimeSuffix = shipment.eta_time ? ` pukul ${escapeHtml(shipment.eta_time)} WIB` : '';
+  const etaDisplay = `${formatDateId(shipment.eta_date)}${etaTimeSuffix}`;
   const dispatchedDisplay = shipment.dispatched_at
     ? formatDateTimeId(shipment.dispatched_at)
     : formatDateTimeId(shipment.created_at);

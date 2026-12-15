@@ -111,6 +111,9 @@ export async function renderOverviewView(container, navigateFn) {
               const badge = getBoxHealthBadge(box);
               const isDanger = badge.badge === 'badge-danger';
               const isQuar = box.health_status === 'terkarantina';
+              let cardStateClass = '';
+              if (isDanger) cardStateClass = 'danger';
+              else if (isQuar) cardStateClass = 'quarantined';
               const displayItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
               const itemsText =
                 displayItems.length > 0
@@ -119,7 +122,7 @@ export async function renderOverviewView(container, navigateFn) {
                       .join(', ')
                   : 'Kotak kosong';
               return `
-                <div class="cold-box-card ${isDanger ? 'danger' : isQuar ? 'quarantined' : ''}">
+                <div class="cold-box-card ${cardStateClass}">
                   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
                     <div>
                       <strong>${escapeHtml(box.box_code)}</strong>

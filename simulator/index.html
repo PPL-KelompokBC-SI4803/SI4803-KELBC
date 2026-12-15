@@ -1,16 +1,20 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pengatur Simulasi Suhu Kotak Pendingin — VaxChain ID</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/css/simulator.css" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/simulator.css">
 </head>
 <body>
   <header class="sim-header">
     <div class="sim-brand">
-      <div class="sim-logo" aria-hidden="true">🌡️</div>
+      <div class="sim-logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />
+        </svg>
+      </div>
       <div>
         <h1>Pengatur Simulasi Suhu Kotak Pendingin</h1>
         <p class="sim-subtitle">Kirim perubahan suhu kotak vaksin ke Sistem Utama VaxChain ID secara langsung</p>
@@ -36,7 +40,7 @@
           class="input-control"
           placeholder="Cari kode kotak, lokasi, atau nama vaksin..."
           aria-label="Cari kotak pendingin"
-        />
+        >
         <select id="regionFilter" class="input-control" aria-label="Saring berdasarkan wilayah">
           <option value="">Semua Wilayah</option>
         </select>
@@ -97,7 +101,7 @@
             step="0.1"
             value="4.5"
             class="temp-slider"
-          />
+          >
           <div class="slider-scale">
             <span>-30.0°C</span>
             <span>0.0°C</span>
@@ -116,7 +120,7 @@
               value="4.5"
               class="input-control temp-number-input"
               aria-label="Nilai suhu derajat Celsius"
-            />
+            >
             <button type="button" id="stepPlusBtn" class="btn btn-secondary stepper-btn">+0.5°C</button>
           </div>
         </div>
@@ -147,10 +151,10 @@
               id="simNoteInput"
               class="input-control"
               placeholder="Contoh: Pintu kotak kurang rapat saat pemeriksaan"
-            />
+            >
           </div>
           <label class="drift-toggle">
-            <input type="checkbox" id="autoDriftCheckbox" />
+            <input type="checkbox" id="autoDriftCheckbox">
             <span>Aktifkan perubahan suhu otomatis tiap 5 detik untuk kotak ini</span>
           </label>
         </div>

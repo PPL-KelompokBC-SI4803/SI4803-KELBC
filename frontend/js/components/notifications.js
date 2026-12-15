@@ -64,8 +64,8 @@ export function renderNotificationsUI() {
 
       try {
         await apiRequest(`/notifications/${notifId}/read`, { method: 'PATCH' });
-      } catch (_err) {
-        void _err;
+      } catch {
+        // Tetap lanjutkan navigasi meski penandaan dibaca gagal sementara
       }
 
       await loadNotifications();

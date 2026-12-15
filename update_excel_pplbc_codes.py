@@ -2,7 +2,11 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 import copy
 
-wb = openpyxl.load_workbook('Product Backlog.xlsx')
+EXCEL_PATH = 'Product Backlog.xlsx'
+FONT_ARIAL = 'Arial'
+ALIGN_CENTER = 'center'
+
+wb = openpyxl.load_workbook(EXCEL_PATH)
 
 thin_border = Border(
     left=Side(style='thin'),
@@ -11,7 +15,7 @@ thin_border = Border(
     bottom=Side(style='thin')
 )
 
-center_align = Alignment(horizontal='center', vertical='center')
+center_align = Alignment(horizontal=ALIGN_CENTER, vertical=ALIGN_CENTER)
 
 # ==========================================
 # 1. UPDATE SHEET 'B-C'
@@ -35,7 +39,7 @@ for i in range(1, 19):
     r = 18 + i
     cell = ws_bc.cell(r, 8)
     cell.value = f"PPLBC-{i}"
-    cell.font = Font(name='Arial', size=10, bold=True)
+    cell.font = Font(name=FONT_ARIAL, size=10, bold=True)
     cell.alignment = center_align
     cell.border = thin_border
 
@@ -69,10 +73,10 @@ for row_idx, code in sprint_mapping.items():
     cell = ws_s1.cell(row_idx, 4)
     cell.value = code
     cell.alignment = center_align
-    cell.font = Font(name='Arial', size=10, bold=True)
+    cell.font = Font(name=FONT_ARIAL, size=10, bold=True)
 
 print("[OK] Sheet 'Sprint 1' updated to match PPLBC-1, 2, 11, 12, 3, 5, 7.")
 
 # Save updated workbook
-wb.save('Product Backlog.xlsx')
-print("[SUCCESS] Product Backlog.xlsx saved successfully!")
+wb.save(EXCEL_PATH)
+print(f"[SUCCESS] {EXCEL_PATH} saved successfully!")
