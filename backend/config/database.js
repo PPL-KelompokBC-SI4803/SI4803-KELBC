@@ -104,7 +104,8 @@ function isLegacyOrIncompleteSchema() {
   try {
     const kurirRow = db.prepare("SELECT id FROM roles WHERE role_name = 'kurir'").get();
     if (kurirRow) return true;
-  } catch (_) {
+  } catch {
+    // Missing or unreadable roles table indicates legacy/incomplete schema
     return true;
   }
 
@@ -114,7 +115,8 @@ function isLegacyOrIncompleteSchema() {
     if (!batchCols.includes('warehouse_id') || !batchCols.includes('vaccine_id')) {
       return true;
     }
-  } catch (_) {
+  } catch {
+    // Missing or unreadable batches metadata indicates legacy/incomplete schema
     return true;
   }
 

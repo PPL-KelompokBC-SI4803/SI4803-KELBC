@@ -309,6 +309,193 @@ function acknowledgeAlarm(req, res) {
   );
 }
 
+function quarantineWarehouseBatches(activeItems, lockedBatchIds) {
+  const batchUpdateStmt = db.prepare("UPDATE batches SET status = 'terkarantina' WHERE id = ?");
+  for (const item of activeItems) {
+    batchUpdateStmt.run(item.batch_id);
+    lockedBatchIds.push(item.batch_id);
+  }
+}
+
+function quarantinePoBatchesForBox(poId, boxId, lockedBatchIds) {
+  const poBatches = db
+    .prepare(`
+      SELECT id FROM batches
+      WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
+        AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
+    `)
+    .all(poId, boxId);
+  db.prepare(`
+    UPDATE batches
+    SET status = 'terkarantina',
+        storage_location = 'Area Karantina — Pengiriman Pabrik'
+    WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
+      AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
+  `).run(poId, boxId);
+  for (const pb of poBatches) lockedBatchIds.push(pb.id);
+}
+
+function handleIssueSiblingBox(sib, ship, user, sibOpenAlarms, lockedBatchIds, siblingUpdatedAlarms) {
+  db.prepare("UPDATE box_items SET status = 'terkarantina', unpacked_at = COALESCE(unpacked_at, CURRENT_TIMESTAMP) WHERE box_id = ? AND status = 'di_dalam_kotak'")
+    .run(sib.id);
+  db.prepare("UPDATE cold_boxes SET health_status = 'terkarantina' WHERE id = ?").run(sib.id);
+  if (ship.po_id) {
+    quarantinePoBatchesForBox(ship.po_id, sib.id, lockedBatchIds);
+  }
+  if (sibOpenAlarms.length === 0) return;
+
+  db.prepare(`
+    UPDATE temperature_alarms
+    SET status = 'dikarantina',
+        acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
+        acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
+        resolution_action = 'Karantina Isi Kotak',
+        resolution_notes = ?,
+        resolved_by_user_id = ?,
+        resolved_at = CURRENT_TIMESTAMP
+    WHERE box_id = ? AND status IN ('aktif', 'diketahui')
+  `).run(user.id, `Dikarantina bersama pengiriman ${ship.shipment_code}`, user.id, sib.id);
+  for (const oa of sibOpenAlarms) {
+    const ref = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(oa.id);
+    if (ref) siblingUpdatedAlarms.push(ref);
+  }
+}
+
+function restoreSiblingWarehouseBox(sibId) {
+  const sibActiveItems = getActiveBoxItems(sibId);
+  db.prepare("UPDATE box_items SET status = 'dikembalikan', unpacked_at = COALESCE(unpacked_at, CURRENT_TIMESTAMP) WHERE box_id = ? AND status = 'di_dalam_kotak'")
+    .run(sibId);
+
+  const restoreBatchStmt = db.prepare(`
+    UPDATE batches
+    SET available_quantity = available_quantity + ?,
+        status = CASE WHEN status = 'habis' THEN 'tersedia' ELSE status END
+    WHERE id = ?
+  `);
+  for (const item of sibActiveItems) {
+    restoreBatchStmt.run(item.quantity_doses, item.batch_id);
+  }
+  db.prepare(`
+    UPDATE cold_boxes
+    SET custody_type = 'warehouse',
+        facility_id = NULL,
+        active_shipment_id = NULL,
+        current_temp_c = 4.5,
+        min_safe_temp_c = 2.0,
+        max_safe_temp_c = 8.0,
+        health_status = 'normal',
+        last_temp_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).run(sibId);
+}
+
+function restoreSiblingMfgBox(sibId, poId) {
+  db.prepare("UPDATE box_items SET status = 'dikembalikan', unpacked_at = COALESCE(unpacked_at, CURRENT_TIMESTAMP) WHERE box_id = ? AND status = 'di_dalam_kotak'")
+    .run(sibId);
+
+  if (poId) {
+    db.prepare(`
+      UPDATE batches
+      SET status = 'dikembalikan_pabrik',
+          available_quantity = 0,
+          storage_location = 'Dikembalikan ke Pabrik'
+      WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
+        AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
+    `).run(poId, sibId);
+  }
+  db.prepare(`
+    UPDATE cold_boxes
+    SET custody_type = 'manufacturer',
+        region_id = 1,
+        warehouse_id = NULL,
+        facility_id = NULL,
+        active_shipment_id = NULL,
+        current_temp_c = 4.2,
+        min_safe_temp_c = 2.0,
+        max_safe_temp_c = 8.0,
+        health_status = 'normal',
+        last_temp_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).run(sibId);
+}
+
+function restoreHealthySiblingBox(sib, ship) {
+  if (ship.shipment_type === 'gudang_ke_puskesmas') {
+    restoreSiblingWarehouseBox(sib.id);
+  } else if (ship.shipment_type === 'pabrik_ke_gudang') {
+    restoreSiblingMfgBox(sib.id, ship.po_id);
+  } else {
+    db.prepare("UPDATE box_items SET status = 'dikembalikan', unpacked_at = COALESCE(unpacked_at, CURRENT_TIMESTAMP) WHERE box_id = ? AND status = 'di_dalam_kotak'")
+      .run(sib.id);
+  }
+}
+
+function quarantineTransitShipment(shipmentId, box, user, lockedBatchIds, siblingUpdatedAlarms, siblingBoxUpdates) {
+  const ship = db.prepare('SELECT * FROM shipments WHERE id = ?').get(shipmentId);
+  if (!ship) return null;
+
+  db.prepare("UPDATE shipments SET status = 'terkarantina' WHERE id = ?").run(ship.id);
+  if (ship.requisition_id) {
+    db.prepare("UPDATE requisitions SET status = 'terkarantina_pengiriman', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .run(ship.requisition_id);
+  }
+  if (ship.po_id) {
+    db.prepare("UPDATE purchase_orders SET status = 'terkarantina', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .run(ship.po_id);
+    quarantinePoBatchesForBox(ship.po_id, box.id, lockedBatchIds);
+  }
+
+  const siblingBoxes = db
+    .prepare(`
+      SELECT cb.*
+      FROM shipment_boxes sb
+      JOIN cold_boxes cb ON sb.box_id = cb.id
+      WHERE sb.shipment_id = ? AND cb.id != ?
+    `)
+    .all(ship.id, box.id);
+
+  for (const sib of siblingBoxes) {
+    const sibOpenAlarms = db
+      .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui')")
+      .all(sib.id);
+    const sibHasIssue = sibOpenAlarms.length > 0 || sib.health_status === 'bahaya' || sib.health_status === 'terkarantina';
+    const sibMetaBefore = getBoxWithMetaByIdOrCode(sib.id);
+
+    if (sibHasIssue) {
+      handleIssueSiblingBox(sib, ship, user, sibOpenAlarms, lockedBatchIds, siblingUpdatedAlarms);
+    } else {
+      restoreHealthySiblingBox(sib, ship);
+    }
+
+    const [sibHydrated] = hydrateBoxes([getBoxWithMetaByIdOrCode(sib.id)]);
+    siblingBoxUpdates.push({ scopeBox: sibMetaBefore || sibHydrated, hydrated: sibHydrated });
+  }
+
+  return ship;
+}
+
+function createQuarantineAlarmNotifs(alarm, updatedAlarm, user, cause) {
+  const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
+  const gudangIds = alarm.warehouse_id
+    ? getApprovedUserIdsByFilter({ roles: ['gudang'], warehouseId: alarm.warehouse_id })
+    : [];
+  const pkmIds = alarm.facility_id
+    ? getApprovedUserIdsByFilter({ roles: ['puskesmas'], facilityId: alarm.facility_id })
+    : [];
+  const mfgIds = alarm.manufacturer_id
+    ? getApprovedUserIdsByFilter({ roles: ['produsen'], manufacturerId: alarm.manufacturer_id })
+    : [];
+  return createNotificationsForUsers([...dinkesIds, ...gudangIds, ...pkmIds, ...mfgIds], {
+    region_id: alarm.region_id,
+    category: 'alarm_suhu',
+    severity: 'peringatan',
+    title: `Isi Kotak ${updatedAlarm.box_code} Dikarantina`,
+    message: `${user.name} mengkarantina seluruh isi kotak ${updatedAlarm.box_code}. Penyebab: ${cause}.`,
+    reference_type: 'cold_box',
+    reference_id: alarm.box_id
+  });
+}
+
 function quarantineAlarm(req, res) {
   const user = req.user;
   const id = Number(req.params.id);
@@ -365,158 +552,19 @@ function quarantineAlarm(req, res) {
 
     const lockedBatchIds = [];
     let activeShipment = null;
+    const shipmentId = alarm.shipment_id || box.active_shipment_id;
+
     if (box.custody_type === 'warehouse') {
-      const batchUpdateStmt = db.prepare("UPDATE batches SET status = 'terkarantina' WHERE id = ?");
-      for (const item of activeItems) {
-        batchUpdateStmt.run(item.batch_id);
-        lockedBatchIds.push(item.batch_id);
-      }
-    } else if (box.custody_type === 'in_transit' || alarm.shipment_id || box.active_shipment_id) {
-      const shipmentId = alarm.shipment_id || box.active_shipment_id;
-      if (shipmentId) {
-        const ship = db.prepare('SELECT * FROM shipments WHERE id = ?').get(shipmentId);
-        if (ship) {
-          activeShipment = ship;
-          db.prepare("UPDATE shipments SET status = 'terkarantina' WHERE id = ?").run(ship.id);
-          if (ship.requisition_id) {
-            db.prepare("UPDATE requisitions SET status = 'terkarantina_pengiriman', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-              .run(ship.requisition_id);
-          }
-          if (ship.po_id) {
-            db.prepare("UPDATE purchase_orders SET status = 'terkarantina', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-              .run(ship.po_id);
-            const poBatches = db
-              .prepare(`
-                SELECT id FROM batches
-                WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-                  AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
-              `)
-              .all(ship.po_id, box.id);
-            db.prepare(`
-              UPDATE batches
-              SET status = 'terkarantina',
-                  storage_location = 'Area Karantina — Pengiriman Pabrik'
-              WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-                AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
-            `).run(ship.po_id, box.id);
-            for (const pb of poBatches) lockedBatchIds.push(pb.id);
-          }
-
-          // Handle sibling cold boxes on the same multi-box shipment consistently
-          const siblingBoxes = db
-            .prepare(`
-              SELECT cb.*
-              FROM shipment_boxes sb
-              JOIN cold_boxes cb ON sb.box_id = cb.id
-              WHERE sb.shipment_id = ? AND cb.id != ?
-            `)
-            .all(ship.id, box.id);
-
-          for (const sib of siblingBoxes) {
-            const sibOpenAlarms = db
-              .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui')")
-              .all(sib.id);
-            const sibHasIssue = sibOpenAlarms.length > 0 || sib.health_status === 'bahaya' || sib.health_status === 'terkarantina';
-            const sibMetaBefore = getBoxWithMetaByIdOrCode(sib.id);
-
-            if (sibHasIssue) {
-              db.prepare("UPDATE box_items SET status = 'terkarantina', unpacked_at = COALESCE(unpacked_at, CURRENT_TIMESTAMP) WHERE box_id = ? AND status = 'di_dalam_kotak'")
-                .run(sib.id);
-              db.prepare("UPDATE cold_boxes SET health_status = 'terkarantina' WHERE id = ?").run(sib.id);
-              if (ship.po_id) {
-                const sibPoBatches = db
-                  .prepare(`
-                    SELECT id FROM batches
-                    WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-                      AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
-                  `)
-                  .all(ship.po_id, sib.id);
-                db.prepare(`
-                  UPDATE batches
-                  SET status = 'terkarantina',
-                      storage_location = 'Area Karantina — Pengiriman Pabrik'
-                  WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-                    AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
-                `).run(ship.po_id, sib.id);
-                for (const pb of sibPoBatches) lockedBatchIds.push(pb.id);
-              }
-              if (sibOpenAlarms.length > 0) {
-                db.prepare(`
-                  UPDATE temperature_alarms
-                  SET status = 'dikarantina',
-                      acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
-                      acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
-                      resolution_action = 'Karantina Isi Kotak',
-                      resolution_notes = ?,
-                      resolved_by_user_id = ?,
-                      resolved_at = CURRENT_TIMESTAMP
-                  WHERE box_id = ? AND status IN ('aktif', 'diketahui')
-                `).run(user.id, `Dikarantina bersama pengiriman ${ship.shipment_code}`, user.id, sib.id);
-                for (const oa of sibOpenAlarms) {
-                  const ref = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(oa.id);
-                  if (ref) siblingUpdatedAlarms.push(ref);
-                }
-              }
-            } else {
-              const sibActiveItems = getActiveBoxItems(sib.id);
-              db.prepare("UPDATE box_items SET status = 'dikembalikan', unpacked_at = COALESCE(unpacked_at, CURRENT_TIMESTAMP) WHERE box_id = ? AND status = 'di_dalam_kotak'")
-                .run(sib.id);
-
-              if (ship.shipment_type === 'gudang_ke_puskesmas') {
-                const restoreBatchStmt = db.prepare(`
-                  UPDATE batches
-                  SET available_quantity = available_quantity + ?,
-                      status = CASE WHEN status = 'habis' THEN 'tersedia' ELSE status END
-                  WHERE id = ?
-                `);
-                for (const item of sibActiveItems) {
-                  restoreBatchStmt.run(item.quantity_doses, item.batch_id);
-                }
-                db.prepare(`
-                  UPDATE cold_boxes
-                  SET custody_type = 'warehouse',
-                      facility_id = NULL,
-                      active_shipment_id = NULL,
-                      current_temp_c = 4.5,
-                      min_safe_temp_c = 2.0,
-                      max_safe_temp_c = 8.0,
-                      health_status = 'normal',
-                      last_temp_at = CURRENT_TIMESTAMP
-                  WHERE id = ?
-                `).run(sib.id);
-              } else if (ship.shipment_type === 'pabrik_ke_gudang') {
-                if (ship.po_id) {
-                  db.prepare(`
-                    UPDATE batches
-                    SET status = 'dikembalikan_pabrik',
-                        available_quantity = 0,
-                        storage_location = 'Dikembalikan ke Pabrik'
-                    WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-                      AND id IN (SELECT batch_id FROM box_items WHERE box_id = ?)
-                  `).run(ship.po_id, sib.id);
-                }
-                db.prepare(`
-                  UPDATE cold_boxes
-                  SET custody_type = 'manufacturer',
-                      region_id = 1,
-                      warehouse_id = NULL,
-                      facility_id = NULL,
-                      active_shipment_id = NULL,
-                      current_temp_c = 4.2,
-                      min_safe_temp_c = 2.0,
-                      max_safe_temp_c = 8.0,
-                      health_status = 'normal',
-                      last_temp_at = CURRENT_TIMESTAMP
-                  WHERE id = ?
-                `).run(sib.id);
-              }
-            }
-
-            const [sibHydrated] = hydrateBoxes([getBoxWithMetaByIdOrCode(sib.id)]);
-            siblingBoxUpdates.push({ scopeBox: sibMetaBefore || sibHydrated, hydrated: sibHydrated });
-          }
-        }
-      }
+      quarantineWarehouseBatches(activeItems, lockedBatchIds);
+    } else if ((box.custody_type === 'in_transit' || shipmentId) && shipmentId) {
+      activeShipment = quarantineTransitShipment(
+        shipmentId,
+        box,
+        user,
+        lockedBatchIds,
+        siblingUpdatedAlarms,
+        siblingBoxUpdates
+      );
     }
 
     const fullResolutionText = `${cause} (Durasi: ${exposureDuration})${resolutionNotes ? ' — ' + resolutionNotes : ''}`;
@@ -551,25 +599,7 @@ function quarantineAlarm(req, res) {
       locked_batch_ids: [...new Set(lockedBatchIds)]
     };
 
-    const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
-    const gudangIds = alarm.warehouse_id
-      ? getApprovedUserIdsByFilter({ roles: ['gudang'], warehouseId: alarm.warehouse_id })
-      : [];
-    const pkmIds = alarm.facility_id
-      ? getApprovedUserIdsByFilter({ roles: ['puskesmas'], facilityId: alarm.facility_id })
-      : [];
-    const mfgIds = alarm.manufacturer_id
-      ? getApprovedUserIdsByFilter({ roles: ['produsen'], manufacturerId: alarm.manufacturer_id })
-      : [];
-    createdNotifs = createNotificationsForUsers([...dinkesIds, ...gudangIds, ...pkmIds, ...mfgIds], {
-      region_id: alarm.region_id,
-      category: 'alarm_suhu',
-      severity: 'peringatan',
-      title: `Isi Kotak ${updatedAlarm.box_code} Dikarantina`,
-      message: `${user.name} mengkarantina seluruh isi kotak ${updatedAlarm.box_code}. Penyebab: ${cause}.`,
-      reference_type: 'cold_box',
-      reference_id: alarm.box_id
-    });
+    createdNotifs = createQuarantineAlarmNotifs(alarm, updatedAlarm, user, cause);
   })();
 
   emitCreatedNotifications(createdNotifs);

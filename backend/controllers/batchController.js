@@ -125,79 +125,95 @@ function getBatchById(req, res) {
   return sendSuccess(res, 200, 'Rincian batch vaksin berhasil dimuat.', batch);
 }
 
-function createInboundBatch(req, res) {
-  const user = req.user;
-  const body = req.body || {};
+function parseOptionalNumber(rawValue) {
+  const hasValue =
+    rawValue !== undefined &&
+    rawValue !== null &&
+    rawValue !== '' &&
+    typeof rawValue !== 'boolean';
+  return { hasValue, value: hasValue ? Number(rawValue) : null };
+}
 
-  const batchCode = typeof body.batch_code === 'string' ? body.batch_code.trim().toUpperCase() : '';
-  const vaccineId = Number(body.vaccine_id);
-  const hasRequestedWh =
-    body.warehouse_id !== undefined && body.warehouse_id !== null && body.warehouse_id !== '';
-  const requestedWarehouseId = hasRequestedWh && typeof body.warehouse_id !== 'boolean'
-    ? Number(body.warehouse_id)
-    : null;
-  const quantity = Number(body.quantity);
-  const expiryDate = typeof body.expiry_date === 'string' ? body.expiry_date.trim() : '';
-  const rawArrivalTemp = body.arrival_temp_c;
-  const hasArrivalTemp =
-    rawArrivalTemp !== undefined &&
-    rawArrivalTemp !== null &&
-    rawArrivalTemp !== '' &&
-    typeof rawArrivalTemp !== 'boolean';
-  const arrivalTemp = hasArrivalTemp ? Number(rawArrivalTemp) : NaN;
-  const storageLocation = typeof body.storage_location === 'string' ? body.storage_location.trim() : '';
+function parseInboundBatchPayload(body) {
+  const wh = parseOptionalNumber(body.warehouse_id);
+  const temp = parseOptionalNumber(body.arrival_temp_c);
+  return {
+    batchCode: typeof body.batch_code === 'string' ? body.batch_code.trim().toUpperCase() : '',
+    vaccineId: Number(body.vaccine_id),
+    hasRequestedWh: wh.hasValue,
+    requestedWarehouseId: wh.value,
+    quantity: Number(body.quantity),
+    expiryDate: typeof body.expiry_date === 'string' ? body.expiry_date.trim() : '',
+    arrivalTemp: temp.hasValue ? temp.value : NaN,
+    storageLocation: typeof body.storage_location === 'string' ? body.storage_location.trim() : ''
+  };
+}
+
+function validateInboundBatchInput(user, payload, res) {
+  const {
+    batchCode,
+    vaccineId,
+    hasRequestedWh,
+    requestedWarehouseId,
+    quantity,
+    expiryDate,
+    arrivalTemp,
+    storageLocation
+  } = payload;
 
   if (user.role === 'gudang' && hasRequestedWh) {
     if (!Number.isInteger(requestedWarehouseId) || requestedWarehouseId <= 0) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID gudang tidak valid.');
+      sendError(res, 400, 'ERR_BAD_REQUEST', 'ID gudang tidak valid.');
+      return null;
     }
     if (requestedWarehouseId !== user.warehouse_id) {
-      return sendError(
+      sendError(
         res,
         403,
         'ERR_FORBIDDEN_SCOPE',
         'Petugas Gudang hanya dapat mencatat vaksin masuk ke gudangnya sendiri.'
       );
+      return null;
     }
   }
 
   const targetWarehouseId = user.role === 'gudang' ? user.warehouse_id : requestedWarehouseId;
-
   if (!batchCode || !Number.isInteger(vaccineId) || !Number.isInteger(targetWarehouseId) || !expiryDate || !storageLocation) {
-    return sendError(
+    sendError(
       res,
       400,
       'ERR_BAD_REQUEST',
       'Mohon lengkapi nomor batch, jenis vaksin, gudang, jumlah dosis, tanggal kedaluwarsa, suhu tiba, dan lokasi penyimpanan.'
     );
+    return null;
   }
 
   if (!Number.isInteger(quantity) || quantity <= 0) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Jumlah dosis harus berupa bilangan bulat lebih dari 0.'
-    );
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Jumlah dosis harus berupa bilangan bulat lebih dari 0.');
+    return null;
   }
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || isNaN(Date.parse(expiryDate))) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Format tanggal kedaluwarsa tidak valid (gunakan format YYYY-MM-DD).'
-    );
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Format tanggal kedaluwarsa tidak valid (gunakan format YYYY-MM-DD).');
+    return null;
   }
 
   if (!Number.isFinite(arrivalTemp)) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Suhu kedatangan harus berupa angka yang valid.'
-    );
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Suhu kedatangan harus berupa angka yang valid.');
+    return null;
   }
+
+  return targetWarehouseId;
+}
+
+function createInboundBatch(req, res) {
+  const user = req.user;
+  const body = req.body || {};
+  const payload = parseInboundBatchPayload(body);
+  const targetWarehouseId = validateInboundBatchInput(user, payload, res);
+  if (!targetWarehouseId) return;
+
+  const { batchCode, vaccineId, quantity, expiryDate, arrivalTemp, storageLocation } = payload;
 
   const vaccine = db.prepare('SELECT * FROM vaccines WHERE id = ?').get(vaccineId);
   if (!vaccine) {
@@ -272,6 +288,60 @@ function createInboundBatch(req, res) {
   );
 }
 
+function computeRestoredBatchLocation(batch, requestedLocation) {
+  if (requestedLocation) return requestedLocation;
+  const rawLoc = (batch.storage_location || '').trim();
+  if (/^Area Karantina\s*[—-]\s*/i.test(rawLoc)) {
+    const stripped = rawLoc.replace(/^Area Karantina\s*[—-]\s*/i, '').trim();
+    return stripped && !stripped.includes('Pengiriman Pabrik')
+      ? stripped
+      : 'Lemari Pendingin Utama';
+  }
+  if (/^Area Karantina/i.test(rawLoc) || !rawLoc) {
+    return 'Lemari Pendingin Utama';
+  }
+  return rawLoc;
+}
+
+function applyBatchQuarantineTx(batch, action, storageLocation, notes) {
+  const linkedQuarBox = db
+    .prepare(`
+      SELECT cb.box_code
+      FROM box_items bi
+      JOIN cold_boxes cb ON bi.box_id = cb.id
+      WHERE bi.batch_id = ? AND bi.status = 'terkarantina' AND cb.health_status = 'terkarantina'
+      LIMIT 1
+    `)
+    .get(batch.id);
+  if (linkedQuarBox) {
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Batch ${batch.batch_code} masih terikat pada kotak terkarantina ${linkedQuarBox.box_code}. Selesaikan karantina kotak tersebut terlebih dahulu.`
+    );
+  }
+
+  if (action === 'restore') {
+    const isTransitOrigin =
+      batch.source_po_id &&
+      batch.available_quantity === 0 &&
+      (batch.storage_location || '').includes('Pengiriman Pabrik');
+    const restoredQty = isTransitOrigin ? batch.initial_quantity : batch.available_quantity;
+    const nextStatus = restoredQty > 0 ? 'tersedia' : 'habis';
+    const nextLocation = computeRestoredBatchLocation(batch, storageLocation);
+
+    db.prepare('UPDATE batches SET status = ?, available_quantity = ?, storage_location = ? WHERE id = ?')
+      .run(nextStatus, restoredQty, nextLocation, batch.id);
+  } else {
+    const disposedLocation =
+      storageLocation || (notes ? `Dimusnahkan (${notes})` : 'Dimusnahkan (Bekas Karantina)');
+    db.prepare("UPDATE batches SET status = 'rusak', available_quantity = 0, storage_location = ? WHERE id = ?")
+      .run(disposedLocation, batch.id);
+  }
+
+  return db.prepare(BATCH_DETAIL_SELECT).get(batch.id);
+}
+
 function resolveBatchQuarantine(req, res) {
   const user = req.user;
   const batch = fetchBatchAndVerifyAccess(
@@ -307,82 +377,21 @@ function resolveBatchQuarantine(req, res) {
   let createdNotifs = [];
 
   db.transaction(() => {
-    const linkedQuarBox = db
-      .prepare(`
-        SELECT cb.box_code
-        FROM box_items bi
-        JOIN cold_boxes cb ON bi.box_id = cb.id
-        WHERE bi.batch_id = ? AND bi.status = 'terkarantina' AND cb.health_status = 'terkarantina'
-        LIMIT 1
-      `)
-      .get(batch.id);
-    if (linkedQuarBox) {
-      throw new AppError(
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        `Batch ${batch.batch_code} masih terikat pada kotak terkarantina ${linkedQuarBox.box_code}. Selesaikan karantina kotak tersebut terlebih dahulu.`
-      );
-    }
-
-    if (action === 'restore') {
-
-      const isTransitOrigin =
-        batch.source_po_id &&
-        batch.available_quantity === 0 &&
-        (batch.storage_location || '').includes('Pengiriman Pabrik');
-      const restoredQty = isTransitOrigin ? batch.initial_quantity : batch.available_quantity;
-      const nextStatus = restoredQty > 0 ? 'tersedia' : 'habis';
-
-      let nextLocation = storageLocation;
-      if (!nextLocation) {
-        const rawLoc = (batch.storage_location || '').trim();
-        if (/^Area Karantina\s*[—-]\s*/i.test(rawLoc)) {
-          const stripped = rawLoc.replace(/^Area Karantina\s*[—-]\s*/i, '').trim();
-          nextLocation =
-            stripped && !stripped.includes('Pengiriman Pabrik')
-              ? stripped
-              : 'Lemari Pendingin Utama';
-        } else if (/^Area Karantina/i.test(rawLoc) || !rawLoc) {
-          nextLocation = 'Lemari Pendingin Utama';
-        } else {
-          nextLocation = rawLoc;
-        }
-      }
-
-      db.prepare('UPDATE batches SET status = ?, available_quantity = ?, storage_location = ? WHERE id = ?')
-        .run(nextStatus, restoredQty, nextLocation, batch.id);
-    } else {
-      const disposedLocation =
-        storageLocation || (notes ? `Dimusnahkan (${notes})` : 'Dimusnahkan (Bekas Karantina)');
-      db.prepare("UPDATE batches SET status = 'rusak', available_quantity = 0, storage_location = ? WHERE id = ?")
-        .run(disposedLocation, batch.id);
-    }
-
-    updatedBatch = db
-      .prepare(`
-        SELECT
-          b.*,
-          v.sku_code, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c,
-          m.name AS manufacturer_name,
-          w.name AS warehouse_name, w.code AS warehouse_code,
-          reg.region_name
-        FROM batches b
-        JOIN vaccines v ON b.vaccine_id = v.id
-        JOIN manufacturers m ON b.manufacturer_id = m.id
-        JOIN warehouses w ON b.warehouse_id = w.id
-        JOIN regions reg ON b.region_id = reg.id
-        WHERE b.id = ?
-      `)
-      .get(batch.id);
+    updatedBatch = applyBatchQuarantineTx(batch, action, storageLocation, notes);
 
     const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
     const gudangIds = getApprovedUserIdsByFilter({ roles: ['gudang'], warehouseId: batch.warehouse_id });
+    const resolutionDetail =
+      action === 'restore'
+        ? `dipulihkan ke stok siap pakai di ${updatedBatch.storage_location}`
+        : 'dimusnahkan dari stok';
+
     createdNotifs = createNotificationsForUsers([...dinkesIds, ...gudangIds], {
       region_id: batch.region_id,
       category: 'alarm_suhu',
       severity: action === 'restore' ? 'sukses' : 'peringatan',
       title: `Karantina Batch ${batch.batch_code} Diselesaikan`,
-      message: `${user.name} menyelesaikan karantina batch ${batch.batch_code} (${batch.vaccine_name}): ${action === 'restore' ? `dipulihkan ke stok siap pakai di ${updatedBatch.storage_location}` : 'dimusnahkan dari stok'}.`,
+      message: `${user.name} menyelesaikan karantina batch ${batch.batch_code} (${batch.vaccine_name}): ${resolutionDetail}.`,
       reference_type: 'batch',
       reference_id: batch.id
     });

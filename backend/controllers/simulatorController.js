@@ -48,6 +48,144 @@ function getSimulatorBoxes(req, res) {
   });
 }
 
+function resolveBoxSafeRange(boxMeta, activeItems) {
+  if (activeItems.length > 0) {
+    return computeSafeRange(activeItems);
+  }
+  if (boxMeta.health_status === 'terkarantina') {
+    const quarantinedItems = getQuarantinedBoxItems(boxMeta.id);
+    if (quarantinedItems.length > 0) {
+      return computeSafeRange(quarantinedItems);
+    }
+    return {
+      min_safe_temp_c: Number(boxMeta.min_safe_temp_c),
+      max_safe_temp_c: Number(boxMeta.max_safe_temp_c)
+    };
+  }
+  return computeSafeRange([]);
+}
+
+function computeBreachAndHealth(temp, minSafeTemp, maxSafeTemp, currentHealthStatus) {
+  const isHot = temp > maxSafeTemp;
+  const isCold = temp < minSafeTemp;
+  const isBreach = isHot || isCold;
+
+  let breachType = 'normal';
+  if (isHot) {
+    breachType = 'terlalu_panas';
+  } else if (isCold) {
+    breachType = 'terlalu_dingin';
+  }
+
+  let nextHealthStatus = currentHealthStatus === 'terkarantina' ? 'terkarantina' : 'normal';
+  if (isBreach && currentHealthStatus !== 'terkarantina') {
+    nextHealthStatus = 'bahaya';
+  }
+
+  return { isHot, isCold, isBreach, breachType, nextHealthStatus };
+}
+
+function upsertActiveTemperatureAlarm(params) {
+  const {
+    boxMeta,
+    updatedBox,
+    activeItems,
+    entities,
+    temp,
+    minSafeTemp,
+    maxSafeTemp,
+    breachType,
+    isHot
+  } = params;
+
+  const existingActiveAlarm = db
+    .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status = 'aktif' ORDER BY id DESC LIMIT 1")
+    .get(boxMeta.id);
+
+  const snapshotJson = JSON.stringify(
+    activeItems.map((item) => ({
+      batch_id: item.batch_id,
+      batch_code: item.batch_code,
+      vaccine_id: item.vaccine_id,
+      vaccine_name: item.vaccine_name,
+      quantity_doses: item.quantity_doses
+    }))
+  );
+
+  if (existingActiveAlarm) {
+    const nextExtreme = isHot
+      ? Math.max(existingActiveAlarm.extreme_temp_c, temp)
+      : Math.min(existingActiveAlarm.extreme_temp_c, temp);
+    db.prepare(`
+      UPDATE temperature_alarms
+      SET extreme_temp_c = ?,
+          breach_type = ?,
+          contained_vaccines_json = ?,
+          threshold_min_c = ?,
+          threshold_max_c = ?
+      WHERE id = ?
+    `).run(nextExtreme, breachType, snapshotJson, minSafeTemp, maxSafeTemp, existingActiveAlarm.id);
+    return db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(existingActiveAlarm.id);
+  }
+
+  const alarmInfo = db
+    .prepare(`
+      INSERT INTO temperature_alarms (
+        box_id, shipment_id, region_id, warehouse_id, facility_id, manufacturer_id,
+        breach_type, trigger_temp_c, extreme_temp_c, threshold_min_c, threshold_max_c,
+        contained_vaccines_json, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif')
+    `)
+    .run(
+      boxMeta.id,
+      updatedBox.active_shipment_id,
+      entities.regionId,
+      entities.warehouseId,
+      entities.facilityId,
+      entities.manufacturerId,
+      breachType,
+      temp,
+      temp,
+      minSafeTemp,
+      maxSafeTemp,
+      snapshotJson
+    );
+  return db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(alarmInfo.lastInsertRowid);
+}
+
+function buildTemperatureAlertNotifications(recipients, entities, updatedBox, activeItems, temp, minSafeTemp, maxSafeTemp, isHot) {
+  const vaccinesText = activeItems.length > 0
+    ? activeItems.map((i) => `${i.vaccine_name} (${i.quantity_doses} dosis)`).join(', ')
+    : 'Kotak belum berisi vaksin';
+  const breachLabel = isHot ? 'Terlalu Panas' : 'Terlalu Dingin';
+
+  return createNotificationsForUsers(
+    recipients.map((r) => r.id),
+    {
+      region_id: entities.regionId,
+      category: 'alarm_suhu',
+      severity: 'bahaya',
+      title: `Bahaya Suhu ${updatedBox.box_code}: ${temp.toFixed(1)}°C (${breachLabel})`,
+      message: `Kotak ${updatedBox.box_code} tercatat ${temp.toFixed(1)}°C (batas aman ${minSafeTemp}°C s.d. ${maxSafeTemp}°C). Isi kotak: ${vaccinesText}.`,
+      reference_type: 'cold_box',
+      reference_id: updatedBox.id
+    }
+  );
+}
+
+function buildTemperatureRecordMessage(txOutput, temp, isLogBreach, isBoxQuarantined) {
+  if (txOutput.alarm_triggered) {
+    return `Peringatan suhu berbahaya (${temp.toFixed(1)}°C) dikirim untuk ${txOutput.box.box_code}.`;
+  }
+  if (isBoxQuarantined && isLogBreach) {
+    return `Suhu di luar batas aman (${temp.toFixed(1)}°C) dicatat untuk kotak terkarantina ${txOutput.box.box_code} (peringatan baru tidak dipicu ulang).`;
+  }
+  if (isBoxQuarantined) {
+    return `Suhu (${temp.toFixed(1)}°C) dicatat untuk kotak terkarantina ${txOutput.box.box_code}. Kotak tetap dikarantina hingga pemeriksaan selesai.`;
+  }
+  return `Suhu aman (${temp.toFixed(1)}°C) dicatat untuk ${txOutput.box.box_code}.`;
+}
+
 function recordBoxTemperature(req, res) {
   const boxMeta = getBoxWithMetaByIdOrCode(req.params.boxId);
   if (!boxMeta) {
@@ -77,28 +215,13 @@ function recordBoxTemperature(req, res) {
 
   db.transaction(() => {
     const activeItems = getActiveBoxItems(boxMeta.id);
-    let safeRange;
-    if (activeItems.length > 0) {
-      safeRange = computeSafeRange(activeItems);
-    } else if (boxMeta.health_status === 'terkarantina') {
-      const quarantinedItems = getQuarantinedBoxItems(boxMeta.id);
-      safeRange = quarantinedItems.length > 0
-        ? computeSafeRange(quarantinedItems)
-        : {
-            min_safe_temp_c: Number(boxMeta.min_safe_temp_c),
-            max_safe_temp_c: Number(boxMeta.max_safe_temp_c)
-          };
-    } else {
-      safeRange = computeSafeRange([]);
-    }
-    const { min_safe_temp_c, max_safe_temp_c } = safeRange;
-    const isHot = temp > max_safe_temp_c;
-    const isCold = temp < min_safe_temp_c;
-    const isBreach = isHot || isCold;
-    const breachType = isHot ? 'terlalu_panas' : isCold ? 'terlalu_dingin' : 'normal';
-    const nextHealthStatus = isBreach
-      ? (boxMeta.health_status === 'terkarantina' ? 'terkarantina' : 'bahaya')
-      : (boxMeta.health_status === 'terkarantina' ? 'terkarantina' : 'normal');
+    const { min_safe_temp_c, max_safe_temp_c } = resolveBoxSafeRange(boxMeta, activeItems);
+    const { isHot, isBreach, breachType, nextHealthStatus } = computeBreachAndHealth(
+      temp,
+      min_safe_temp_c,
+      max_safe_temp_c,
+      boxMeta.health_status
+    );
 
     const logInfo = db
       .prepare(`
@@ -135,76 +258,26 @@ function recordBoxTemperature(req, res) {
     const shouldTriggerAlarm = isBreach && boxMeta.health_status !== 'terkarantina';
     let alarmRow = null;
     if (shouldTriggerAlarm) {
-      const existingActiveAlarm = db
-        .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status = 'aktif' ORDER BY id DESC LIMIT 1")
-        .get(boxMeta.id);
-
-      const snapshotJson = JSON.stringify(
-        activeItems.map((item) => ({
-          batch_id: item.batch_id,
-          batch_code: item.batch_code,
-          vaccine_id: item.vaccine_id,
-          vaccine_name: item.vaccine_name,
-          quantity_doses: item.quantity_doses
-        }))
-      );
-
-      if (existingActiveAlarm) {
-        const nextExtreme = isHot
-          ? Math.max(existingActiveAlarm.extreme_temp_c, temp)
-          : Math.min(existingActiveAlarm.extreme_temp_c, temp);
-        db.prepare(`
-          UPDATE temperature_alarms
-          SET extreme_temp_c = ?,
-              breach_type = ?,
-              contained_vaccines_json = ?,
-              threshold_min_c = ?,
-              threshold_max_c = ?
-          WHERE id = ?
-        `).run(nextExtreme, breachType, snapshotJson, min_safe_temp_c, max_safe_temp_c, existingActiveAlarm.id);
-        alarmRow = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(existingActiveAlarm.id);
-      } else {
-        const alarmInfo = db
-          .prepare(`
-            INSERT INTO temperature_alarms (
-              box_id, shipment_id, region_id, warehouse_id, facility_id, manufacturer_id,
-              breach_type, trigger_temp_c, extreme_temp_c, threshold_min_c, threshold_max_c,
-              contained_vaccines_json, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif')
-          `)
-          .run(
-            boxMeta.id,
-            updatedBox.active_shipment_id,
-            entities.regionId,
-            entities.warehouseId,
-            entities.facilityId,
-            entities.manufacturerId,
-            breachType,
-            temp,
-            temp,
-            min_safe_temp_c,
-            max_safe_temp_c,
-            snapshotJson
-          );
-        alarmRow = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(alarmInfo.lastInsertRowid);
-      }
-
-      const vaccinesText = activeItems.length > 0
-        ? activeItems.map((i) => `${i.vaccine_name} (${i.quantity_doses} dosis)`).join(', ')
-        : 'Kotak belum berisi vaksin';
-      const breachLabel = isHot ? 'Terlalu Panas' : 'Terlalu Dingin';
-
-      createdNotifs = createNotificationsForUsers(
-        recipients.map((r) => r.id),
-        {
-          region_id: entities.regionId,
-          category: 'alarm_suhu',
-          severity: 'bahaya',
-          title: `Bahaya Suhu ${updatedBox.box_code}: ${temp.toFixed(1)}°C (${breachLabel})`,
-          message: `Kotak ${updatedBox.box_code} tercatat ${temp.toFixed(1)}°C (batas aman ${min_safe_temp_c}°C s.d. ${max_safe_temp_c}°C). Isi kotak: ${vaccinesText}.`,
-          reference_type: 'cold_box',
-          reference_id: updatedBox.id
-        }
+      alarmRow = upsertActiveTemperatureAlarm({
+        boxMeta,
+        updatedBox,
+        activeItems,
+        entities,
+        temp,
+        minSafeTemp: min_safe_temp_c,
+        maxSafeTemp: max_safe_temp_c,
+        breachType,
+        isHot
+      });
+      createdNotifs = buildTemperatureAlertNotifications(
+        recipients,
+        entities,
+        updatedBox,
+        activeItems,
+        temp,
+        min_safe_temp_c,
+        max_safe_temp_c,
+        isHot
       );
     } else if (!isBreach && boxMeta.health_status !== 'terkarantina') {
       // Return any active/acknowledged unquarantined alarm to normal status without erasing history
@@ -260,16 +333,7 @@ function recordBoxTemperature(req, res) {
     );
   }
 
-  let responseMessage;
-  if (txOutput.alarm_triggered) {
-    responseMessage = `Peringatan suhu berbahaya (${temp.toFixed(1)}°C) dikirim untuk ${txOutput.box.box_code}.`;
-  } else if (isBoxQuarantined && isLogBreach) {
-    responseMessage = `Suhu di luar batas aman (${temp.toFixed(1)}°C) dicatat untuk kotak terkarantina ${txOutput.box.box_code} (peringatan baru tidak dipicu ulang).`;
-  } else if (isBoxQuarantined) {
-    responseMessage = `Suhu (${temp.toFixed(1)}°C) dicatat untuk kotak terkarantina ${txOutput.box.box_code}. Kotak tetap dikarantina hingga pemeriksaan selesai.`;
-  } else {
-    responseMessage = `Suhu aman (${temp.toFixed(1)}°C) dicatat untuk ${txOutput.box.box_code}.`;
-  }
+  const responseMessage = buildTemperatureRecordMessage(txOutput, temp, isLogBreach, isBoxQuarantined);
 
   return sendSuccess(
     res,

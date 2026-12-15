@@ -50,7 +50,8 @@ function parseDemandSummaryJson(rawJson) {
   try {
     const parsed = JSON.parse(rawJson);
     return Array.isArray(parsed) ? parsed : [];
-  } catch (_) {
+  } catch {
+    // Abaikan JSON ringkasan kebutuhan yang rusak agar pembacaan PO tetap berjalan
     return [];
   }
 }
@@ -342,28 +343,75 @@ function getPurchaseOrderById(req, res) {
   return sendSuccess(res, 200, 'Rincian pesanan pabrik berhasil dimuat.', hydrated);
 }
 
+function parseOptionalFulfillmentDate(rawVal) {
+  if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') {
+    return { error: null, date: null };
+  }
+  const rawTargetDate = String(rawVal).trim();
+  if (!isValidCalendarDate(rawTargetDate)) {
+    return {
+      error: 'Target tanggal pemenuhan tidak valid (gunakan format YYYY-MM-DD).',
+      date: null
+    };
+  }
+  return { error: null, date: rawTargetDate };
+}
+
+function validateAndMergePOItems(items, manufacturerId, manufacturerName) {
+  const mergedItems = new Map();
+  const findVaccineStmt = db.prepare('SELECT id, name, manufacturer_id FROM vaccines WHERE id = ?');
+
+  for (const item of items) {
+    const vaccineId = Number(item.vaccine_id);
+    const requestedDoses = Number(item.requested_doses);
+    if (!Number.isInteger(vaccineId) || !Number.isInteger(requestedDoses) || requestedDoses <= 0) {
+      return {
+        error: {
+          status: 400,
+          code: 'ERR_BAD_REQUEST',
+          message: 'Setiap jenis vaksin harus memiliki jumlah dosis bulat lebih dari 0.'
+        },
+        mergedItems: null
+      };
+    }
+    const vax = findVaccineStmt.get(vaccineId);
+    if (!vax) {
+      return {
+        error: {
+          status: 404,
+          code: 'ERR_NOT_FOUND',
+          message: `Jenis vaksin #${vaccineId} tidak ditemukan.`
+        },
+        mergedItems: null
+      };
+    }
+    if (vax.manufacturer_id !== manufacturerId) {
+      return {
+        error: {
+          status: 422,
+          code: 'ERR_DOMAIN_VALIDATION',
+          message: `${vax.name} tidak diproduksi oleh ${manufacturerName}. Pilih produsen yang sesuai.`
+        },
+        mergedItems: null
+      };
+    }
+    mergedItems.set(vaccineId, (mergedItems.get(vaccineId) || 0) + requestedDoses);
+  }
+
+  return { error: null, mergedItems };
+}
+
 function createPurchaseOrder(req, res) {
   const body = req.body || {};
   const manufacturerId = Number(body.manufacturer_id);
   const targetWarehouseId = Number(body.target_warehouse_id);
   const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
 
-  let targetFulfillmentDate = null;
-  if (
-    body.target_fulfillment_date !== undefined &&
-    body.target_fulfillment_date !== null &&
-    String(body.target_fulfillment_date).trim() !== ''
-  ) {
-    const rawTargetDate = String(body.target_fulfillment_date).trim();
-    if (!isValidCalendarDate(rawTargetDate)) {
-      return sendError(
-        res,
-        400,
-        'ERR_BAD_REQUEST',
-        'Target tanggal pemenuhan tidak valid (gunakan format YYYY-MM-DD).'
-      );
-    }
-    targetFulfillmentDate = rawTargetDate;
+  const { error: dateError, date: targetFulfillmentDate } = parseOptionalFulfillmentDate(
+    body.target_fulfillment_date
+  );
+  if (dateError) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', dateError);
   }
 
   if (!Number.isInteger(manufacturerId) || !Number.isInteger(targetWarehouseId)) {
@@ -382,26 +430,13 @@ function createPurchaseOrder(req, res) {
     return sendError(res, 404, 'ERR_NOT_FOUND', 'Gudang tujuan tidak ditemukan.');
   }
 
-  const mergedItems = new Map();
-  for (const item of body.items) {
-    const vaccineId = Number(item.vaccine_id);
-    const requestedDoses = Number(item.requested_doses);
-    if (!Number.isInteger(vaccineId) || !Number.isInteger(requestedDoses) || requestedDoses <= 0) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Setiap jenis vaksin harus memiliki jumlah dosis bulat lebih dari 0.');
-    }
-    const vax = db.prepare('SELECT id, name, manufacturer_id FROM vaccines WHERE id = ?').get(vaccineId);
-    if (!vax) {
-      return sendError(res, 404, 'ERR_NOT_FOUND', `Jenis vaksin #${vaccineId} tidak ditemukan.`);
-    }
-    if (vax.manufacturer_id !== manufacturerId) {
-      return sendError(
-        res,
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        `${vax.name} tidak diproduksi oleh ${mfg.name}. Pilih produsen yang sesuai.`
-      );
-    }
-    mergedItems.set(vaccineId, (mergedItems.get(vaccineId) || 0) + requestedDoses);
+  const { error: itemsError, mergedItems } = validateAndMergePOItems(
+    body.items,
+    manufacturerId,
+    mfg.name
+  );
+  if (itemsError) {
+    return sendError(res, itemsError.status, itemsError.code, itemsError.message);
   }
 
   const demandResult = computeWarehouseDemandSummary({
@@ -478,6 +513,74 @@ function createPurchaseOrder(req, res) {
   );
 }
 
+function rejectPurchaseOrderTx(po, reason) {
+  let createdNotifs = [];
+  db.transaction(() => {
+    db.prepare(`
+      UPDATE purchase_orders
+      SET status = 'ditolak', rejection_reason = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(reason, po.id);
+
+    const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
+    createdNotifs = createNotificationsForUsers(dinkesIds, {
+      region_id: po.target_region_id,
+      category: 'persetujuan_pesanan',
+      severity: 'peringatan',
+      title: `Pesanan Pabrik ${po.po_number} Ditolak`,
+      message: `${po.manufacturer_name} menolak pesanan ${po.po_number}. Alasan: ${reason}`,
+      reference_type: 'purchase_order',
+      reference_id: po.id
+    });
+  })();
+  return createdNotifs;
+}
+
+function acceptPurchaseOrderTx(po, readyDate) {
+  let createdNotifs = [];
+  db.transaction(() => {
+    db.prepare(`
+      UPDATE purchase_orders
+      SET status = 'diproses_pabrik', estimated_ready_date = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(readyDate, po.id);
+
+    const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
+    createdNotifs = createNotificationsForUsers(dinkesIds, {
+      region_id: po.target_region_id,
+      category: 'persetujuan_pesanan',
+      severity: 'sukses',
+      title: `Pesanan Pabrik ${po.po_number} Diterima`,
+      message: `${po.manufacturer_name} menerima pesanan dan menjadwalkan siap kirim pada ${readyDate}.`,
+      reference_type: 'purchase_order',
+      reference_id: po.id
+    });
+  })();
+  return createdNotifs;
+}
+
+function parsePOValidationPayload(body) {
+  const safeBody = body || {};
+  const decision = typeof safeBody.decision === 'string' ? safeBody.decision.trim().toLowerCase() : '';
+  if (!['accept', 'reject'].includes(decision)) {
+    return { error: 'Pilihan validasi tidak valid.', data: null };
+  }
+
+  if (decision === 'reject') {
+    const reason = typeof safeBody.rejection_reason === 'string' ? safeBody.rejection_reason.trim() : '';
+    if (!reason) {
+      return { error: 'Alasan penolakan wajib diisi.', data: null };
+    }
+    return { error: null, data: { decision, reason, readyDate: null } };
+  }
+
+  const readyDate = typeof safeBody.estimated_ready_date === 'string' ? safeBody.estimated_ready_date.trim() : '';
+  if (!readyDate || !/^\d{4}-\d{2}-\d{2}$/.test(readyDate)) {
+    return { error: 'Tanggal perkiraan siap kirim wajib diisi (YYYY-MM-DD).', data: null };
+  }
+  return { error: null, data: { decision, reason: null, readyDate } };
+}
+
 function validatePurchaseOrder(req, res) {
   const user = req.user;
   const id = Number(req.params.id);
@@ -501,63 +604,14 @@ function validatePurchaseOrder(req, res) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Pesanan ini sudah dikonfirmasi sebelumnya.');
   }
 
-  const body = req.body || {};
-  const decision = typeof body.decision === 'string' ? body.decision.trim().toLowerCase() : '';
-  if (!['accept', 'reject'].includes(decision)) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Pilihan validasi tidak valid.');
+  const { error: payloadError, data: parsed } = parsePOValidationPayload(req.body);
+  if (payloadError) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', payloadError);
   }
 
-  let createdNotifs = [];
-
-  if (decision === 'reject') {
-    const reason = typeof body.rejection_reason === 'string' ? body.rejection_reason.trim() : '';
-    if (!reason) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Alasan penolakan wajib diisi.');
-    }
-
-    db.transaction(() => {
-      db.prepare(`
-        UPDATE purchase_orders
-        SET status = 'ditolak', rejection_reason = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(reason, id);
-
-      const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
-      createdNotifs = createNotificationsForUsers(dinkesIds, {
-        region_id: po.target_region_id,
-        category: 'persetujuan_pesanan',
-        severity: 'peringatan',
-        title: `Pesanan Pabrik ${po.po_number} Ditolak`,
-        message: `${po.manufacturer_name} menolak pesanan ${po.po_number}. Alasan: ${reason}`,
-        reference_type: 'purchase_order',
-        reference_id: id
-      });
-    })();
-  } else {
-    const readyDate = typeof body.estimated_ready_date === 'string' ? body.estimated_ready_date.trim() : '';
-    if (!readyDate || !/^\d{4}-\d{2}-\d{2}$/.test(readyDate)) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Tanggal perkiraan siap kirim wajib diisi (YYYY-MM-DD).');
-    }
-
-    db.transaction(() => {
-      db.prepare(`
-        UPDATE purchase_orders
-        SET status = 'diproses_pabrik', estimated_ready_date = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(readyDate, id);
-
-      const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
-      createdNotifs = createNotificationsForUsers(dinkesIds, {
-        region_id: po.target_region_id,
-        category: 'persetujuan_pesanan',
-        severity: 'sukses',
-        title: `Pesanan Pabrik ${po.po_number} Diterima`,
-        message: `${po.manufacturer_name} menerima pesanan dan menjadwalkan siap kirim pada ${readyDate}.`,
-        reference_type: 'purchase_order',
-        reference_id: id
-      });
-    })();
-  }
+  const createdNotifs = parsed.decision === 'reject'
+    ? rejectPurchaseOrderTx(po, parsed.reason)
+    : acceptPurchaseOrderTx(po, parsed.readyDate);
 
   const row = db
     .prepare(`${PO_BASE_SELECT} WHERE po.id = ?`)
@@ -576,11 +630,303 @@ function validatePurchaseOrder(req, res) {
   return sendSuccess(
     res,
     200,
-    decision === 'accept'
+    parsed.decision === 'accept'
       ? `Pesanan ${po.po_number} diterima dan masuk tahap persiapan pengiriman.`
       : `Pesanan ${po.po_number} ditolak.`,
     updatedPO
   );
+}
+
+function parseDispatchPayload(body) {
+  const safeBody = body || {};
+  const defaultBoxId = safeBody.box_id ? Number(safeBody.box_id) : null;
+  const defaultBoxCode = typeof safeBody.box_code === 'string' ? safeBody.box_code.trim().toUpperCase() : '';
+  const defaultBoxLabel = typeof safeBody.box_label === 'string' ? safeBody.box_label.trim() : '';
+  const rawDeliveryNote = typeof safeBody.delivery_note_number === 'string'
+    ? safeBody.delivery_note_number.trim().toUpperCase()
+    : '';
+  const courierName = typeof safeBody.courier_name === 'string' ? safeBody.courier_name.trim() : '';
+  const vehiclePlate = typeof safeBody.vehicle_plate === 'string'
+    ? safeBody.vehicle_plate.trim().toUpperCase()
+    : '';
+  const driverPhone = typeof safeBody.driver_phone === 'string' ? safeBody.driver_phone.trim() : '';
+  const etaDate = typeof safeBody.eta_date === 'string' ? safeBody.eta_date.trim() : '';
+  const rawEtaTime = safeBody.eta_time === undefined || safeBody.eta_time === null
+    ? ''
+    : String(safeBody.eta_time).trim();
+
+  let etaTime = null;
+  if (rawEtaTime !== '') {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rawEtaTime)) {
+      return {
+        error: 'Format perkiraan jam tiba tidak valid (gunakan format HH:MM, contoh 14:30).',
+        data: null
+      };
+    }
+    etaTime = rawEtaTime;
+  }
+
+  if (!courierName || !vehiclePlate || !driverPhone || !etaDate || !/^\d{4}-\d{2}-\d{2}$/.test(etaDate)) {
+    return {
+      error: 'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba (YYYY-MM-DD).',
+      data: null
+    };
+  }
+
+  if (!Array.isArray(safeBody.items) || safeBody.items.length === 0) {
+    return {
+      error: 'Daftar batch vaksin yang dikirim wajib diisi.',
+      data: null
+    };
+  }
+
+  return {
+    error: null,
+    data: {
+      defaults: { boxId: defaultBoxId, boxCode: defaultBoxCode, boxLabel: defaultBoxLabel },
+      rawDeliveryNote,
+      courierName,
+      vehiclePlate,
+      driverPhone,
+      etaDate,
+      etaTime,
+      items: safeBody.items
+    }
+  };
+}
+
+function resolveOrCreateManufacturerBox(targetBoxId, targetBoxCode, targetBoxLabel, manufacturerId, targetRegionId) {
+  if (targetBoxId) {
+    const b = db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(targetBoxId);
+    if (!b) {
+      throw new AppError(404, 'ERR_NOT_FOUND', 'Kotak pendingin tidak ditemukan.');
+    }
+    if (b.manufacturer_id !== manufacturerId) {
+      throw new AppError(403, 'ERR_FORBIDDEN_SCOPE', 'Kotak pendingin ini bukan milik pabrik Anda.');
+    }
+    if (b.custody_type === 'in_transit' || b.active_shipment_id) {
+      throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${b.box_code} sedang digunakan pada pengiriman lain.`);
+    }
+    if (b.health_status === 'terkarantina') {
+      throw new AppError(422, 'ERR_QUARANTINED_BATCH_BLOCKED', `Kotak ${b.box_code} berstatus terkarantina.`);
+    }
+    if (b.health_status === 'bahaya') {
+      throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${b.box_code} sedang berstatus bahaya suhu dan tidak dapat digunakan untuk pengiriman.`);
+    }
+    return { box: b, isNew: false };
+  }
+  if (targetBoxCode) {
+    const existingByCode = db.prepare('SELECT * FROM cold_boxes WHERE UPPER(box_code) = ?').get(targetBoxCode);
+    if (existingByCode) {
+      throw new AppError(409, 'ERR_CONFLICT', `Kode kotak '${targetBoxCode}' sudah terdaftar.`);
+    }
+    const boxInfo = db
+      .prepare(`
+        INSERT INTO cold_boxes (
+          box_code, label, box_category, custody_type, region_id,
+          warehouse_id, facility_id, manufacturer_id, active_shipment_id,
+          current_temp_c, min_safe_temp_c, max_safe_temp_c, health_status
+        ) VALUES (?, ?, 'transit_pabrik', 'manufacturer', ?, NULL, NULL, ?, NULL, 4.2, 2.0, 8.0, 'normal')
+      `)
+      .run(targetBoxCode, targetBoxLabel || `Kotak Transit ${targetBoxCode}`, targetRegionId, manufacturerId);
+    return {
+      box: db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(boxInfo.lastInsertRowid),
+      isNew: true
+    };
+  }
+  throw new AppError(400, 'ERR_BAD_REQUEST', 'Pilih kotak pendingin transit pabrik atau masukkan kode kotak baru.');
+}
+
+function resolveLineBoxInputs(line, defaults) {
+  const hasLineBoxId = Boolean(line.box_id);
+  const hasLineBoxCode = typeof line.box_code === 'string' && line.box_code.trim().length > 0;
+  let lineBoxId = defaults.boxId;
+  if (hasLineBoxId) {
+    lineBoxId = Number(line.box_id);
+  } else if (hasLineBoxCode) {
+    lineBoxId = null;
+  }
+
+  let lineBoxCode = '';
+  if (hasLineBoxCode) {
+    lineBoxCode = line.box_code.trim().toUpperCase();
+  } else if (!lineBoxId) {
+    lineBoxCode = defaults.boxCode;
+  }
+
+  const lineBoxLabel = typeof line.box_label === 'string' && line.box_label.trim()
+    ? line.box_label.trim()
+    : defaults.boxLabel;
+
+  return { lineBoxId, lineBoxCode, lineBoxLabel };
+}
+
+function validateDispatchLine(line, po, poItemByVaccine, seenPayloadBatchCodes) {
+  const vaccineId = Number(line.vaccine_id);
+  const batchCode = typeof line.batch_code === 'string' ? line.batch_code.trim().toUpperCase() : '';
+  const expiryDate = typeof line.expiry_date === 'string' ? line.expiry_date.trim() : '';
+  const qty = Number(line.quantity_doses);
+
+  if (!Number.isInteger(vaccineId) || !batchCode || !expiryDate || !Number.isInteger(qty) || qty <= 0) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Setiap item pengiriman harus menyertakan jenis vaksin, nomor batch, tanggal kedaluwarsa, dan jumlah dosis (> 0).');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || isNaN(Date.parse(expiryDate))) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', `Format tanggal kedaluwarsa tidak valid pada batch ${batchCode}.`);
+  }
+  if (seenPayloadBatchCodes.has(batchCode)) {
+    throw new AppError(409, 'ERR_CONFLICT', `Nomor batch '${batchCode}' tercantum lebih dari sekali dalam pengiriman ini.`);
+  }
+  seenPayloadBatchCodes.add(batchCode);
+
+  const poItem = poItemByVaccine.get(vaccineId);
+  if (!poItem) {
+    throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Vaksin #${vaccineId} tidak tercantum dalam pesanan ${po.po_number}.`);
+  }
+  const vax = db.prepare('SELECT * FROM vaccines WHERE id = ?').get(vaccineId);
+  if (!vax) {
+    throw new AppError(404, 'ERR_NOT_FOUND', `Vaksin #${vaccineId} tidak ditemukan.`);
+  }
+  const dupBatch = db
+    .prepare('SELECT id FROM batches WHERE UPPER(batch_code) = ? AND warehouse_id = ?')
+    .get(batchCode, po.target_warehouse_id);
+  if (dupBatch) {
+    throw new AppError(409, 'ERR_CONFLICT', `Nomor batch '${batchCode}' sudah terdaftar di ${po.target_warehouse_name}.`);
+  }
+
+  return { vaccineId, batchCode, expiryDate, qty, poItem, vax };
+}
+
+function groupDispatchItemsByBox(items, po, defaults, manufacturerId) {
+  const poItems = db.prepare('SELECT * FROM purchase_order_items WHERE po_id = ?').all(po.id);
+  const poItemByVaccine = new Map(poItems.map((pi) => [pi.vaccine_id, pi]));
+
+  const boxGroups = new Map();
+  const createdBoxesByCode = new Map();
+  const seenPayloadBatchCodes = new Set();
+  const packedPerVaccine = new Map();
+
+  for (const line of items) {
+    const validated = validateDispatchLine(line, po, poItemByVaccine, seenPayloadBatchCodes);
+    const { lineBoxId, lineBoxCode, lineBoxLabel } = resolveLineBoxInputs(line, defaults);
+
+    let resolved;
+    if (!lineBoxId && lineBoxCode && createdBoxesByCode.has(lineBoxCode)) {
+      resolved = createdBoxesByCode.get(lineBoxCode);
+    } else {
+      resolved = resolveOrCreateManufacturerBox(
+        lineBoxId,
+        lineBoxCode,
+        lineBoxLabel,
+        manufacturerId,
+        po.target_region_id
+      );
+      createdBoxesByCode.set(resolved.box.box_code, resolved);
+    }
+
+    if (!boxGroups.has(resolved.box.id)) {
+      boxGroups.set(resolved.box.id, { box: resolved.box, isNew: resolved.isNew, vaccines: [], entries: [] });
+    }
+    const grp = boxGroups.get(resolved.box.id);
+    grp.vaccines.push(validated.vax);
+    grp.entries.push({
+      vax: validated.vax,
+      poItem: validated.poItem,
+      batchCode: validated.batchCode,
+      expiryDate: validated.expiryDate,
+      qty: validated.qty
+    });
+    packedPerVaccine.set(validated.vaccineId, (packedPerVaccine.get(validated.vaccineId) || 0) + validated.qty);
+  }
+
+  return { boxGroups, packedPerVaccine };
+}
+
+function validateBoxGroupsAndCapacity(boxGroups, packedPerVaccine, po) {
+  for (const grp of boxGroups.values()) {
+    const existingItems = getActiveBoxItems(grp.box.id);
+    const { min_safe_temp_c, max_safe_temp_c } = validateVaccinesCompatibility(existingItems, grp.vaccines);
+    grp.min_safe_temp_c = min_safe_temp_c;
+    grp.max_safe_temp_c = max_safe_temp_c;
+    grp.existingItemsCount = existingItems.length;
+  }
+
+  const totalDispatchDoses = Array.from(packedPerVaccine.values()).reduce((sum, val) => sum + val, 0);
+  const warehouseCapacity = getWarehouseCapacitySummary(po.target_warehouse_id);
+  if (warehouseCapacity && totalDispatchDoses > warehouseCapacity.remaining_capacity_doses) {
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Kapasitas ruang pendingin ${po.target_warehouse_name} tidak mencukupi: sisa kapasitas tersedia ${warehouseCapacity.remaining_capacity_doses.toLocaleString('id-ID')} dosis, sedangkan jumlah dikirim ${totalDispatchDoses.toLocaleString('id-ID')} dosis.`
+    );
+  }
+  return totalDispatchDoses;
+}
+
+function computeInitialDispatchedBoxTemp(grp) {
+  const outOfRange = grp.box.current_temp_c < grp.min_safe_temp_c || grp.box.current_temp_c > grp.max_safe_temp_c;
+  const needsRangeInit = grp.isNew || (grp.existingItemsCount === 0 && grp.box.health_status === 'normal' && outOfRange);
+  return needsRangeInit
+    ? Number(((grp.min_safe_temp_c + grp.max_safe_temp_c) / 2).toFixed(1))
+    : grp.box.current_temp_c;
+}
+
+function persistDispatchedBoxes(shipmentId, po, boxGroups, userId) {
+  const insertTransitBatch = db.prepare(`
+    INSERT INTO batches (
+      batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
+      source_po_id, initial_quantity, available_quantity, reserved_quantity,
+      expiry_date, arrival_temp_c, storage_location, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 'Dalam Pengiriman Pabrik', 'dalam_pengiriman_pabrik')
+  `);
+  const insertBoxItem = db.prepare(`
+    INSERT INTO box_items (box_id, batch_id, vaccine_id, quantity_doses, status, packed_by_user_id)
+    VALUES (?, ?, ?, ?, 'di_dalam_kotak', ?)
+  `);
+  const insertShipmentBox = db.prepare('INSERT INTO shipment_boxes (shipment_id, box_id) VALUES (?, ?)');
+  const updateBoxStmt = db.prepare(`
+    UPDATE cold_boxes
+    SET custody_type = 'in_transit',
+        region_id = ?,
+        warehouse_id = ?,
+        active_shipment_id = ?,
+        current_temp_c = ?,
+        min_safe_temp_c = ?,
+        max_safe_temp_c = ?
+    WHERE id = ?
+  `);
+
+  const boxCodesList = [];
+  for (const grp of boxGroups.values()) {
+    const initialBoxTemp = computeInitialDispatchedBoxTemp(grp);
+    for (const entry of grp.entries) {
+      const bInfo = insertTransitBatch.run(
+        entry.batchCode,
+        entry.vax.id,
+        po.manufacturer_id,
+        po.target_warehouse_id,
+        po.target_region_id,
+        po.id,
+        entry.qty,
+        entry.expiryDate,
+        initialBoxTemp
+      );
+      insertBoxItem.run(grp.box.id, bInfo.lastInsertRowid, entry.vax.id, entry.qty, userId);
+    }
+
+    insertShipmentBox.run(shipmentId, grp.box.id);
+    updateBoxStmt.run(
+      po.target_region_id,
+      po.target_warehouse_id,
+      shipmentId,
+      initialBoxTemp,
+      grp.min_safe_temp_c,
+      grp.max_safe_temp_c,
+      grp.box.id
+    );
+    recalculateBoxSafeRange(grp.box.id);
+    boxCodesList.push(grp.box.box_code);
+  }
+  return boxCodesList;
 }
 
 function dispatchPurchaseOrder(req, res) {
@@ -611,189 +957,28 @@ function dispatchPurchaseOrder(req, res) {
     );
   }
 
-  const body = req.body || {};
-  const defaultBoxId = body.box_id ? Number(body.box_id) : null;
-  const defaultBoxCode = typeof body.box_code === 'string' ? body.box_code.trim().toUpperCase() : '';
-  const defaultBoxLabel = typeof body.box_label === 'string' ? body.box_label.trim() : '';
-  const rawDeliveryNote = typeof body.delivery_note_number === 'string' ? body.delivery_note_number.trim().toUpperCase() : '';
-  const courierName = typeof body.courier_name === 'string' ? body.courier_name.trim() : '';
-  const vehiclePlate = typeof body.vehicle_plate === 'string' ? body.vehicle_plate.trim().toUpperCase() : '';
-  const driverPhone = typeof body.driver_phone === 'string' ? body.driver_phone.trim() : '';
-  const etaDate = typeof body.eta_date === 'string' ? body.eta_date.trim() : '';
-  const rawEtaTime = body.eta_time === undefined || body.eta_time === null ? '' : String(body.eta_time).trim();
-  let etaTime = null;
-  if (rawEtaTime !== '') {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rawEtaTime)) {
-      return sendError(
-        res,
-        400,
-        'ERR_BAD_REQUEST',
-        'Format perkiraan jam tiba tidak valid (gunakan format HH:MM, contoh 14:30).'
-      );
-    }
-    etaTime = rawEtaTime;
-  }
-
-  if (!courierName || !vehiclePlate || !driverPhone || !etaDate || !/^\d{4}-\d{2}-\d{2}$/.test(etaDate)) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba (YYYY-MM-DD).'
-    );
-  }
-
-  if (!Array.isArray(body.items) || body.items.length === 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Daftar batch vaksin yang dikirim wajib diisi.');
+  const { error: payloadError, data: parsed } = parseDispatchPayload(req.body);
+  if (payloadError) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', payloadError);
   }
 
   let result;
   let createdNotifs = [];
 
   db.transaction(() => {
-    const deliveryNoteNumber = rawDeliveryNote || generateNextCode('SJ');
+    const deliveryNoteNumber = parsed.rawDeliveryNote || generateNextCode('SJ');
     if (db.prepare('SELECT id FROM shipments WHERE UPPER(delivery_note_number) = ?').get(deliveryNoteNumber)) {
       throw new AppError(409, 'ERR_CONFLICT', `Nomor Surat Jalan '${deliveryNoteNumber}' sudah digunakan.`);
     }
 
-    function resolveOrCreateManufacturerBox(targetBoxId, targetBoxCode, targetBoxLabel) {
-      if (targetBoxId) {
-        const b = db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(targetBoxId);
-        if (!b) {
-          throw new AppError(404, 'ERR_NOT_FOUND', 'Kotak pendingin tidak ditemukan.');
-        }
-        if (b.manufacturer_id !== user.manufacturer_id) {
-          throw new AppError(403, 'ERR_FORBIDDEN_SCOPE', 'Kotak pendingin ini bukan milik pabrik Anda.');
-        }
-        if (b.custody_type === 'in_transit' || b.active_shipment_id) {
-          throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${b.box_code} sedang digunakan pada pengiriman lain.`);
-        }
-        if (b.health_status === 'terkarantina') {
-          throw new AppError(422, 'ERR_QUARANTINED_BATCH_BLOCKED', `Kotak ${b.box_code} berstatus terkarantina.`);
-        }
-        if (b.health_status === 'bahaya') {
-          throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${b.box_code} sedang berstatus bahaya suhu dan tidak dapat digunakan untuk pengiriman.`);
-        }
-        return { box: b, isNew: false };
-      }
-      if (targetBoxCode) {
-        const existingByCode = db.prepare('SELECT * FROM cold_boxes WHERE UPPER(box_code) = ?').get(targetBoxCode);
-        if (existingByCode) {
-          throw new AppError(409, 'ERR_CONFLICT', `Kode kotak '${targetBoxCode}' sudah terdaftar.`);
-        }
-        const boxInfo = db
-          .prepare(`
-            INSERT INTO cold_boxes (
-              box_code, label, box_category, custody_type, region_id,
-              warehouse_id, facility_id, manufacturer_id, active_shipment_id,
-              current_temp_c, min_safe_temp_c, max_safe_temp_c, health_status
-            ) VALUES (?, ?, 'transit_pabrik', 'manufacturer', ?, NULL, NULL, ?, NULL, 4.2, 2.0, 8.0, 'normal')
-          `)
-          .run(targetBoxCode, targetBoxLabel || `Kotak Transit ${targetBoxCode}`, po.target_region_id, user.manufacturer_id);
-        return {
-          box: db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(boxInfo.lastInsertRowid),
-          isNew: true
-        };
-      }
-      throw new AppError(400, 'ERR_BAD_REQUEST', 'Pilih kotak pendingin transit pabrik atau masukkan kode kotak baru.');
-    }
+    const { boxGroups, packedPerVaccine } = groupDispatchItemsByBox(
+      parsed.items,
+      po,
+      parsed.defaults,
+      user.manufacturer_id
+    );
+    const totalDispatchDoses = validateBoxGroupsAndCapacity(boxGroups, packedPerVaccine, po);
 
-    const poItems = db.prepare('SELECT * FROM purchase_order_items WHERE po_id = ?').all(po.id);
-    const poItemByVaccine = new Map(poItems.map((pi) => [pi.vaccine_id, pi]));
-
-    const boxGroups = new Map(); // box.id -> { box, vaccines: [], entries: [] }
-    const createdBoxesByCode = new Map();
-    const seenPayloadBatchCodes = new Set();
-    const packedPerVaccine = new Map();
-
-    for (const line of body.items) {
-      const vaccineId = Number(line.vaccine_id);
-      const batchCode = typeof line.batch_code === 'string' ? line.batch_code.trim().toUpperCase() : '';
-      const expiryDate = typeof line.expiry_date === 'string' ? line.expiry_date.trim() : '';
-      const qty = Number(line.quantity_doses);
-
-      if (!Number.isInteger(vaccineId) || !batchCode || !expiryDate || !Number.isInteger(qty) || qty <= 0) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', 'Setiap item pengiriman harus menyertakan jenis vaksin, nomor batch, tanggal kedaluwarsa, dan jumlah dosis (> 0).');
-      }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || isNaN(Date.parse(expiryDate))) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', `Format tanggal kedaluwarsa tidak valid pada batch ${batchCode}.`);
-      }
-      if (seenPayloadBatchCodes.has(batchCode)) {
-        throw new AppError(409, 'ERR_CONFLICT', `Nomor batch '${batchCode}' tercantum lebih dari sekali dalam pengiriman ini.`);
-      }
-      seenPayloadBatchCodes.add(batchCode);
-
-      const poItem = poItemByVaccine.get(vaccineId);
-      if (!poItem) {
-        throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Vaksin #${vaccineId} tidak tercantum dalam pesanan ${po.po_number}.`);
-      }
-
-      const vax = db.prepare('SELECT * FROM vaccines WHERE id = ?').get(vaccineId);
-      if (!vax) {
-        throw new AppError(404, 'ERR_NOT_FOUND', `Vaksin #${vaccineId} tidak ditemukan.`);
-      }
-
-      const dupBatch = db
-        .prepare('SELECT id FROM batches WHERE UPPER(batch_code) = ? AND warehouse_id = ?')
-        .get(batchCode, po.target_warehouse_id);
-      if (dupBatch) {
-        throw new AppError(409, 'ERR_CONFLICT', `Nomor batch '${batchCode}' sudah terdaftar di ${po.target_warehouse_name}.`);
-      }
-
-      const hasLineBoxId = Boolean(line.box_id);
-      const hasLineBoxCode = typeof line.box_code === 'string' && line.box_code.trim().length > 0;
-      const lineBoxId = hasLineBoxId ? Number(line.box_id) : (hasLineBoxCode ? null : defaultBoxId);
-      const lineBoxCode = hasLineBoxCode
-        ? line.box_code.trim().toUpperCase()
-        : (!lineBoxId ? defaultBoxCode : '');
-      const lineBoxLabel = typeof line.box_label === 'string' && line.box_label.trim()
-        ? line.box_label.trim()
-        : defaultBoxLabel;
-
-      let targetBox;
-      let isNewBox = false;
-      if (!lineBoxId && lineBoxCode && createdBoxesByCode.has(lineBoxCode)) {
-        const cached = createdBoxesByCode.get(lineBoxCode);
-        targetBox = cached.box;
-        isNewBox = cached.isNew;
-      } else {
-        const resolved = resolveOrCreateManufacturerBox(lineBoxId, lineBoxCode, lineBoxLabel);
-        targetBox = resolved.box;
-        isNewBox = resolved.isNew;
-        createdBoxesByCode.set(targetBox.box_code, resolved);
-      }
-
-      if (!boxGroups.has(targetBox.id)) {
-        boxGroups.set(targetBox.id, { box: targetBox, isNew: isNewBox, vaccines: [], entries: [] });
-      }
-      const grp = boxGroups.get(targetBox.id);
-      grp.vaccines.push(vax);
-      grp.entries.push({ vax, poItem, batchCode, expiryDate, qty });
-
-      packedPerVaccine.set(vaccineId, (packedPerVaccine.get(vaccineId) || 0) + qty);
-    }
-
-    // Validate multi-vaccine safe temperature compatibility for every target box
-    for (const grp of boxGroups.values()) {
-      const existingItems = getActiveBoxItems(grp.box.id);
-      const { min_safe_temp_c, max_safe_temp_c } = validateVaccinesCompatibility(existingItems, grp.vaccines);
-      grp.min_safe_temp_c = min_safe_temp_c;
-      grp.max_safe_temp_c = max_safe_temp_c;
-      grp.existingItemsCount = existingItems.length;
-    }
-
-    // Enforce target warehouse cold-room capacity reservation
-    const totalDispatchDoses = Array.from(packedPerVaccine.values()).reduce((sum, val) => sum + val, 0);
-    const warehouseCapacity = getWarehouseCapacitySummary(po.target_warehouse_id);
-    if (warehouseCapacity && totalDispatchDoses > warehouseCapacity.remaining_capacity_doses) {
-      throw new AppError(
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        `Kapasitas ruang pendingin ${po.target_warehouse_name} tidak mencukupi: sisa kapasitas tersedia ${warehouseCapacity.remaining_capacity_doses.toLocaleString('id-ID')} dosis, sedangkan jumlah dikirim ${totalDispatchDoses.toLocaleString('id-ID')} dosis.`
-      );
-    }
-
-    // Create shipment
     const shipmentCode = generateNextCode('KRM');
     const shipInfo = db
       .prepare(`
@@ -810,74 +995,22 @@ function dispatchPurchaseOrder(req, res) {
         po.target_region_id,
         po.manufacturer_id,
         po.target_warehouse_id,
-        courierName,
-        vehiclePlate,
-        driverPhone,
-        etaDate,
-        etaTime,
+        parsed.courierName,
+        parsed.vehiclePlate,
+        parsed.driverPhone,
+        parsed.etaDate,
+        parsed.etaTime,
         user.id
       );
     const shipmentId = shipInfo.lastInsertRowid;
 
-    const insertTransitBatch = db.prepare(`
-      INSERT INTO batches (
-        batch_code, vaccine_id, manufacturer_id, warehouse_id, region_id,
-        source_po_id, initial_quantity, available_quantity, reserved_quantity,
-        expiry_date, arrival_temp_c, storage_location, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 'Dalam Pengiriman Pabrik', 'dalam_pengiriman_pabrik')
-    `);
-    const insertBoxItem = db.prepare(`
-      INSERT INTO box_items (box_id, batch_id, vaccine_id, quantity_doses, status, packed_by_user_id)
-      VALUES (?, ?, ?, ?, 'di_dalam_kotak', ?)
-    `);
+    const boxCodesList = persistDispatchedBoxes(shipmentId, po, boxGroups, user.id);
 
-    const boxCodesList = [];
-    for (const grp of boxGroups.values()) {
-      const needsRangeInit =
-        grp.isNew ||
-        (grp.existingItemsCount === 0 &&
-          grp.box.health_status === 'normal' &&
-          (grp.box.current_temp_c < grp.min_safe_temp_c || grp.box.current_temp_c > grp.max_safe_temp_c));
-      const initialBoxTemp = needsRangeInit
-        ? Number(((grp.min_safe_temp_c + grp.max_safe_temp_c) / 2).toFixed(1))
-        : grp.box.current_temp_c;
-      for (const entry of grp.entries) {
-        const bInfo = insertTransitBatch.run(
-          entry.batchCode,
-          entry.vax.id,
-          po.manufacturer_id,
-          po.target_warehouse_id,
-          po.target_region_id,
-          po.id,
-          entry.qty,
-          entry.expiryDate,
-          initialBoxTemp
-        );
-        insertBoxItem.run(grp.box.id, bInfo.lastInsertRowid, entry.vax.id, entry.qty, user.id);
-      }
-
-      db.prepare('INSERT INTO shipment_boxes (shipment_id, box_id) VALUES (?, ?)').run(shipmentId, grp.box.id);
-      db.prepare(`
-        UPDATE cold_boxes
-        SET custody_type = 'in_transit',
-            region_id = ?,
-            warehouse_id = ?,
-            active_shipment_id = ?,
-            current_temp_c = ?,
-            min_safe_temp_c = ?,
-            max_safe_temp_c = ?
-        WHERE id = ?
-      `).run(po.target_region_id, po.target_warehouse_id, shipmentId, initialBoxTemp, grp.min_safe_temp_c, grp.max_safe_temp_c, grp.box.id);
-      recalculateBoxSafeRange(grp.box.id);
-      boxCodesList.push(grp.box.box_code);
-    }
-
+    const updatePoItemStmt = db.prepare(
+      'UPDATE purchase_order_items SET packed_doses = ? WHERE po_id = ? AND vaccine_id = ?'
+    );
     for (const [vaccineId, packedQty] of packedPerVaccine.entries()) {
-      db.prepare('UPDATE purchase_order_items SET packed_doses = ? WHERE po_id = ? AND vaccine_id = ?').run(
-        packedQty,
-        po.id,
-        vaccineId
-      );
+      updatePoItemStmt.run(packedQty, po.id, vaccineId);
     }
 
     db.prepare(`
@@ -894,7 +1027,7 @@ function dispatchPurchaseOrder(req, res) {
       roles: ['gudang'],
       warehouseId: po.target_warehouse_id
     });
-    const etaNotice = etaTime ? `${etaDate} pukul ${etaTime} WIB` : etaDate;
+    const etaNotice = parsed.etaTime ? `${parsed.etaDate} pukul ${parsed.etaTime} WIB` : parsed.etaDate;
     createdNotifs = createNotificationsForUsers([...dinkesIds, ...gudangIds], {
       region_id: po.target_region_id,
       category: 'pengiriman',
@@ -921,6 +1054,311 @@ function dispatchPurchaseOrder(req, res) {
     `Barang untuk pesanan ${po.po_number} berhasil dikirim dengan Surat Jalan ${result.shipment.delivery_note_number}.`,
     result
   );
+}
+
+function classifyTempBreachType(temp, minSafe, maxSafe) {
+  if (temp > maxSafe) return 'terlalu_panas';
+  if (temp < minSafe) return 'terlalu_dingin';
+  return 'normal';
+}
+
+function parseReceivePurchaseOrderPayload(body) {
+  const safeBody = body || {};
+  const { error: tempErr, arrivalTemp, boxTempMap } = parseArrivalTempPayload(safeBody);
+  if (tempErr) {
+    return { error: tempErr, data: null };
+  }
+  const storageLocation = typeof safeBody.storage_location === 'string' ? safeBody.storage_location.trim() : '';
+  const hasCond = safeBody.condition_status !== undefined &&
+    safeBody.condition_status !== null &&
+    safeBody.condition_status !== '';
+  const conditionStatus = hasCond ? String(safeBody.condition_status).trim() : 'baik_lengkap';
+  const notes = typeof safeBody.notes === 'string' ? safeBody.notes.trim() : '';
+
+  if (!['baik_lengkap', 'suhu_bermasalah', 'jumlah_kurang'].includes(conditionStatus)) {
+    return { error: 'Pilihan kondisi barang tidak valid.', data: null };
+  }
+  if ((!Number.isFinite(arrivalTemp) && boxTempMap.size === 0) || !storageLocation) {
+    return {
+      error: 'Suhu kedatangan dan lokasi penyimpanan lemari pendingin wajib diisi.',
+      data: null
+    };
+  }
+
+  return {
+    error: null,
+    data: { arrivalTemp, boxTempMap, storageLocation, conditionStatus, notes }
+  };
+}
+
+function preparePOReceiptValidation(po, arrivalTemp, boxTempMap, conditionStatus) {
+  const shipment = db
+    .prepare("SELECT * FROM shipments WHERE po_id = ? AND shipment_type = 'pabrik_ke_gudang' ORDER BY id DESC LIMIT 1")
+    .get(po.id);
+  if (!shipment) {
+    throw new AppError(404, 'ERR_NOT_FOUND', 'Data pengiriman pabrik tidak ditemukan.');
+  }
+
+  const shipmentBoxes = db
+    .prepare(`
+      SELECT cb.*
+      FROM shipment_boxes sb
+      JOIN cold_boxes cb ON sb.box_id = cb.id
+      WHERE sb.shipment_id = ?
+    `)
+    .all(shipment.id);
+
+  const validBoxIds = new Set(shipmentBoxes.map((b) => b.id));
+  for (const bId of boxTempMap.keys()) {
+    if (!validBoxIds.has(bId)) {
+      throw new AppError(400, 'ERR_BAD_REQUEST', `Kotak pendingin #${bId} bukan bagian dari pengiriman ini.`);
+    }
+  }
+
+  const transitBatches = db
+    .prepare(`
+      SELECT b.*, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c
+      FROM batches b
+      JOIN vaccines v ON b.vaccine_id = v.id
+      WHERE b.source_po_id = ? AND b.status = 'dalam_pengiriman_pabrik'
+    `)
+    .all(po.id);
+
+  const boxTempDetails = shipmentBoxes.map((box) => {
+    const boxTemp = boxTempMap.has(box.id) ? boxTempMap.get(box.id) : arrivalTemp;
+    if (!Number.isFinite(boxTemp)) {
+      throw new AppError(400, 'ERR_BAD_REQUEST', `Suhu kedatangan untuk kotak ${box.box_code} wajib diisi.`);
+    }
+    const boxOut = boxTemp < box.min_safe_temp_c || boxTemp > box.max_safe_temp_c;
+    return { box, boxTemp, boxOut };
+  });
+
+  const outOfRangeBoxes = boxTempDetails.filter((d) => d.boxOut);
+  let tempOutOfRange = outOfRangeBoxes.length > 0;
+  const summaryTemp = Number.isFinite(arrivalTemp)
+    ? arrivalTemp
+    : (outOfRangeBoxes[0]?.boxTemp ?? boxTempDetails[0]?.boxTemp ?? 4.2);
+
+  if (shipmentBoxes.length === 0) {
+    const minSafe = transitBatches.length > 0 ? Math.max(...transitBatches.map((b) => b.min_temp_c)) : 2.0;
+    const maxSafe = transitBatches.length > 0 ? Math.min(...transitBatches.map((b) => b.max_temp_c)) : 8.0;
+    tempOutOfRange = summaryTemp < minSafe || summaryTemp > maxSafe;
+    if (tempOutOfRange && conditionStatus !== 'suhu_bermasalah') {
+      throw new AppError(
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Suhu kedatangan (${summaryTemp}°C) di luar batas aman (${minSafe}°C s.d. ${maxSafe}°C). Pilih kondisi 'Suhu Bermasalah' untuk mengkarantina kiriman ini.`
+      );
+    }
+  } else if (tempOutOfRange && conditionStatus !== 'suhu_bermasalah') {
+    const firstBad = outOfRangeBoxes[0];
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Suhu kedatangan kotak ${firstBad.box.box_code} (${firstBad.boxTemp}°C) di luar batas aman (${firstBad.box.min_safe_temp_c}°C s.d. ${firstBad.box.max_safe_temp_c}°C). Pilih kondisi 'Suhu Bermasalah' untuk mengkarantina kiriman ini.`
+    );
+  }
+
+  return {
+    shipment,
+    transitBatches,
+    boxTempDetails,
+    tempOutOfRange,
+    summaryTemp,
+    isQuarantined: tempOutOfRange || conditionStatus === 'suhu_bermasalah'
+  };
+}
+
+function refreshAndCollectAlarms(openAlarms, updatedAlarms) {
+  const getAlarmStmt = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?');
+  for (const oa of openAlarms) {
+    const refreshed = getAlarmStmt.get(oa.id);
+    if (refreshed) updatedAlarms.push(refreshed);
+  }
+}
+
+function reconcilePOReceivedBoxAlarms({
+  box,
+  boxTemp,
+  boxQuarantined,
+  shipment,
+  po,
+  user,
+  notes,
+  activeBoxItemsForSnapshot,
+  transitBatches,
+  updatedAlarms
+}) {
+  const openAlarms = db
+    .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui')")
+    .all(box.id);
+
+  if (boxQuarantined) {
+    if (openAlarms.length > 0) {
+      db.prepare(`
+        UPDATE temperature_alarms
+        SET status = 'dikarantina',
+            acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
+            acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
+            resolution_action = 'Karantina saat penerimaan gudang',
+            resolution_notes = ?,
+            resolved_by_user_id = ?,
+            resolved_at = CURRENT_TIMESTAMP
+        WHERE box_id = ? AND status IN ('aktif', 'diketahui')
+      `).run(user.id, notes || 'Dikarantina saat pemeriksaan tiba di gudang', user.id, box.id);
+      refreshAndCollectAlarms(openAlarms, updatedAlarms);
+      return;
+    }
+
+    const snapshotItems = activeBoxItemsForSnapshot.length > 0
+      ? activeBoxItemsForSnapshot
+      : transitBatches.map((b) => ({
+          batch_id: b.id,
+          batch_code: b.batch_code,
+          vaccine_name: b.vaccine_name,
+          quantity_doses: b.initial_quantity
+        }));
+    const alarmInfo = db.prepare(`
+      INSERT INTO temperature_alarms (
+        box_id, shipment_id, region_id, warehouse_id, facility_id, manufacturer_id,
+        breach_type, trigger_temp_c, extreme_temp_c, threshold_min_c, threshold_max_c,
+        contained_vaccines_json, status, resolution_action, resolution_notes, resolved_by_user_id, resolved_at
+      ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'dikarantina', 'Karantina saat penerimaan gudang', ?, ?, CURRENT_TIMESTAMP)
+    `).run(
+      box.id,
+      shipment.id,
+      po.target_region_id,
+      po.target_warehouse_id,
+      po.manufacturer_id,
+      boxTemp < box.min_safe_temp_c ? 'terlalu_dingin' : 'terlalu_panas',
+      boxTemp,
+      boxTemp,
+      box.min_safe_temp_c,
+      box.max_safe_temp_c,
+      JSON.stringify(snapshotItems),
+      notes || 'Dikarantina saat pemeriksaan tiba di gudang',
+      user.id
+    );
+    const inserted = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(alarmInfo.lastInsertRowid);
+    if (inserted) updatedAlarms.push(inserted);
+    return;
+  }
+
+  if (openAlarms.length > 0) {
+    db.prepare(`
+      UPDATE temperature_alarms
+      SET status = 'selesai_normal',
+          acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
+          acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
+          resolution_action = 'Diterima aman di gudang',
+          resolved_by_user_id = ?,
+          resolved_at = CURRENT_TIMESTAMP
+      WHERE box_id = ? AND status IN ('aktif', 'diketahui')
+    `).run(user.id, user.id, box.id);
+    refreshAndCollectAlarms(openAlarms, updatedAlarms);
+  }
+}
+
+function processPOReceivedBox(detail, ctx) {
+  const { box, boxTemp, boxOut } = detail;
+  const boxShouldAlarm = boxOut || !ctx.tempOutOfRange;
+  const boxQuarantined = ctx.isQuarantined && boxShouldAlarm;
+
+  const activeBoxItemsForSnapshot = db
+    .prepare(`
+      SELECT bi.batch_id, b.batch_code, v.name AS vaccine_name, bi.quantity_doses
+      FROM box_items bi
+      JOIN batches b ON bi.batch_id = b.id
+      JOIN vaccines v ON bi.vaccine_id = v.id
+      WHERE bi.box_id = ? AND bi.status = 'di_dalam_kotak'
+    `)
+    .all(box.id);
+
+  const fallbackTempNote = boxQuarantined
+    ? 'Suhu bermasalah saat penerimaan di gudang'
+    : 'Diterima baik di gudang';
+  db.prepare(`
+    INSERT INTO temperature_logs (
+      box_id, shipment_id, temperature_c, min_safe_temp_c, max_safe_temp_c,
+      is_breach, breach_type, source, recorded_by, note
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'penerimaan', ?, ?)
+  `).run(
+    box.id,
+    ctx.shipment.id,
+    boxTemp,
+    box.min_safe_temp_c,
+    box.max_safe_temp_c,
+    boxOut ? 1 : 0,
+    classifyTempBreachType(boxTemp, box.min_safe_temp_c, box.max_safe_temp_c),
+    ctx.user.name,
+    ctx.notes || fallbackTempNote
+  );
+
+  const targetBatchStatus = boxQuarantined ? 'terkarantina' : 'tersedia';
+  const targetBatchLoc = boxQuarantined ? `Area Karantina — ${ctx.storageLocation}` : ctx.storageLocation;
+  db.prepare(`
+    UPDATE batches
+    SET status = ?,
+        available_quantity = initial_quantity,
+        arrival_temp_c = ?,
+        storage_location = ?
+    WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
+      AND id IN (SELECT batch_id FROM box_items WHERE box_id = ? AND status = 'di_dalam_kotak')
+  `).run(targetBatchStatus, boxTemp, targetBatchLoc, ctx.po.id, box.id);
+
+  const nextBoxItemStatus = boxQuarantined ? 'dikarantina_gudang' : 'diterima';
+  db.prepare(`
+    UPDATE box_items SET status = ?, unpacked_at = CURRENT_TIMESTAMP
+    WHERE box_id = ? AND status = 'di_dalam_kotak'
+  `).run(nextBoxItemStatus, box.id);
+
+  reconcilePOReceivedBoxAlarms({
+    box,
+    boxTemp,
+    boxQuarantined,
+    shipment: ctx.shipment,
+    po: ctx.po,
+    user: ctx.user,
+    notes: ctx.notes,
+    activeBoxItemsForSnapshot,
+    transitBatches: ctx.transitBatches,
+    updatedAlarms: ctx.updatedAlarms
+  });
+
+  db.prepare(`
+    UPDATE cold_boxes
+    SET custody_type = 'manufacturer',
+        region_id = 1,
+        warehouse_id = NULL,
+        active_shipment_id = NULL,
+        current_temp_c = 4.2,
+        min_safe_temp_c = 2.0,
+        max_safe_temp_c = 8.0,
+        health_status = 'normal',
+        last_temp_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).run(box.id);
+}
+
+function buildReceivePONotificationMessage(po, bastNumber, batchCount, isQuarantined, acceptedBatchCount, quarantinedBatchCount) {
+  if (!isQuarantined) {
+    return `${po.target_warehouse_name} telah menerima ${batchCount} batch vaksin dari ${po.manufacturer_name} (${bastNumber}).`;
+  }
+  if (acceptedBatchCount > 0) {
+    return `${po.target_warehouse_name} mengkarantina ${quarantinedBatchCount} batch bermasalah dan menerima ${acceptedBatchCount} batch bersuhu aman dari kiriman ${po.po_number}.`;
+  }
+  return `${po.target_warehouse_name} mengkarantina kiriman ${po.po_number} karena suhu tiba bermasalah.`;
+}
+
+function formatReceivePOResponseMessage(poNumber, receiptResult) {
+  const bastNo = receiptResult.bast.bast_number;
+  if (!receiptResult.quarantined) {
+    return `Kiriman ${poNumber} berhasil diterima ke stok gudang dan BAST ${bastNo} diterbitkan.`;
+  }
+  if (receiptResult.accepted_batch_count > 0) {
+    return `Kiriman ${poNumber} dicatat bermasalah: ${receiptResult.quarantined_batch_count} batch dikarantina dan ${receiptResult.accepted_batch_count} batch bersuhu aman diterima ke stok (${bastNo}).`;
+  }
+  return `Kiriman ${poNumber} dicatat bermasalah dan seluruh batch otomatis dikarantina (${bastNo}).`;
 }
 
 function receivePurchaseOrder(req, res) {
@@ -950,27 +1388,9 @@ function receivePurchaseOrder(req, res) {
     return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Kiriman pesanan pabrik ini belum dikirim atau sudah diterima sebelumnya.');
   }
 
-  const body = req.body || {};
-  const { error: tempErr, arrivalTemp, boxTempMap } = parseArrivalTempPayload(body);
-  if (tempErr) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', tempErr);
-  }
-  const storageLocation = typeof body.storage_location === 'string' ? body.storage_location.trim() : '';
-  const hasCond = body.condition_status !== undefined && body.condition_status !== null && body.condition_status !== '';
-  const conditionStatus = hasCond ? String(body.condition_status).trim() : 'baik_lengkap';
-  const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
-
-  if (!['baik_lengkap', 'suhu_bermasalah', 'jumlah_kurang'].includes(conditionStatus)) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Pilihan kondisi barang tidak valid.');
-  }
-
-  if ((!Number.isFinite(arrivalTemp) && boxTempMap.size === 0) || !storageLocation) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Suhu kedatangan dan lokasi penyimpanan lemari pendingin wajib diisi.'
-    );
+  const { error: payloadError, data: parsed } = parseReceivePurchaseOrderPayload(req.body);
+  if (payloadError) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', payloadError);
   }
 
   let receiptResult;
@@ -978,76 +1398,16 @@ function receivePurchaseOrder(req, res) {
   const updatedAlarms = [];
 
   db.transaction(() => {
-    const shipment = db
-      .prepare("SELECT * FROM shipments WHERE po_id = ? AND shipment_type = 'pabrik_ke_gudang' ORDER BY id DESC LIMIT 1")
-      .get(po.id);
-    if (!shipment) {
-      throw new AppError(404, 'ERR_NOT_FOUND', 'Data pengiriman pabrik tidak ditemukan.');
-    }
+    const {
+      shipment,
+      transitBatches,
+      boxTempDetails,
+      tempOutOfRange,
+      summaryTemp,
+      isQuarantined
+    } = preparePOReceiptValidation(po, parsed.arrivalTemp, parsed.boxTempMap, parsed.conditionStatus);
 
-    const shipmentBoxes = db
-      .prepare(`
-        SELECT cb.*
-        FROM shipment_boxes sb
-        JOIN cold_boxes cb ON sb.box_id = cb.id
-        WHERE sb.shipment_id = ?
-      `)
-      .all(shipment.id);
-
-    const validBoxIds = new Set(shipmentBoxes.map((b) => b.id));
-    for (const bId of boxTempMap.keys()) {
-      if (!validBoxIds.has(bId)) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', `Kotak pendingin #${bId} bukan bagian dari pengiriman ini.`);
-      }
-    }
-
-    const transitBatches = db
-      .prepare(`
-        SELECT b.*, v.name AS vaccine_name, v.min_temp_c, v.max_temp_c
-        FROM batches b
-        JOIN vaccines v ON b.vaccine_id = v.id
-        WHERE b.source_po_id = ? AND b.status = 'dalam_pengiriman_pabrik'
-      `)
-      .all(po.id);
-
-    const boxTempDetails = shipmentBoxes.map((box) => {
-      const boxTemp = boxTempMap.has(box.id) ? boxTempMap.get(box.id) : arrivalTemp;
-      if (!Number.isFinite(boxTemp)) {
-        throw new AppError(400, 'ERR_BAD_REQUEST', `Suhu kedatangan untuk kotak ${box.box_code} wajib diisi.`);
-      }
-      const boxOut = boxTemp < box.min_safe_temp_c || boxTemp > box.max_safe_temp_c;
-      return { box, boxTemp, boxOut };
-    });
-
-    const outOfRangeBoxes = boxTempDetails.filter((d) => d.boxOut);
-    let tempOutOfRange = outOfRangeBoxes.length > 0;
-    const summaryTemp = Number.isFinite(arrivalTemp)
-      ? arrivalTemp
-      : (outOfRangeBoxes[0]?.boxTemp ?? boxTempDetails[0]?.boxTemp ?? 4.2);
-
-    if (shipmentBoxes.length === 0) {
-      const minSafe = transitBatches.length > 0 ? Math.max(...transitBatches.map((b) => b.min_temp_c)) : 2.0;
-      const maxSafe = transitBatches.length > 0 ? Math.min(...transitBatches.map((b) => b.max_temp_c)) : 8.0;
-      tempOutOfRange = summaryTemp < minSafe || summaryTemp > maxSafe;
-      if (tempOutOfRange && conditionStatus !== 'suhu_bermasalah') {
-        throw new AppError(
-          422,
-          'ERR_DOMAIN_VALIDATION',
-          `Suhu kedatangan (${summaryTemp}°C) di luar batas aman (${minSafe}°C s.d. ${maxSafe}°C). Pilih kondisi 'Suhu Bermasalah' untuk mengkarantina kiriman ini.`
-        );
-      }
-    } else if (tempOutOfRange && conditionStatus !== 'suhu_bermasalah') {
-      const firstBad = outOfRangeBoxes[0];
-      throw new AppError(
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        `Suhu kedatangan kotak ${firstBad.box.box_code} (${firstBad.boxTemp}°C) di luar batas aman (${firstBad.box.min_safe_temp_c}°C s.d. ${firstBad.box.max_safe_temp_c}°C). Pilih kondisi 'Suhu Bermasalah' untuk mengkarantina kiriman ini.`
-      );
-    }
-
-    const isQuarantined = tempOutOfRange || conditionStatus === 'suhu_bermasalah';
     const bastNumber = generateNextCode('BAST');
-
     db.prepare(`
       INSERT INTO bast_records (
         bast_number, shipment_id, requisition_id, po_id, region_id, warehouse_id, facility_id,
@@ -1061,149 +1421,28 @@ function receivePurchaseOrder(req, res) {
       po.target_warehouse_id,
       user.id,
       user.name,
-      conditionStatus,
+      parsed.conditionStatus,
       summaryTemp,
-      notes || null
+      parsed.notes || null
     );
 
-    for (const { box, boxTemp, boxOut } of boxTempDetails) {
-      const boxShouldAlarm = boxOut || !tempOutOfRange;
-      const boxQuarantined = isQuarantined && boxShouldAlarm;
-
-      const activeBoxItemsForSnapshot = db
-        .prepare(`
-          SELECT bi.batch_id, b.batch_code, v.name AS vaccine_name, bi.quantity_doses
-          FROM box_items bi
-          JOIN batches b ON bi.batch_id = b.id
-          JOIN vaccines v ON bi.vaccine_id = v.id
-          WHERE bi.box_id = ? AND bi.status = 'di_dalam_kotak'
-        `)
-        .all(box.id);
-
-      db.prepare(`
-        INSERT INTO temperature_logs (
-          box_id, shipment_id, temperature_c, min_safe_temp_c, max_safe_temp_c,
-          is_breach, breach_type, source, recorded_by, note
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'penerimaan', ?, ?)
-      `).run(
-        box.id,
-        shipment.id,
-        boxTemp,
-        box.min_safe_temp_c,
-        box.max_safe_temp_c,
-        boxOut ? 1 : 0,
-        boxTemp > box.max_safe_temp_c ? 'terlalu_panas' : boxTemp < box.min_safe_temp_c ? 'terlalu_dingin' : 'normal',
-        user.name,
-        notes || (boxQuarantined ? 'Suhu bermasalah saat penerimaan di gudang' : 'Diterima baik di gudang')
-      );
-
-      const targetBatchStatus = boxQuarantined ? 'terkarantina' : 'tersedia';
-      const targetBatchLoc = boxQuarantined ? `Area Karantina — ${storageLocation}` : storageLocation;
-      db.prepare(`
-        UPDATE batches
-        SET status = ?,
-            available_quantity = initial_quantity,
-            arrival_temp_c = ?,
-            storage_location = ?
-        WHERE source_po_id = ? AND status = 'dalam_pengiriman_pabrik'
-          AND id IN (SELECT batch_id FROM box_items WHERE box_id = ? AND status = 'di_dalam_kotak')
-      `).run(targetBatchStatus, boxTemp, targetBatchLoc, po.id, box.id);
-
-      const nextBoxItemStatus = boxQuarantined ? 'dikarantina_gudang' : 'diterima';
-      db.prepare(`
-        UPDATE box_items SET status = ?, unpacked_at = CURRENT_TIMESTAMP
-        WHERE box_id = ? AND status = 'di_dalam_kotak'
-      `).run(nextBoxItemStatus, box.id);
-
-      const openAlarms = db
-        .prepare("SELECT * FROM temperature_alarms WHERE box_id = ? AND status IN ('aktif', 'diketahui')")
-        .all(box.id);
-
-      if (boxQuarantined) {
-        if (openAlarms.length > 0) {
-          db.prepare(`
-            UPDATE temperature_alarms
-            SET status = 'dikarantina',
-                acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
-                acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
-                resolution_action = 'Karantina saat penerimaan gudang',
-                resolution_notes = ?,
-                resolved_by_user_id = ?,
-                resolved_at = CURRENT_TIMESTAMP
-            WHERE box_id = ? AND status IN ('aktif', 'diketahui')
-          `).run(user.id, notes || 'Dikarantina saat pemeriksaan tiba di gudang', user.id, box.id);
-          for (const oa of openAlarms) {
-            const refreshed = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(oa.id);
-            if (refreshed) updatedAlarms.push(refreshed);
-          }
-        } else {
-          const snapshotItems = activeBoxItemsForSnapshot.length > 0
-            ? activeBoxItemsForSnapshot
-            : transitBatches.map((b) => ({
-                batch_id: b.id,
-                batch_code: b.batch_code,
-                vaccine_name: b.vaccine_name,
-                quantity_doses: b.initial_quantity
-              }));
-          const snapshot = JSON.stringify(snapshotItems);
-          const alarmInfo = db.prepare(`
-            INSERT INTO temperature_alarms (
-              box_id, shipment_id, region_id, warehouse_id, facility_id, manufacturer_id,
-              breach_type, trigger_temp_c, extreme_temp_c, threshold_min_c, threshold_max_c,
-              contained_vaccines_json, status, resolution_action, resolution_notes, resolved_by_user_id, resolved_at
-            ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'dikarantina', 'Karantina saat penerimaan gudang', ?, ?, CURRENT_TIMESTAMP)
-          `).run(
-            box.id,
-            shipment.id,
-            po.target_region_id,
-            po.target_warehouse_id,
-            po.manufacturer_id,
-            boxTemp < box.min_safe_temp_c ? 'terlalu_dingin' : 'terlalu_panas',
-            boxTemp,
-            boxTemp,
-            box.min_safe_temp_c,
-            box.max_safe_temp_c,
-            snapshot,
-            notes || 'Dikarantina saat pemeriksaan tiba di gudang',
-            user.id
-          );
-          const inserted = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(alarmInfo.lastInsertRowid);
-          if (inserted) updatedAlarms.push(inserted);
-        }
-      } else if (openAlarms.length > 0) {
-        db.prepare(`
-          UPDATE temperature_alarms
-          SET status = 'selesai_normal',
-              acknowledged_by_user_id = COALESCE(acknowledged_by_user_id, ?),
-              acknowledged_at = COALESCE(acknowledged_at, CURRENT_TIMESTAMP),
-              resolution_action = 'Diterima aman di gudang',
-              resolved_by_user_id = ?,
-              resolved_at = CURRENT_TIMESTAMP
-          WHERE box_id = ? AND status IN ('aktif', 'diketahui')
-        `).run(user.id, user.id, box.id);
-        for (const oa of openAlarms) {
-          const refreshed = db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(oa.id);
-          if (refreshed) updatedAlarms.push(refreshed);
-        }
-      }
-
-      db.prepare(`
-        UPDATE cold_boxes
-        SET custody_type = 'manufacturer',
-            region_id = 1,
-            warehouse_id = NULL,
-            active_shipment_id = NULL,
-            current_temp_c = 4.2,
-            min_safe_temp_c = 2.0,
-            max_safe_temp_c = 8.0,
-            health_status = 'normal',
-            last_temp_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(box.id);
+    const boxCtx = {
+      shipment,
+      po,
+      user,
+      notes: parsed.notes,
+      storageLocation: parsed.storageLocation,
+      tempOutOfRange,
+      isQuarantined,
+      transitBatches,
+      updatedAlarms
+    };
+    for (const detail of boxTempDetails) {
+      processPOReceivedBox(detail, boxCtx);
     }
 
     const fallbackStatus = isQuarantined ? 'terkarantina' : 'tersedia';
-    const fallbackLoc = isQuarantined ? `Area Karantina — ${storageLocation}` : storageLocation;
+    const fallbackLoc = isQuarantined ? `Area Karantina — ${parsed.storageLocation}` : parsed.storageLocation;
     db.prepare(`
       UPDATE batches
       SET status = ?,
@@ -1244,11 +1483,14 @@ function receivePurchaseOrder(req, res) {
 
     const dinkesIds = getApprovedUserIdsByFilter({ roles: ['dinkes'] });
     const produsenIds = getApprovedUserIdsByFilter({ roles: ['produsen'], manufacturerId: po.manufacturer_id });
-    const notifMessage = isQuarantined
-      ? (acceptedBatchCount > 0
-          ? `${po.target_warehouse_name} mengkarantina ${quarantinedBatchCount} batch bermasalah dan menerima ${acceptedBatchCount} batch bersuhu aman dari kiriman ${po.po_number}.`
-          : `${po.target_warehouse_name} mengkarantina kiriman ${po.po_number} karena suhu tiba bermasalah.`)
-      : `${po.target_warehouse_name} telah menerima ${transitBatches.length} batch vaksin dari ${po.manufacturer_name} (${bastNumber}).`;
+    const notifMessage = buildReceivePONotificationMessage(
+      po,
+      bastNumber,
+      transitBatches.length,
+      isQuarantined,
+      acceptedBatchCount,
+      quarantinedBatchCount
+    );
     createdNotifs = createNotificationsForUsers([...dinkesIds, ...produsenIds], {
       region_id: po.target_region_id,
       category: isQuarantined ? 'alarm_suhu' : 'pengiriman',
@@ -1274,11 +1516,7 @@ function receivePurchaseOrder(req, res) {
     { type: 'po_received', po_id: po.id, ...receiptResult }
   );
 
-  const responseMessage = receiptResult.quarantined
-    ? (receiptResult.accepted_batch_count > 0
-        ? `Kiriman ${po.po_number} dicatat bermasalah: ${receiptResult.quarantined_batch_count} batch dikarantina dan ${receiptResult.accepted_batch_count} batch bersuhu aman diterima ke stok (${receiptResult.bast.bast_number}).`
-        : `Kiriman ${po.po_number} dicatat bermasalah dan seluruh batch otomatis dikarantina (${receiptResult.bast.bast_number}).`)
-    : `Kiriman ${po.po_number} berhasil diterima ke stok gudang dan BAST ${receiptResult.bast.bast_number} diterbitkan.`;
+  const responseMessage = formatReceivePOResponseMessage(po.po_number, receiptResult);
 
   return sendSuccess(
     res,
