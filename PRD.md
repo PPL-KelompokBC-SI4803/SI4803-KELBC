@@ -818,3 +818,5 @@ Seluruh verifikasi otomatis berikut dijalankan terhadap codebase produksi (`pack
    - `npm run test:shutdown`: graceful shutdown `npm run dev:all`.
    - `node test_pbi3_inbound.js` & `node test_pbi14_gps.js`: regresi penerimaan inbound gudang, peta Jawa Timur, linimasa pengiriman, dan status `terlambat`.
    - `node .agents/scripts/check_memory_budget.mjs`: validasi integritas memori dan governance `.agents/`.
+
+Semua suite di atas dijalankan secara terintegrasi melalui `npm test`. GitHub Actions juga menjalankan `npm ci` dan `npm test` otomatis pada setiap push dan pull request.
