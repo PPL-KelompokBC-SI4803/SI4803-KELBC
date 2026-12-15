@@ -82,71 +82,74 @@ function lookupPlacementEntity(entityId, sql, missingIdMessage, notFoundMessage,
   return row;
 }
 
+function resolveGudangPlacement(regionId, warehouseId, res) {
+  const wh = lookupPlacementEntity(
+    warehouseId,
+    'SELECT id, region_id, is_active FROM warehouses WHERE id = ?',
+    'Gudang Farmasi penempatan wajib dipilih untuk akun Petugas Gudang.',
+    'Gudang Farmasi yang dipilih tidak ditemukan.',
+    res
+  );
+  if (!wh) return null;
+  if (!wh.is_active) {
+    sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Gudang Farmasi yang dipilih sedang nonaktif.');
+    return null;
+  }
+  if (wh.region_id !== regionId) {
+    sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      'Wilayah tugas tidak sesuai dengan lokasi Gudang Farmasi yang dipilih.'
+    );
+    return null;
+  }
+  return { regionId: wh.region_id, warehouseId, facilityId: null, manufacturerId: null };
+}
+
+function resolvePuskesmasPlacement(regionId, facilityId, res) {
+  const fac = lookupPlacementEntity(
+    facilityId,
+    'SELECT id, region_id FROM facilities WHERE id = ?',
+    'Puskesmas penempatan wajib dipilih untuk akun Petugas Puskesmas.',
+    'Puskesmas yang dipilih tidak ditemukan.',
+    res
+  );
+  if (!fac) return null;
+  if (fac.region_id !== regionId) {
+    sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      'Wilayah tugas tidak sesuai dengan lokasi Puskesmas yang dipilih.'
+    );
+    return null;
+  }
+  return { regionId: fac.region_id, warehouseId: null, facilityId, manufacturerId: null };
+}
+
+function resolveProdusenPlacement(regionId, manufacturerId, res) {
+  const mfg = lookupPlacementEntity(
+    manufacturerId,
+    'SELECT id, is_active FROM manufacturers WHERE id = ?',
+    'Perusahaan Produsen Vaksin wajib dipilih untuk akun Produsen.',
+    'Produsen yang dipilih tidak ditemukan.',
+    res
+  );
+  if (!mfg) return null;
+  if (!mfg.is_active) {
+    sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Produsen vaksin yang dipilih sedang nonaktif.');
+    return null;
+  }
+  return { regionId, warehouseId: null, facilityId: null, manufacturerId };
+}
+
 function resolveRolePlacement(role, regionId, ids, res) {
   const { warehouseId, facilityId, manufacturerId } = ids;
 
-  if (role === 'gudang') {
-    const wh = lookupPlacementEntity(
-      warehouseId,
-      'SELECT id, region_id, is_active FROM warehouses WHERE id = ?',
-      'Gudang Farmasi penempatan wajib dipilih untuk akun Petugas Gudang.',
-      'Gudang Farmasi yang dipilih tidak ditemukan.',
-      res
-    );
-    if (!wh) return null;
-    if (!wh.is_active) {
-      sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Gudang Farmasi yang dipilih sedang nonaktif.');
-      return null;
-    }
-    if (wh.region_id !== regionId) {
-      sendError(
-        res,
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        'Wilayah tugas tidak sesuai dengan lokasi Gudang Farmasi yang dipilih.'
-      );
-      return null;
-    }
-    return { regionId: wh.region_id, warehouseId, facilityId: null, manufacturerId: null };
-  }
-
-  if (role === 'puskesmas') {
-    const fac = lookupPlacementEntity(
-      facilityId,
-      'SELECT id, region_id FROM facilities WHERE id = ?',
-      'Puskesmas penempatan wajib dipilih untuk akun Petugas Puskesmas.',
-      'Puskesmas yang dipilih tidak ditemukan.',
-      res
-    );
-    if (!fac) return null;
-    if (fac.region_id !== regionId) {
-      sendError(
-        res,
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        'Wilayah tugas tidak sesuai dengan lokasi Puskesmas yang dipilih.'
-      );
-      return null;
-    }
-    return { regionId: fac.region_id, warehouseId: null, facilityId, manufacturerId: null };
-  }
-
-  if (role === 'produsen') {
-    const mfg = lookupPlacementEntity(
-      manufacturerId,
-      'SELECT id, is_active FROM manufacturers WHERE id = ?',
-      'Perusahaan Produsen Vaksin wajib dipilih untuk akun Produsen.',
-      'Produsen yang dipilih tidak ditemukan.',
-      res
-    );
-    if (!mfg) return null;
-    if (!mfg.is_active) {
-      sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Produsen vaksin yang dipilih sedang nonaktif.');
-      return null;
-    }
-    return { regionId, warehouseId: null, facilityId: null, manufacturerId };
-  }
-
+  if (role === 'gudang') return resolveGudangPlacement(regionId, warehouseId, res);
+  if (role === 'puskesmas') return resolvePuskesmasPlacement(regionId, facilityId, res);
+  if (role === 'produsen') return resolveProdusenPlacement(regionId, manufacturerId, res);
   if (role === 'dinkes') {
     return { regionId, warehouseId: null, facilityId: null, manufacturerId: null };
   }

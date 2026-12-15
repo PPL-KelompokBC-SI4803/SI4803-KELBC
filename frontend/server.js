@@ -1,6 +1,6 @@
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const { attachGracefulShutdown } = require('../scripts/serverLifecycle');
 
 const PORT = parseInt(process.env.FRONTEND_PORT || process.env.PORT || '5173', 10);

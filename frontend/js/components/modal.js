@@ -17,6 +17,7 @@ export function openModal({ title, bodyHtml, footerHtml = '', onMount = null }) 
     </div>
   `;
 
+  host.setAttribute('open', '');
   host.classList.remove('hidden');
 
   const closeBtn = document.getElementById('modalCloseBtn');
@@ -37,5 +38,6 @@ export function closeModal() {
   const host = document.getElementById('modalHost');
   if (!host) return;
   host.classList.add('hidden');
+  host.removeAttribute('open');
   host.innerHTML = '';
 }

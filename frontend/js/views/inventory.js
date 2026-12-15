@@ -820,7 +820,6 @@ function planBoxSplitsForAllocations(flatAllocations, availableBoxes) {
           quantity_doses: remaining,
           defaultBoxId: availableBoxes[0]?.id
         });
-        remaining = 0;
         break;
       }
       const availCap = slot.maxCapacity - slot.usedDoses;
@@ -887,7 +886,8 @@ function findPackBoxCapacityOverflows(grouped, boxById) {
     const existingDoses = Number(box?.total_doses || 0);
     const plannedDoses = allocs.reduce((sum, a) => sum + Number(a.quantity_doses || 0), 0);
     if (existingDoses + plannedDoses > maxCap) {
-      overflows.push(`${box ? box.box_code : `#${boxId}`} (${formatDoses(existingDoses + plannedDoses)} / maks. ${formatDoses(maxCap)})`);
+      const boxLabel = box ? box.box_code : `#${boxId}`;
+      overflows.push(`${boxLabel} (${formatDoses(existingDoses + plannedDoses)} / maks. ${formatDoses(maxCap)})`);
     }
   }
   return overflows;
@@ -1073,8 +1073,9 @@ async function openPackDispatchWizard(orderId, refreshFn) {
             const boxSummary = Array.from(grouped.entries())
               .map(([bId, list]) => {
                 const b = boxById.get(bId);
+                const boxLabel = b ? b.box_code : `#${bId}`;
                 const sumDoses = list.reduce((s, x) => s + Number(x.quantity_doses || 0), 0);
-                return `${b ? b.box_code : `#${bId}`} (${formatDoses(sumDoses)} / ${formatDoses(b?.max_capacity_doses || 2000)})`;
+                return `${boxLabel} (${formatDoses(sumDoses)} / ${formatDoses(b?.max_capacity_doses || 2000)})`;
               })
               .join(', ');
             compatBanner.className = 'inline-alert sukses';
@@ -1811,6 +1812,66 @@ function openCreateBoxModal(refreshFn) {
   });
 }
 
+function summarizeDirectPackSelection(checkedNodes, batchById) {
+  const checkedBatches = checkedNodes
+    .map((chk) => batchById.get(Number(chk.dataset.batchId)))
+    .filter(Boolean);
+
+  let plannedIncoming = 0;
+  let hasInvalidQty = false;
+  for (const chk of checkedNodes) {
+    const bId = Number(chk.dataset.batchId);
+    const qtyVal = parseStrictIntInput(document.querySelector(`.direct-pack-qty[data-batch-id="${bId}"]`)?.value);
+    if (!Number.isInteger(qtyVal) || qtyVal <= 0) {
+      hasInvalidQty = true;
+    } else {
+      plannedIncoming += qtyVal;
+    }
+  }
+  return { checkedBatches, plannedIncoming, hasInvalidQty };
+}
+
+function computeDirectPackBannerState({ checkedBatches, boxItems, plannedIncoming, hasInvalidQty, remainingCap }) {
+  if (checkedBatches.length === 0) {
+    return { className: 'inline-alert info hidden', text: '', disabled: false };
+  }
+
+  const dangerClass = 'inline-alert danger';
+  const ranges = [
+    ...(boxItems ?? []).map((i) => ({ min: Number(i.min_temp_c), max: Number(i.max_temp_c) })),
+    ...checkedBatches.map((b) => ({ min: Number(b.min_temp_c), max: Number(b.max_temp_c) }))
+  ];
+  const effMin = Math.max(...ranges.map((r) => r.min));
+  const effMax = Math.min(...ranges.map((r) => r.max));
+
+  if (effMin > effMax) {
+    return {
+      className: dangerClass,
+      text: 'Pilihan vaksin mencampur suhu penyimpanan yang tidak cocok. Pisahkan ke kotak pendingin yang berbeda.',
+      disabled: true
+    };
+  }
+  if (hasInvalidQty) {
+    return {
+      className: dangerClass,
+      text: 'Setiap vaksin yang dicentang wajib memiliki jumlah dosis bilangan bulat lebih dari 0.',
+      disabled: true
+    };
+  }
+  if (plannedIncoming > remainingCap) {
+    return {
+      className: dangerClass,
+      text: `Total muatan baru (${formatDoses(plannedIncoming)}) melebihi sisa kapasitas kotak (${formatDoses(remainingCap)}).`,
+      disabled: true
+    };
+  }
+  return {
+    className: 'inline-alert sukses',
+    text: `Kecocokan suhu terpenuhi (${formatTemp(effMin)} s.d. ${formatTemp(effMax)}) • Muatan baru ${formatDoses(plannedIncoming)} dari sisa kapasitas ${formatDoses(remainingCap)}.`,
+    disabled: false
+  };
+}
+
 function openDirectPackBoxModal(box, allBatches, refreshFn) {
   const todayIso = getTodayIso();
   const eligible = allBatches.filter(
@@ -1883,53 +1944,15 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
       function updateDirectPackCompat() {
         if (!compatBanner) return;
         const checkedNodes = Array.from(document.querySelectorAll('.direct-pack-check:checked'));
-        const checkedBatches = checkedNodes
-          .map((chk) => batchById.get(Number(chk.dataset.batchId)))
-          .filter(Boolean);
-
-        if (checkedBatches.length === 0) {
-          compatBanner.className = 'inline-alert info hidden';
-          compatBanner.textContent = '';
-          if (saveBtn) saveBtn.disabled = false;
-          return;
-        }
-
-        let plannedIncoming = 0;
-        let hasInvalidQty = false;
-        for (const chk of checkedNodes) {
-          const bId = Number(chk.dataset.batchId);
-          const qtyVal = parseStrictIntInput(document.querySelector(`.direct-pack-qty[data-batch-id="${bId}"]`)?.value);
-          if (!Number.isInteger(qtyVal) || qtyVal <= 0) {
-            hasInvalidQty = true;
-          } else {
-            plannedIncoming += qtyVal;
-          }
-        }
-
-        const ranges = [
-          ...(box.items || []).map((i) => ({ min: Number(i.min_temp_c), max: Number(i.max_temp_c) })),
-          ...checkedBatches.map((b) => ({ min: Number(b.min_temp_c), max: Number(b.max_temp_c) }))
-        ];
-        const effMin = Math.max(...ranges.map((r) => r.min));
-        const effMax = Math.min(...ranges.map((r) => r.max));
-        if (effMin > effMax) {
-          compatBanner.className = 'inline-alert danger';
-          compatBanner.textContent =
-            'Pilihan vaksin mencampur suhu penyimpanan yang tidak cocok. Pisahkan ke kotak pendingin yang berbeda.';
-          if (saveBtn) saveBtn.disabled = true;
-        } else if (hasInvalidQty) {
-          compatBanner.className = 'inline-alert danger';
-          compatBanner.textContent = 'Setiap vaksin yang dicentang wajib memiliki jumlah dosis bilangan bulat lebih dari 0.';
-          if (saveBtn) saveBtn.disabled = true;
-        } else if (plannedIncoming > remainingCap) {
-          compatBanner.className = 'inline-alert danger';
-          compatBanner.textContent = `Total muatan baru (${formatDoses(plannedIncoming)}) melebihi sisa kapasitas kotak (${formatDoses(remainingCap)}).`;
-          if (saveBtn) saveBtn.disabled = true;
-        } else {
-          compatBanner.className = 'inline-alert sukses';
-          compatBanner.textContent = `Kecocokan suhu terpenuhi (${formatTemp(effMin)} s.d. ${formatTemp(effMax)}) • Muatan baru ${formatDoses(plannedIncoming)} dari sisa kapasitas ${formatDoses(remainingCap)}.`;
-          if (saveBtn) saveBtn.disabled = false;
-        }
+        const summary = summarizeDirectPackSelection(checkedNodes, batchById);
+        const bannerState = computeDirectPackBannerState({
+          ...summary,
+          boxItems: box.items,
+          remainingCap
+        });
+        compatBanner.className = bannerState.className;
+        compatBanner.textContent = bannerState.text;
+        if (saveBtn) saveBtn.disabled = bannerState.disabled;
       }
 
       document.querySelectorAll('.direct-pack-check').forEach((chk) => {

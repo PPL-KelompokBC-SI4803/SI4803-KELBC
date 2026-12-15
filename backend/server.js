@@ -1,4 +1,4 @@
-const http = require('http');
+const http = require('node:http');
 const express = require('express');
 const cors = require('cors');
 const { db, initDb } = require('./config/database');
@@ -26,10 +26,12 @@ const PORT = parseInt(process.env.BACKEND_PORT || process.env.PORT || '3000', 10
 app.disable('x-powered-by');
 
 const LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
-const EXTRA_ORIGINS = String(process.env.CORS_ORIGINS || '')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
+const EXTRA_ORIGINS = new Set(
+  String(process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -41,7 +43,7 @@ app.use((req, res, next) => {
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || LOCAL_ORIGIN_REGEX.test(origin) || EXTRA_ORIGINS.includes(origin)) {
+      if (!origin || LOCAL_ORIGIN_REGEX.test(origin) || EXTRA_ORIGINS.has(origin)) {
         return callback(null, true);
       }
       return callback(null, false);

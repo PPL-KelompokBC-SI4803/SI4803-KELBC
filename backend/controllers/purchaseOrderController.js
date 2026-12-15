@@ -686,72 +686,90 @@ function validatePurchaseOrder(req, res) {
   );
 }
 
-function parseDispatchPayload(body) {
-  const safeBody = body || {};
-  let defaultBoxId = null;
-  if (safeBody.box_id !== undefined && safeBody.box_id !== null && safeBody.box_id !== '') {
-    defaultBoxId = parseStrictPositiveInt(safeBody.box_id);
-    if (!Number.isInteger(defaultBoxId)) {
-      return { error: 'ID kotak pendingin utama tidak valid.', data: null };
-    }
-  }
-  const defaultBoxCode = typeof safeBody.box_code === 'string' ? safeBody.box_code.trim().toUpperCase() : '';
-  const defaultBoxLabel = typeof safeBody.box_label === 'string' ? safeBody.box_label.trim() : '';
-  const rawDeliveryNote = typeof safeBody.delivery_note_number === 'string'
-    ? safeBody.delivery_note_number.trim().toUpperCase()
-    : '';
-  const courierName = typeof safeBody.courier_name === 'string' ? safeBody.courier_name.trim() : '';
-  const vehiclePlate = typeof safeBody.vehicle_plate === 'string'
-    ? safeBody.vehicle_plate.trim().toUpperCase()
-    : '';
-  const driverPhone = typeof safeBody.driver_phone === 'string' ? safeBody.driver_phone.trim() : '';
-  const etaDate = typeof safeBody.eta_date === 'string' ? safeBody.eta_date.trim() : '';
-  const rawEtaTime = safeBody.eta_time === undefined || safeBody.eta_time === null
-    ? ''
-    : String(safeBody.eta_time).trim();
+function normalizeTrimmedString(value, uppercase = false) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return uppercase ? trimmed.toUpperCase() : trimmed;
+}
 
-  let etaTime = null;
-  if (rawEtaTime !== '') {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rawEtaTime)) {
-      return {
-        error: 'Format perkiraan jam tiba tidak valid (gunakan format HH:MM, contoh 14:30).',
-        data: null
-      };
-    }
-    etaTime = rawEtaTime;
+function parseOptionalDispatchBoxId(rawBoxId) {
+  if (rawBoxId === undefined || rawBoxId === null || rawBoxId === '') {
+    return { error: null, boxId: null };
   }
+  const parsed = parseStrictPositiveInt(rawBoxId);
+  if (!Number.isInteger(parsed)) {
+    return { error: 'ID kotak pendingin utama tidak valid.', boxId: null };
+  }
+  return { error: null, boxId: parsed };
+}
 
-  if (!courierName || !vehiclePlate || !driverPhone || !isValidCalendarDate(etaDate)) {
+function parseOptionalEtaTime(rawValue) {
+  const rawEtaTime = rawValue === undefined || rawValue === null ? '' : String(rawValue).trim();
+  if (rawEtaTime === '') {
+    return { error: null, etaTime: null };
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rawEtaTime)) {
     return {
-      error: 'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba yang valid (YYYY-MM-DD).',
-      data: null
+      error: 'Format perkiraan jam tiba tidak valid (gunakan format HH:MM, contoh 14:30).',
+      etaTime: null
     };
+  }
+  return { error: null, etaTime: rawEtaTime };
+}
+
+function validateDispatchLogistics({ courierName, vehiclePlate, driverPhone, etaDate, items }) {
+  if (!courierName || !vehiclePlate || !driverPhone || !isValidCalendarDate(etaDate)) {
+    return 'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba yang valid (YYYY-MM-DD).';
   }
   if (courierName.length > 120 || vehiclePlate.length > 32 || !isValidIndonesianPhone(driverPhone, 7)) {
-    return {
-      error: 'Format nama pengantar, pelat kendaraan, atau nomor telepon pengantar tidak valid.',
-      data: null
-    };
+    return 'Format nama pengantar, pelat kendaraan, atau nomor telepon pengantar tidak valid.';
   }
   if (etaDate < getLocalTodayIso()) {
-    return {
-      error: 'Tanggal perkiraan tiba tidak boleh sebelum hari ini.',
-      data: null
-    };
+    return 'Tanggal perkiraan tiba tidak boleh sebelum hari ini.';
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return 'Daftar batch vaksin yang dikirim wajib diisi.';
+  }
+  return null;
+}
+
+function parseDispatchPayload(body) {
+  const safeBody = body || {};
+  const { error: boxErr, boxId: defaultBoxId } = parseOptionalDispatchBoxId(safeBody.box_id);
+  if (boxErr) {
+    return { error: boxErr, data: null };
   }
 
-  if (!Array.isArray(safeBody.items) || safeBody.items.length === 0) {
-    return {
-      error: 'Daftar batch vaksin yang dikirim wajib diisi.',
-      data: null
-    };
+  const { error: etaTimeErr, etaTime } = parseOptionalEtaTime(safeBody.eta_time);
+  if (etaTimeErr) {
+    return { error: etaTimeErr, data: null };
+  }
+
+  const courierName = normalizeTrimmedString(safeBody.courier_name);
+  const vehiclePlate = normalizeTrimmedString(safeBody.vehicle_plate, true);
+  const driverPhone = normalizeTrimmedString(safeBody.driver_phone);
+  const etaDate = normalizeTrimmedString(safeBody.eta_date);
+
+  const logisticsError = validateDispatchLogistics({
+    courierName,
+    vehiclePlate,
+    driverPhone,
+    etaDate,
+    items: safeBody.items
+  });
+  if (logisticsError) {
+    return { error: logisticsError, data: null };
   }
 
   return {
     error: null,
     data: {
-      defaults: { boxId: defaultBoxId, boxCode: defaultBoxCode, boxLabel: defaultBoxLabel },
-      rawDeliveryNote,
+      defaults: {
+        boxId: defaultBoxId,
+        boxCode: normalizeTrimmedString(safeBody.box_code, true),
+        boxLabel: normalizeTrimmedString(safeBody.box_label)
+      },
+      rawDeliveryNote: normalizeTrimmedString(safeBody.delivery_note_number, true),
       courierName,
       vehiclePlate,
       driverPhone,

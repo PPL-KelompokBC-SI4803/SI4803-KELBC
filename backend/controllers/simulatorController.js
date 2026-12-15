@@ -153,7 +153,16 @@ function upsertActiveTemperatureAlarm(params) {
   return db.prepare('SELECT * FROM temperature_alarms WHERE id = ?').get(alarmInfo.lastInsertRowid);
 }
 
-function buildTemperatureAlertNotifications(recipients, entities, updatedBox, activeItems, temp, minSafeTemp, maxSafeTemp, isHot) {
+function buildTemperatureAlertNotifications({
+  recipients,
+  entities,
+  updatedBox,
+  activeItems,
+  temp,
+  minSafeTemp,
+  maxSafeTemp,
+  isHot
+}) {
   const vaccinesText = activeItems.length > 0
     ? activeItems.map((i) => `${i.vaccine_name} (${i.quantity_doses} dosis)`).join(', ')
     : 'Kotak belum berisi vaksin';
@@ -269,16 +278,16 @@ function recordBoxTemperature(req, res) {
         breachType,
         isHot
       });
-      createdNotifs = buildTemperatureAlertNotifications(
+      createdNotifs = buildTemperatureAlertNotifications({
         recipients,
         entities,
         updatedBox,
         activeItems,
         temp,
-        min_safe_temp_c,
-        max_safe_temp_c,
+        minSafeTemp: min_safe_temp_c,
+        maxSafeTemp: max_safe_temp_c,
         isHot
-      );
+      });
     } else if (!isBreach && boxMeta.health_status !== 'terkarantina') {
       // Return any active/acknowledged unquarantined alarm to normal status without erasing history
       db.prepare(`

@@ -1,5 +1,5 @@
-const { spawn, execFileSync } = require('child_process');
-const path = require('path');
+const { spawn, execFileSync } = require('node:child_process');
+const path = require('node:path');
 const { getRuntimeSecret } = require('../backend/config/runtimeSecrets');
 
 const ROOT = path.resolve(__dirname, '..');
