@@ -4,8 +4,8 @@
  * Endpoint: https://api.typesafe.ai/v1/systemone
  */
 
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
 // Read API key from env or arguments or .env
 function getApiKey() {

@@ -46,13 +46,14 @@
         </select>
       </div>
 
-      <div class="filter-pills" role="group" aria-label="Saring kondisi kotak">
+      <fieldset class="filter-pills">
+        <legend class="sr-only">Saring kondisi kotak</legend>
         <button type="button" class="pill-btn active" data-filter="semua">Semua</button>
         <button type="button" class="pill-btn" data-filter="normal">Suhu Aman</button>
         <button type="button" class="pill-btn" data-filter="bahaya">Bahaya</button>
         <button type="button" class="pill-btn" data-filter="terkarantina">Terkarantina</button>
         <button type="button" class="pill-btn" data-filter="in_transit">Dalam Pengiriman</button>
-      </div>
+      </fieldset>
 
       <div id="boxListContainer" class="box-list">
         <div class="empty-state">Memuat daftar kotak pendingin...</div>

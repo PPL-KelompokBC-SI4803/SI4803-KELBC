@@ -2,6 +2,16 @@ const bcrypt = require('bcryptjs');
 const { db, initDb } = require('../config/database');
 const { getLocalTodayIso } = require('../services/boxService');
 
+function formatLocalDateTimeOffset(offsetMinutes = 0) {
+  const d = new Date(Date.now() + offsetMinutes * 60000);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+}
+
 function seedDatabase({ reset = false } = {}) {
   initDb({ forceReset: reset });
 
@@ -544,16 +554,6 @@ function seedDatabase({ reset = false } = {}) {
     insertFleet.run(2, 'ARM-SBY-02', 'Truk Pendingin Box 02', 'L 9045 CD', 'Slamet Riyadi', '081234560122', 'Kotak Gel Pendingin (12 Jam)', 12.0, 1);
     insertFleet.run(3, 'ARM-MLG-01', 'Mobil Vaksin Lapangan 01', 'N 9124 AB', 'Bambang Sutrisno', '081234567801', 'Kotak Gel Pendingin (12 Jam)', 12.0, 2);
     insertFleet.run(4, 'ARM-JBR-01', 'Mobil Vaksin Lapangan 02', 'P 8812 CD', 'Eko Prasetyo', '081234567802', 'Kotak Es Pasif (8 Jam)', 8.0, 3);
-
-    function formatLocalDateTimeOffset(offsetMinutes = 0) {
-      const d = new Date(Date.now() + offsetMinutes * 60000);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mi = String(d.getMinutes()).padStart(2, '0');
-      return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
-    }
 
     // 11. Shipments (created before cold_boxes per DDL FK ordering)
     const insertShipment = db.prepare(`

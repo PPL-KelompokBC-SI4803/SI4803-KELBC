@@ -336,6 +336,73 @@ function parseRequisitionItemLine(item, allowedReasons) {
   };
 }
 
+function hasRequisitionLineConflict(current, parsed) {
+  const stockConflict =
+    parsed.hasExplicitPhysicalStock &&
+    current.hasExplicitPhysicalStock &&
+    current.physical_stock_doses !== parsed.physicalStockDoses;
+  const reasonConflict =
+    parsed.hasExplicitNeedReason &&
+    current.hasExplicitNeedReason &&
+    current.need_reason !== parsed.needReason;
+  return stockConflict || reasonConflict;
+}
+
+function mergeRequisitionLine(mergedItems, parsed) {
+  const current = mergedItems.get(parsed.vaccineId);
+  if (!current) {
+    mergedItems.set(parsed.vaccineId, {
+      requested_doses: parsed.requestedDoses,
+      physical_stock_doses: parsed.physicalStockDoses,
+      need_reason: parsed.needReason,
+      hasExplicitPhysicalStock: parsed.hasExplicitPhysicalStock,
+      hasExplicitNeedReason: parsed.hasExplicitNeedReason
+    });
+    return null;
+  }
+
+  if (hasRequisitionLineConflict(current, parsed)) {
+    return [
+      400,
+      'ERR_BAD_REQUEST',
+      `Data stok fisik atau alasan kebutuhan untuk vaksin ${parsed.vaxName} tidak konsisten antar baris.`
+    ];
+  }
+
+  const nextVaxDoses = current.requested_doses + parsed.requestedDoses;
+  if (nextVaxDoses > FACILITY_ORDER_LIMITS.maxPerVaccineDoses) {
+    return [
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Total pesanan untuk ${parsed.vaxName} maksimal ${FACILITY_ORDER_LIMITS.maxPerVaccineDoses.toLocaleString('id-ID')} dosis.`
+    ];
+  }
+
+  mergedItems.set(parsed.vaccineId, {
+    requested_doses: nextVaxDoses,
+    physical_stock_doses: parsed.hasExplicitPhysicalStock ? parsed.physicalStockDoses : current.physical_stock_doses,
+    need_reason: parsed.hasExplicitNeedReason ? parsed.needReason : current.need_reason,
+    hasExplicitPhysicalStock: current.hasExplicitPhysicalStock || parsed.hasExplicitPhysicalStock,
+    hasExplicitNeedReason: current.hasExplicitNeedReason || parsed.hasExplicitNeedReason
+  });
+  return null;
+}
+
+function validateTotalRequisitionDoses(mergedItems, maxOrderDoses) {
+  let totalDoses = 0;
+  for (const entry of mergedItems.values()) {
+    totalDoses += entry.requested_doses;
+  }
+  if (totalDoses > maxOrderDoses) {
+    return [
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Total pesanan Puskesmas (${totalDoses.toLocaleString('id-ID')} dosis) melebihi batas maksimal ${maxOrderDoses.toLocaleString('id-ID')} dosis per pesanan.`
+    ];
+  }
+  return null;
+}
+
 function mergeAndValidateReqItems(rawItems, maxOrderDoses = FACILITY_ORDER_LIMITS.defaultMaxOrderDoses) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     return { error: [400, 'ERR_BAD_REQUEST', 'Keranjang pesanan masih kosong. Pilih minimal satu jenis vaksin.'] };
@@ -348,70 +415,12 @@ function mergeAndValidateReqItems(rawItems, maxOrderDoses = FACILITY_ORDER_LIMIT
     const parsed = parseRequisitionItemLine(item, allowedReasons);
     if (parsed.error) return { error: parsed.error };
 
-    const current = mergedItems.get(parsed.vaccineId);
-    if (!current) {
-      mergedItems.set(parsed.vaccineId, {
-        requested_doses: parsed.requestedDoses,
-        physical_stock_doses: parsed.physicalStockDoses,
-        need_reason: parsed.needReason,
-        hasExplicitPhysicalStock: parsed.hasExplicitPhysicalStock,
-        hasExplicitNeedReason: parsed.hasExplicitNeedReason
-      });
-      continue;
-    }
-
-    const stockConflict =
-      parsed.hasExplicitPhysicalStock &&
-      current.hasExplicitPhysicalStock &&
-      current.physical_stock_doses !== parsed.physicalStockDoses;
-    const reasonConflict =
-      parsed.hasExplicitNeedReason &&
-      current.hasExplicitNeedReason &&
-      current.need_reason !== parsed.needReason;
-
-    if (stockConflict || reasonConflict) {
-      return {
-        error: [
-          400,
-          'ERR_BAD_REQUEST',
-          `Data stok fisik atau alasan kebutuhan untuk vaksin ${parsed.vaxName} tidak konsisten antar baris.`
-        ]
-      };
-    }
-
-    const nextVaxDoses = current.requested_doses + parsed.requestedDoses;
-    if (nextVaxDoses > FACILITY_ORDER_LIMITS.maxPerVaccineDoses) {
-      return {
-        error: [
-          422,
-          'ERR_DOMAIN_VALIDATION',
-          `Total pesanan untuk ${parsed.vaxName} maksimal ${FACILITY_ORDER_LIMITS.maxPerVaccineDoses.toLocaleString('id-ID')} dosis.`
-        ]
-      };
-    }
-
-    mergedItems.set(parsed.vaccineId, {
-      requested_doses: nextVaxDoses,
-      physical_stock_doses: parsed.hasExplicitPhysicalStock ? parsed.physicalStockDoses : current.physical_stock_doses,
-      need_reason: parsed.hasExplicitNeedReason ? parsed.needReason : current.need_reason,
-      hasExplicitPhysicalStock: current.hasExplicitPhysicalStock || parsed.hasExplicitPhysicalStock,
-      hasExplicitNeedReason: current.hasExplicitNeedReason || parsed.hasExplicitNeedReason
-    });
+    const mergeError = mergeRequisitionLine(mergedItems, parsed);
+    if (mergeError) return { error: mergeError };
   }
 
-  let totalDoses = 0;
-  for (const entry of mergedItems.values()) {
-    totalDoses += entry.requested_doses;
-  }
-  if (totalDoses > maxOrderDoses) {
-    return {
-      error: [
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        `Total pesanan Puskesmas (${totalDoses.toLocaleString('id-ID')} dosis) melebihi batas maksimal ${maxOrderDoses.toLocaleString('id-ID')} dosis per pesanan.`
-      ]
-    };
-  }
+  const totalError = validateTotalRequisitionDoses(mergedItems, maxOrderDoses);
+  if (totalError) return { error: totalError };
 
   return { mergedItems };
 }
@@ -592,56 +601,62 @@ function executeRejectRequisition(req, res, id, reqRow, reason) {
   return sendSuccess(res, 200, `Pesanan ${reqRow.order_number} berhasil ditolak.`, updatedOrder);
 }
 
-function parseApprovalOverrides(approvedItems, existingItems, facilityMaxOrder) {
-  const itemMap = new Map(existingItems.map((it) => [it.id, it]));
-  const overrides = new Map();
-  if (approvedItems !== undefined) {
-    if (!Array.isArray(approvedItems)) {
-      return { error: [400, 'ERR_BAD_REQUEST', 'Daftar penyesuaian dosis tidak valid.'], overrides: null };
-    }
-    for (const oi of approvedItems) {
-      if (!oi || typeof oi !== 'object' || Array.isArray(oi)) {
-        return { error: [400, 'ERR_BAD_REQUEST', 'Format item persetujuan tidak valid.'], overrides: null };
-      }
-      const itemId = parseStrictPositiveInt(oi.item_id);
-      const approvedDoses = parseStrictPositiveInt(oi.approved_doses);
-      if (!Number.isInteger(itemId) || !Number.isInteger(approvedDoses)) {
-        return {
-          error: [400, 'ERR_BAD_REQUEST', 'Jumlah dosis yang disetujui harus berupa bilangan bulat lebih dari 0.'],
-          overrides: null
-        };
-      }
-      const targetItem = itemMap.get(itemId);
-      if (!targetItem || overrides.has(itemId)) {
-        return { error: [400, 'ERR_BAD_REQUEST', `Item pesanan #${itemId} tidak valid atau duplikat.`], overrides: null };
-      }
-      if (approvedDoses > targetItem.requested_doses || approvedDoses > FACILITY_ORDER_LIMITS.maxPerVaccineDoses) {
-        return {
-          error: [
-            422,
-            'ERR_DOMAIN_VALIDATION',
-            `Jumlah disetujui tidak boleh melebihi jumlah diminta (${targetItem.requested_doses} dosis) atau batas ${FACILITY_ORDER_LIMITS.maxPerVaccineDoses.toLocaleString('id-ID')} dosis per vaksin.`
-          ],
-          overrides: null
-        };
-      }
-      overrides.set(itemId, approvedDoses);
-    }
+function applySingleApprovalOverride(oi, itemMap, overrides) {
+  if (!oi || typeof oi !== 'object' || Array.isArray(oi)) {
+    return [400, 'ERR_BAD_REQUEST', 'Format item persetujuan tidak valid.'];
   }
+  const itemId = parseStrictPositiveInt(oi.item_id);
+  const approvedDoses = parseStrictPositiveInt(oi.approved_doses);
+  if (!Number.isInteger(itemId) || !Number.isInteger(approvedDoses)) {
+    return [400, 'ERR_BAD_REQUEST', 'Jumlah dosis yang disetujui harus berupa bilangan bulat lebih dari 0.'];
+  }
+  const targetItem = itemMap.get(itemId);
+  if (!targetItem || overrides.has(itemId)) {
+    return [400, 'ERR_BAD_REQUEST', `Item pesanan #${itemId} tidak valid atau duplikat.`];
+  }
+  if (approvedDoses > targetItem.requested_doses || approvedDoses > FACILITY_ORDER_LIMITS.maxPerVaccineDoses) {
+    return [
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Jumlah disetujui tidak boleh melebihi jumlah diminta (${targetItem.requested_doses} dosis) atau batas ${FACILITY_ORDER_LIMITS.maxPerVaccineDoses.toLocaleString('id-ID')} dosis per vaksin.`
+    ];
+  }
+  overrides.set(itemId, approvedDoses);
+  return null;
+}
 
+function validateTotalApprovedDoses(existingItems, overrides, facilityMaxOrder) {
   let totalApproved = 0;
   for (const item of existingItems) {
     totalApproved += overrides.has(item.id) ? overrides.get(item.id) : item.requested_doses;
   }
   if (totalApproved > facilityMaxOrder) {
-    return {
-      error: [
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        `Total dosis disetujui (${totalApproved.toLocaleString('id-ID')} dosis) melebihi batas pesanan Puskesmas (${facilityMaxOrder.toLocaleString('id-ID')} dosis).`
-      ],
-      overrides: null
-    };
+    return [
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Total dosis disetujui (${totalApproved.toLocaleString('id-ID')} dosis) melebihi batas pesanan Puskesmas (${facilityMaxOrder.toLocaleString('id-ID')} dosis).`
+    ];
+  }
+  return null;
+}
+
+function parseApprovalOverrides(approvedItems, existingItems, facilityMaxOrder) {
+  const itemMap = new Map(existingItems.map((it) => [it.id, it]));
+  const overrides = new Map();
+
+  if (approvedItems !== undefined && !Array.isArray(approvedItems)) {
+    return { error: [400, 'ERR_BAD_REQUEST', 'Daftar penyesuaian dosis tidak valid.'], overrides: null };
+  }
+  for (const oi of approvedItems || []) {
+    const itemError = applySingleApprovalOverride(oi, itemMap, overrides);
+    if (itemError) {
+      return { error: itemError, overrides: null };
+    }
+  }
+
+  const totalError = validateTotalApprovedDoses(existingItems, overrides, facilityMaxOrder);
+  if (totalError) {
+    return { error: totalError, overrides: null };
   }
   return { error: null, overrides };
 }
@@ -1291,11 +1306,10 @@ function createDispatchNotifications(reqRow, shipmentCode, shipmentId, boxesLabe
   });
 }
 
-function packAndDispatch(req, res) {
-  const user = req.user;
-  const id = Number(req.params.id);
+function resolvePackableRequisition(user, rawId) {
+  const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID pesanan tidak valid.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'ID pesanan tidak valid.'], reqRow: null };
   }
   const reqRow = db
     .prepare(`
@@ -1308,46 +1322,93 @@ function packAndDispatch(req, res) {
     .get(id);
 
   if (!reqRow) {
-    return sendError(res, 404, 'ERR_NOT_FOUND', 'Pesanan vaksin tidak ditemukan.');
+    return { error: [404, 'ERR_NOT_FOUND', 'Pesanan vaksin tidak ditemukan.'], reqRow: null };
   }
   if (user.role === 'gudang' && reqRow.warehouse_id !== user.warehouse_id) {
-    return sendError(res, 403, 'ERR_FORBIDDEN_SCOPE', 'Anda tidak memiliki akses untuk mengemas pesanan gudang wilayah lain.');
+    return {
+      error: [403, 'ERR_FORBIDDEN_SCOPE', 'Anda tidak memiliki akses untuk mengemas pesanan gudang wilayah lain.'],
+      reqRow: null
+    };
   }
   if (reqRow.status !== 'disetujui_dinkes') {
-    return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Hanya pesanan berstatus Disetujui Dinas yang dapat dikemas dan dikirim.');
+    return {
+      error: [422, 'ERR_DOMAIN_VALIDATION', 'Hanya pesanan berstatus Disetujui Dinas yang dapat dikemas dan dikirim.'],
+      reqRow: null
+    };
   }
+  return { error: null, reqRow };
+}
 
-  const body = req.body || {};
-  const courierName = typeof body.courier_name === 'string' ? body.courier_name.trim() : '';
-  const vehiclePlate = typeof body.vehicle_plate === 'string' ? body.vehicle_plate.trim().toUpperCase() : '';
-  const driverPhone = typeof body.driver_phone === 'string' ? body.driver_phone.trim() : '';
-  const etaDate = typeof body.eta_date === 'string' ? body.eta_date.trim() : '';
-  const rawNoteNo = typeof body.delivery_note_number === 'string' ? body.delivery_note_number.trim().toUpperCase() : '';
+function trimBodyField(body, key, uppercase = false) {
+  if (typeof body[key] !== 'string') return '';
+  const trimmed = body[key].trim();
+  return uppercase ? trimmed.toUpperCase() : trimmed;
+}
 
-  const todayIso = getLocalTodayIso();
+function hasScheduledEtaMatch(requisitionId, etaDate) {
+  return Boolean(
+    db.prepare("SELECT 1 FROM shipments WHERE requisition_id = ? AND status = 'siap_kirim' AND eta_date = ? LIMIT 1")
+      .get(requisitionId, etaDate)
+  );
+}
+
+function parseAndValidatePackDispatchInput(reqRow, rawBody, todayIso) {
+  const body = rawBody ?? {};
+  const courierName = trimBodyField(body, 'courier_name');
+  const vehiclePlate = trimBodyField(body, 'vehicle_plate', true);
+  const driverPhone = trimBodyField(body, 'driver_phone');
+  const etaDate = trimBodyField(body, 'eta_date');
+  const rawNoteNo = trimBodyField(body, 'delivery_note_number', true);
+
   if (!Array.isArray(body.box_allocations) || body.box_allocations.length === 0) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Daftar kotak pendingin dan isi vaksin wajib ditentukan.');
+    return { error: [400, 'ERR_BAD_REQUEST', 'Daftar kotak pendingin dan isi vaksin wajib ditentukan.'], data: null };
   }
   if (!courierName || !vehiclePlate || !driverPhone || !isValidCalendarDate(etaDate)) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba yang valid (YYYY-MM-DD).'
-    );
+    return {
+      error: [
+        400,
+        'ERR_BAD_REQUEST',
+        'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba yang valid (YYYY-MM-DD).'
+      ],
+      data: null
+    };
   }
   if (courierName.length > 120 || vehiclePlate.length > 32 || !isValidIndonesianPhone(driverPhone, 7)) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Format nama pengantar, pelat kendaraan, atau nomor telepon pengantar tidak valid.');
+    return {
+      error: [400, 'ERR_BAD_REQUEST', 'Format nama pengantar, pelat kendaraan, atau nomor telepon pengantar tidak valid.'],
+      data: null
+    };
   }
-  if (etaDate < todayIso) {
-    const hasMatchingScheduledEta = Boolean(
-      db.prepare("SELECT 1 FROM shipments WHERE requisition_id = ? AND status = 'siap_kirim' AND eta_date = ? LIMIT 1")
-        .get(reqRow.id, etaDate)
-    );
-    if (!hasMatchingScheduledEta) {
-      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Perkiraan tanggal tiba tidak boleh sebelum hari ini.');
+  if (etaDate < todayIso && !hasScheduledEtaMatch(reqRow.id, etaDate)) {
+    return { error: [400, 'ERR_BAD_REQUEST', 'Perkiraan tanggal tiba tidak boleh sebelum hari ini.'], data: null };
+  }
+
+  return {
+    error: null,
+    data: {
+      boxAllocations: body.box_allocations,
+      courierName,
+      vehiclePlate,
+      driverPhone,
+      etaDate,
+      rawNoteNo
     }
+  };
+}
+
+function packAndDispatch(req, res) {
+  const user = req.user;
+  const { error: reqErr, reqRow } = resolvePackableRequisition(user, req.params.id);
+  if (reqErr) {
+    return sendError(res, ...reqErr);
   }
+
+  const todayIso = getLocalTodayIso();
+  const { error: inputErr, data: input } = parseAndValidatePackDispatchInput(reqRow, req.body, todayIso);
+  if (inputErr) {
+    return sendError(res, ...inputErr);
+  }
+  const { boxAllocations, courierName, vehiclePlate, driverPhone, etaDate, rawNoteNo } = input;
 
   let shipmentResult;
   let createdNotifs = [];
@@ -1373,7 +1434,7 @@ function packAndDispatch(req, res) {
       totalAllocatedPerReqItem,
       totalAllocatedPerBatch,
       usedBatchIdsByVaccine
-    } = buildVerifiedBoxPacks(body.box_allocations, reqRow, reqItemMap, todayIso);
+    } = buildVerifiedBoxPacks(boxAllocations, reqRow, reqItemMap, todayIso);
 
     assertExactReqItemAllocations(reqItems, totalAllocatedPerReqItem);
     assertBatchStockSufficient(totalAllocatedPerBatch);

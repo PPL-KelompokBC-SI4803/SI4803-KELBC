@@ -1,6 +1,6 @@
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const { getRuntimeSecret } = require('../backend/config/runtimeSecrets');
 const { attachGracefulShutdown } = require('../scripts/serverLifecycle');
 

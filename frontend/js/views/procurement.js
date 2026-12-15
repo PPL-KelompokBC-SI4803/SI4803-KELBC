@@ -683,6 +683,71 @@ function evaluatePoDispatchCompatibility(poItems, boxSel, readyBoxes = []) {
   return { hasConflict, boxOverflows, anyIncompatiblePair, groupCount: groups.size };
 }
 
+function parseSinglePoDispatchItem(item, todayIso, altCodeSuffix) {
+  const itemBoxChoice = document.querySelector(`.po-disp-item-box[data-vax-id="${item.vaccine_id}"]`)?.value ?? '__default__';
+  const batchCode = document.querySelector(`.po-disp-batch[data-vax-id="${item.vaccine_id}"]`)?.value.trim() ?? '';
+  const expiryDate = document.querySelector(`.po-disp-exp[data-vax-id="${item.vaccine_id}"]`)?.value ?? '';
+  const qty = parseStrictIntInput(document.querySelector(`.po-disp-qty[data-vax-id="${item.vaccine_id}"]`)?.value);
+  if (!batchCode) {
+    showToast('Batch Wajib Diisi', `Nomor batch untuk ${item.vaccine_name} wajib diisi.`, 'peringatan');
+    return null;
+  }
+  if (!expiryDate || expiryDate <= todayIso) {
+    showToast('Kedaluwarsa Tidak Valid', `Tanggal kedaluwarsa ${item.vaccine_name} harus setelah hari ini.`, 'peringatan');
+    return null;
+  }
+  if (!Number.isInteger(qty) || qty !== Number(item.requested_doses)) {
+    showToast(
+      'Jumlah Dosis Tidak Sesuai',
+      `Jumlah dikirim untuk ${item.vaccine_name} wajib bilangan bulat tepat ${formatDoses(item.requested_doses)}.`,
+      'peringatan'
+    );
+    return null;
+  }
+  const entry = {
+    vaccine_id: item.vaccine_id,
+    batch_code: batchCode,
+    expiry_date: expiryDate,
+    quantity_doses: qty
+  };
+  if (itemBoxChoice === '__new_alt__') {
+    entry.box_code = `BOX-MFG-F${altCodeSuffix}`;
+    entry.box_label = 'Kotak Transit Beku Pabrik';
+  } else if (itemBoxChoice && itemBoxChoice !== '__default__') {
+    entry.box_id = Number(itemBoxChoice);
+  }
+  return entry;
+}
+
+function collectPoDispatchItems(poItems, todayIso, altCodeSuffix) {
+  const items = [];
+  for (const item of poItems ?? []) {
+    const entry = parseSinglePoDispatchItem(item, todayIso, altCodeSuffix);
+    if (!entry) return null;
+    items.push(entry);
+  }
+  return items;
+}
+
+function buildPoDispatchPayload(boxSel, etaDate, items) {
+  const boxChoice = boxSel?.value;
+  const isNewBox = boxChoice === '__new__';
+  const etaTime = document.getElementById('poDispEtaTime')?.value.trim() ?? '';
+  const sjNumber = document.getElementById('poDispSjInput')?.value.trim() ?? '';
+  return {
+    box_id: boxChoice && !isNewBox ? Number(boxChoice) : undefined,
+    box_code: isNewBox ? document.getElementById('poNewBoxCode')?.value.trim() : undefined,
+    box_label: isNewBox ? document.getElementById('poNewBoxLabel')?.value.trim() : undefined,
+    delivery_note_number: sjNumber || undefined,
+    courier_name: document.getElementById('poDispCourier')?.value.trim(),
+    vehicle_plate: document.getElementById('poDispPlate')?.value.trim(),
+    driver_phone: document.getElementById('poDispPhone')?.value.trim(),
+    eta_date: etaDate,
+    eta_time: etaTime || undefined,
+    items
+  };
+}
+
 function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
   if (typeof existingShipments === 'function') {
     refreshFn = existingShipments;
@@ -910,70 +975,22 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
       document.getElementById('poDispSubmitBtn')?.addEventListener('click', async () => {
         const altCodeSuffix = `${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 90 + 10)}`;
         const todayIso = getTodayIso();
-        const items = [];
-        for (const i of po.items || []) {
-          const itemBoxSel = document.querySelector(`.po-disp-item-box[data-vax-id="${i.vaccine_id}"]`);
-          const itemBoxChoice = itemBoxSel ? itemBoxSel.value : '__default__';
-          const batchCode = document.querySelector(`.po-disp-batch[data-vax-id="${i.vaccine_id}"]`)?.value.trim() || '';
-          const expiryDate = document.querySelector(`.po-disp-exp[data-vax-id="${i.vaccine_id}"]`)?.value || '';
-          const qty = parseStrictIntInput(document.querySelector(`.po-disp-qty[data-vax-id="${i.vaccine_id}"]`)?.value);
-          if (!batchCode) {
-            showToast('Batch Wajib Diisi', `Nomor batch untuk ${i.vaccine_name} wajib diisi.`, 'peringatan');
-            return;
-          }
-          if (!expiryDate || expiryDate <= todayIso) {
-            showToast('Kedaluwarsa Tidak Valid', `Tanggal kedaluwarsa ${i.vaccine_name} harus setelah hari ini.`, 'peringatan');
-            return;
-          }
-          if (!Number.isInteger(qty) || qty !== Number(i.requested_doses)) {
-            showToast(
-              'Jumlah Dosis Tidak Sesuai',
-              `Jumlah dikirim untuk ${i.vaccine_name} wajib bilangan bulat tepat ${formatDoses(i.requested_doses)}.`,
-              'peringatan'
-            );
-            return;
-          }
-          const entry = {
-            vaccine_id: i.vaccine_id,
-            batch_code: batchCode,
-            expiry_date: expiryDate,
-            quantity_doses: qty
-          };
-          if (itemBoxChoice === '__new_alt__') {
-            entry.box_code = `BOX-MFG-F${altCodeSuffix}`;
-            entry.box_label = 'Kotak Transit Beku Pabrik';
-          } else if (itemBoxChoice && itemBoxChoice !== '__default__') {
-            entry.box_id = Number(itemBoxChoice);
-          }
-          items.push(entry);
-        }
+        const poItems = po.items ?? [];
+        const items = collectPoDispatchItems(poItems, todayIso, altCodeSuffix);
+        if (!items) return;
 
-        const etaDate = document.getElementById('poDispEta')?.value || '';
+        const etaDate = document.getElementById('poDispEta')?.value ?? '';
         if (!etaDate || etaDate < todayIso) {
           showToast('Tanggal Tiba Tidak Valid', 'Perkiraan tanggal tiba tidak boleh sebelum hari ini.', 'peringatan');
           return;
         }
-        const { boxOverflows } = evaluatePoDispatchCompatibility(po.items || [], boxSel, readyBoxes);
+        const { boxOverflows } = evaluatePoDispatchCompatibility(poItems, boxSel, readyBoxes);
         if (boxOverflows.length > 0) {
           showToast('Melebihi Kapasitas Kotak', `Muatan melebihi kapasitas maksimal kotak pada ${boxOverflows.join(', ')}.`, 'peringatan');
           return;
         }
 
-        const boxChoice = boxSel?.value;
-        const etaTime = document.getElementById('poDispEtaTime')?.value.trim() || '';
-        const payload = {
-          box_id: boxChoice && boxChoice !== '__new__' ? Number(boxChoice) : undefined,
-          box_code: boxChoice === '__new__' ? document.getElementById('poNewBoxCode')?.value.trim() : undefined,
-          box_label: boxChoice === '__new__' ? document.getElementById('poNewBoxLabel')?.value.trim() : undefined,
-          delivery_note_number: document.getElementById('poDispSjInput')?.value.trim() || undefined,
-          courier_name: document.getElementById('poDispCourier')?.value.trim(),
-          vehicle_plate: document.getElementById('poDispPlate')?.value.trim(),
-          driver_phone: document.getElementById('poDispPhone')?.value.trim(),
-          eta_date: etaDate,
-          eta_time: etaTime || undefined,
-          items
-        };
-
+        const payload = buildPoDispatchPayload(boxSel, etaDate, items);
         const btn = document.getElementById('poDispSubmitBtn');
         btn.disabled = true;
         try {

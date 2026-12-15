@@ -1,5 +1,5 @@
-const path = require('path');
-const fs = require('fs');
+const path = require('node:path');
+const fs = require('node:fs');
 
 const DEFAULT_DB_PATH = path.resolve(__dirname, '../db/vaxchain.sqlite');
 const DB_PATH = process.env.VAXCHAIN_DB_PATH
@@ -111,8 +111,8 @@ function isLegacyOrIncompleteSchema() {
 
   // Ensure batches has warehouse_id column
   try {
-    const batchCols = db.prepare('PRAGMA table_info(batches)').all().map((c) => c.name);
-    if (!batchCols.includes('warehouse_id') || !batchCols.includes('vaccine_id')) {
+    const batchCols = new Set(db.prepare('PRAGMA table_info(batches)').all().map((c) => c.name));
+    if (!batchCols.has('warehouse_id') || !batchCols.has('vaccine_id')) {
       return true;
     }
   } catch {
@@ -525,45 +525,55 @@ function addBastSignatureColumns() {
 }
 
 function ensurePbi11Columns() {
-  const requisitionColumns = db.prepare('PRAGMA table_info(requisitions)').all().map((column) => column.name);
-  if (!requisitionColumns.includes('requester_name')) {
+  const requisitionColumns = new Set(
+    db.prepare('PRAGMA table_info(requisitions)').all().map((column) => column.name)
+  );
+  if (!requisitionColumns.has('requester_name')) {
     db.exec('ALTER TABLE requisitions ADD COLUMN requester_name VARCHAR(150)');
   }
-  if (!requisitionColumns.includes('requester_phone')) {
+  if (!requisitionColumns.has('requester_phone')) {
     db.exec('ALTER TABLE requisitions ADD COLUMN requester_phone VARCHAR(32)');
   }
-  if (!requisitionColumns.includes('needed_date')) {
+  if (!requisitionColumns.has('needed_date')) {
     db.exec('ALTER TABLE requisitions ADD COLUMN needed_date DATE');
   }
 
-  const requisitionItemColumns = db.prepare('PRAGMA table_info(requisition_items)').all().map((column) => column.name);
-  if (!requisitionItemColumns.includes('physical_stock_doses')) {
+  const requisitionItemColumns = new Set(
+    db.prepare('PRAGMA table_info(requisition_items)').all().map((column) => column.name)
+  );
+  if (!requisitionItemColumns.has('physical_stock_doses')) {
     db.exec('ALTER TABLE requisition_items ADD COLUMN physical_stock_doses INTEGER NOT NULL DEFAULT 0');
   }
-  if (!requisitionItemColumns.includes('need_reason')) {
+  if (!requisitionItemColumns.has('need_reason')) {
     db.exec('ALTER TABLE requisition_items ADD COLUMN need_reason VARCHAR(32)');
   }
 }
 
 function ensurePbi17Columns() {
-  const poColumns = db.prepare('PRAGMA table_info(purchase_orders)').all().map((column) => column.name);
-  if (!poColumns.includes('target_fulfillment_date')) {
+  const poColumns = new Set(
+    db.prepare('PRAGMA table_info(purchase_orders)').all().map((column) => column.name)
+  );
+  if (!poColumns.has('target_fulfillment_date')) {
     db.exec('ALTER TABLE purchase_orders ADD COLUMN target_fulfillment_date TEXT');
   }
-  if (!poColumns.includes('demand_summary_json')) {
+  if (!poColumns.has('demand_summary_json')) {
     db.exec('ALTER TABLE purchase_orders ADD COLUMN demand_summary_json TEXT');
   }
 }
 
 function ensurePbi18Columns() {
-  const shipmentColumns = db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name);
-  if (!shipmentColumns.includes('eta_time')) {
+  const shipmentColumns = new Set(
+    db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name)
+  );
+  if (!shipmentColumns.has('eta_time')) {
     db.exec('ALTER TABLE shipments ADD COLUMN eta_time TEXT');
   }
 }
 
 function ensurePbi13Columns() {
-  const shipmentColumns = db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name);
+  const shipmentColumns = new Set(
+    db.prepare('PRAGMA table_info(shipments)').all().map((column) => column.name)
+  );
   const missingCols = [
     ['fleet_vehicle_id', 'INTEGER REFERENCES fleet_vehicles(id)'],
     ['fleet_name', 'VARCHAR(120)'],
@@ -576,7 +586,7 @@ function ensurePbi13Columns() {
     ['schedule_notes', 'TEXT']
   ];
   for (const [colName, colType] of missingCols) {
-    if (!shipmentColumns.includes(colName)) {
+    if (!shipmentColumns.has(colName)) {
       db.exec(`ALTER TABLE shipments ADD COLUMN ${colName} ${colType}`);
     }
   }
