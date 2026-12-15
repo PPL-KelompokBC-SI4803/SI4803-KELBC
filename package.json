@@ -17,7 +17,9 @@
     "test:e2e": "node tests/e2e_simulator_alarms.test.js",
     "test:ui": "node tests/ui_audit_responsive_jargon.test.js",
     "test:shutdown": "node tests/dev_all_shutdown.test.js",
-    "test": "npm run test:api && npm run test:e2e && npm run test:ui && npm run test:shutdown"
+    "test:pbi8": "node tests/PBI8.test.js",
+    "test:pbi11": "node tests/PBI11.test.js",
+    "test": "npm run test:api && npm run test:e2e && npm run test:ui && npm run test:shutdown && npm run test:pbi8 && npm run test:pbi11"
   },
   "keywords": [
     "vaxchain",

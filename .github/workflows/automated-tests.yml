@@ -8,9 +8,10 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  pbi-8:
+    name: PBI 8 - Telemetri & Alarm
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -19,11 +20,32 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run automated tests
-        run: npm test
+      - name: Run PBI 8 automated test
+        run: npm run test:pbi8
+
+  pbi-11:
+    name: PBI 11 - Requisition
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run PBI 11 automated test
+        run: npm run test:pbi11

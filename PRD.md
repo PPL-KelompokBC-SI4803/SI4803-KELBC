@@ -819,4 +819,9 @@ Seluruh verifikasi otomatis berikut dijalankan terhadap codebase produksi (`pack
    - `node test_pbi3_inbound.js` & `node test_pbi14_gps.js`: regresi penerimaan inbound gudang, peta Jawa Timur, linimasa pengiriman, dan status `terlambat`.
    - `node .agents/scripts/check_memory_budget.mjs`: validasi integritas memori dan governance `.agents/`.
 
-Semua suite di atas dijalankan secara terintegrasi melalui `npm test`. GitHub Actions juga menjalankan `npm ci` dan `npm test` otomatis pada setiap push dan pull request.
+5. **Automated Test PBI 8 (`npm run test:pbi8`)**:
+   - Memverifikasi pencatatan suhu simulator, pembentukan alarm, persistensi log, dan notifikasi terarah tanpa kebocoran lintas wilayah.
+6. **Automated Test PBI 11 (`npm run test:pbi11`)**:
+   - Memverifikasi pengajuan requisition Puskesmas, validasi data, hak akses, serta alur persetujuan Dinkes.
+
+Semua suite di atas dijalankan secara terintegrasi melalui `npm test`. GitHub Actions menjalankan test PBI 8 dan PBI 11 sebagai job terpisah pada setiap push dan pull request dengan Node.js 22.
