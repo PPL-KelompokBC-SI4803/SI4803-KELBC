@@ -1,6 +1,82 @@
 const { db } = require('../config/database');
 const { AppError } = require('./errors');
 
+const BOX_CAPACITY_BY_CATEGORY = {
+  transit_puskesmas: { defaultDoses: 2000, maxDoses: 10000 },
+  transit_pabrik: { defaultDoses: 10000, maxDoses: 50000 },
+  penyimpanan_gudang: { defaultDoses: 50000, maxDoses: 200000 }
+};
+
+const FACILITY_ORDER_LIMITS = {
+  maxPerVaccineDoses: 2000,
+  defaultMaxOrderDoses: 5000,
+  maxPhysicalStockDoses: 100000
+};
+
+function getDefaultBoxCapacity(boxCategory) {
+  return BOX_CAPACITY_BY_CATEGORY[boxCategory]?.defaultDoses || 2000;
+}
+
+function parseStrictInt(rawVal) {
+  if (
+    rawVal === undefined ||
+    rawVal === null ||
+    typeof rawVal === 'boolean' ||
+    (typeof rawVal !== 'number' && typeof rawVal !== 'string') ||
+    String(rawVal).trim() === ''
+  ) {
+    return NaN;
+  }
+  const parsed = Number(rawVal);
+  return Number.isSafeInteger(parsed) ? parsed : NaN;
+}
+
+function parseStrictPositiveInt(rawVal) {
+  const parsed = parseStrictInt(rawVal);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : NaN;
+}
+
+function parseStrictNonNegativeInt(rawVal) {
+  const parsed = parseStrictInt(rawVal);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : NaN;
+}
+
+function isValidCalendarDate(dateString) {
+  if (typeof dateString !== 'string') return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateString);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    year >= 1 &&
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+function isValidIndonesianPhone(phone, minDigits = 8) {
+  if (typeof phone !== 'string') return false;
+  const trimmed = phone.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  return /^[0-9+\-\s]+$/.test(trimmed) && digits.length >= minDigits && digits.length <= 15;
+}
+
+function assertBoxCapacityNotExceeded(box, existingDoses, incomingDoses) {
+  const maxCapacity = Number(box?.max_capacity_doses || getDefaultBoxCapacity(box?.box_category));
+  const nextTotal = Number(existingDoses || 0) + Number(incomingDoses || 0);
+  if (nextTotal > maxCapacity) {
+    const remaining = Math.max(0, maxCapacity - Number(existingDoses || 0));
+    throw new AppError(
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Kapasitas kotak ${box.box_code} tidak mencukupi: maksimal ${maxCapacity.toLocaleString('id-ID')} dosis (sisa muatan ${remaining.toLocaleString('id-ID')} dosis, akan diisi ${Number(incomingDoses || 0).toLocaleString('id-ID')} dosis).`
+    );
+  }
+}
+
 /**
  * Returns local calendar date formatted as YYYY-MM-DD, optionally shifted by offsetDays.
  */
@@ -192,6 +268,8 @@ function hydrateBoxes(rawBoxes) {
     const shipment = box.active_shipment_id ? getShipmentStmt.get(box.active_shipment_id) : null;
 
     const totalDoses = activeItemsOnly.reduce((sum, item) => sum + item.quantity_doses, 0);
+    const maxCapacityDoses = Number(box.max_capacity_doses || getDefaultBoxCapacity(box.box_category));
+    const remainingCapacityDoses = Math.max(0, maxCapacityDoses - totalDoses);
     const routeText = buildRouteDisplay(
       box,
       shipment,
@@ -205,6 +283,8 @@ function hydrateBoxes(rawBoxes) {
       items: activeItemsOnly,
       all_items: items,
       total_doses: totalDoses,
+      max_capacity_doses: maxCapacityDoses,
+      remaining_capacity_doses: remainingCapacityDoses,
       vaccine_count: new Set(activeItemsOnly.map((i) => i.vaccine_id)).size,
       active_alarm: activeAlarm,
       active_shipment: shipment,
@@ -281,6 +361,14 @@ function parseArrivalTempPayload(body = {}) {
 }
 
 module.exports = {
+  BOX_CAPACITY_BY_CATEGORY,
+  FACILITY_ORDER_LIMITS,
+  getDefaultBoxCapacity,
+  parseStrictPositiveInt,
+  parseStrictNonNegativeInt,
+  isValidCalendarDate,
+  isValidIndonesianPhone,
+  assertBoxCapacityNotExceeded,
   computeSafeRange,
   getActiveBoxItems,
   getQuarantinedBoxItems,

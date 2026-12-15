@@ -114,11 +114,11 @@ function seedDatabase({ reset = false } = {}) {
       }
     ];
     const insertFacility = db.prepare(`
-      INSERT INTO facilities (id, code, name, region_id, default_warehouse_id, address, phone)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO facilities (id, code, name, region_id, default_warehouse_id, address, phone, max_order_doses)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const f of facilities) {
-      insertFacility.run(f.id, f.code, f.name, f.region_id, f.default_warehouse_id, f.address, f.phone);
+      insertFacility.run(f.id, f.code, f.name, f.region_id, f.default_warehouse_id, f.address, f.phone, 5000);
     }
 
     // 5. Manufacturers
@@ -609,19 +609,19 @@ function seedDatabase({ reset = false } = {}) {
       INSERT INTO cold_boxes (
         id, box_code, label, box_category, custody_type, region_id,
         warehouse_id, facility_id, manufacturer_id, active_shipment_id,
-        current_temp_c, min_safe_temp_c, max_safe_temp_c, health_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        current_temp_c, min_safe_temp_c, max_safe_temp_c, max_capacity_doses, health_status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    insertColdBox.run(1, 'BOX-SBY-01', 'Kotak Pendingin Surabaya 01', 'transit_puskesmas', 'warehouse', 2, 1, null, null, null, 4.2, 2.0, 8.0, 'normal');
-    insertColdBox.run(2, 'BOX-SBY-02', 'Kotak Pendingin Surabaya 02', 'transit_puskesmas', 'warehouse', 2, 1, null, null, null, 4.5, 2.0, 8.0, 'normal');
-    insertColdBox.run(3, 'BOX-SBY-03', 'Lemari Pendingin Utama Surabaya', 'penyimpanan_gudang', 'warehouse', 2, 1, null, null, null, 4.1, 2.0, 8.0, 'normal');
-    insertColdBox.run(4, 'BOX-MLG-01', 'Kotak Pendingin Malang 01', 'transit_puskesmas', 'in_transit', 3, 2, 3, null, 1, 4.3, 2.0, 8.0, 'normal');
-    insertColdBox.run(5, 'BOX-MLG-02', 'Kotak Pendingin Malang 02', 'transit_puskesmas', 'warehouse', 3, 2, null, null, null, 4.6, 2.0, 8.0, 'normal');
-    insertColdBox.run(6, 'BOX-JBR-01', 'Kotak Pendingin Jember 01', 'transit_puskesmas', 'warehouse', 4, 3, null, null, null, 4.4, 2.0, 8.0, 'normal');
-    insertColdBox.run(7, 'BOX-MFG-01', 'Kotak Transit Bio Farma 01', 'transit_pabrik', 'manufacturer', 1, null, null, 1, null, 4.0, 2.0, 8.0, 'normal');
-    insertColdBox.run(8, 'BOX-MFG-02', 'Kotak Transit Kimia Farma 01', 'transit_pabrik', 'manufacturer', 1, null, null, 2, null, 4.2, 2.0, 8.0, 'normal');
-    insertColdBox.run(9, 'BOX-SBY-04', 'Kotak Pendingin Surabaya 04', 'transit_puskesmas', 'warehouse', 2, 1, null, null, null, 4.3, 2.0, 8.0, 'normal');
+    insertColdBox.run(1, 'BOX-SBY-01', 'Kotak Pendingin Surabaya 01', 'transit_puskesmas', 'warehouse', 2, 1, null, null, null, 4.2, 2.0, 8.0, 2000, 'normal');
+    insertColdBox.run(2, 'BOX-SBY-02', 'Kotak Pendingin Surabaya 02', 'transit_puskesmas', 'warehouse', 2, 1, null, null, null, 4.5, 2.0, 8.0, 2000, 'normal');
+    insertColdBox.run(3, 'BOX-SBY-03', 'Lemari Pendingin Utama Surabaya', 'penyimpanan_gudang', 'warehouse', 2, 1, null, null, null, 4.1, 2.0, 8.0, 50000, 'normal');
+    insertColdBox.run(4, 'BOX-MLG-01', 'Kotak Pendingin Malang 01', 'transit_puskesmas', 'in_transit', 3, 2, 3, null, 1, 4.3, 2.0, 8.0, 2000, 'normal');
+    insertColdBox.run(5, 'BOX-MLG-02', 'Kotak Pendingin Malang 02', 'transit_puskesmas', 'warehouse', 3, 2, null, null, null, 4.6, 2.0, 8.0, 2000, 'normal');
+    insertColdBox.run(6, 'BOX-JBR-01', 'Kotak Pendingin Jember 01', 'transit_puskesmas', 'warehouse', 4, 3, null, null, null, 4.4, 2.0, 8.0, 2000, 'normal');
+    insertColdBox.run(7, 'BOX-MFG-01', 'Kotak Transit Bio Farma 01', 'transit_pabrik', 'manufacturer', 1, null, null, 1, null, 4.0, 2.0, 8.0, 10000, 'normal');
+    insertColdBox.run(8, 'BOX-MFG-02', 'Kotak Transit Kimia Farma 01', 'transit_pabrik', 'manufacturer', 1, null, null, 2, null, 4.2, 2.0, 8.0, 10000, 'normal');
+    insertColdBox.run(9, 'BOX-SBY-04', 'Kotak Pendingin Surabaya 04', 'transit_puskesmas', 'warehouse', 2, 1, null, null, null, 4.3, 2.0, 8.0, 2000, 'normal');
 
     // 13. Box Items (Demonstrating multiple vaccines inside a single cold box)
     const insertBoxItem = db.prepare(`

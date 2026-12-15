@@ -8,6 +8,7 @@ const {
   emitCreatedNotifications,
   getApprovedUserIdsByFilter
 } = require('../services/notificationService');
+const { parseStrictPositiveInt } = require('../services/boxService');
 
 function login(req, res) {
   const body = req.body || {};
@@ -106,7 +107,7 @@ function resolveRequestedFacilityNote(body) {
 }
 
 function validateRegistrationFields(payload, res) {
-  const { name, email, password, confirmPassword, role, regionId } = payload;
+  const { name, email, password, confirmPassword, role, regionId, requestedNote } = payload;
 
   if (!name || !email || !password || !confirmPassword || !role) {
     sendError(
@@ -118,13 +119,28 @@ function validateRegistrationFields(payload, res) {
     return false;
   }
 
+  if (name.length > 120 || email.length > 120 || requestedNote.length > 200) {
+    sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Panjang nama, email (maks. 120 karakter), atau catatan instansi (maks. 200 karakter) melebihi batas.'
+    );
+    return false;
+  }
+
   if (!isValidEmailFormat(email)) {
     sendError(res, 400, 'ERR_BAD_REQUEST', 'Format alamat email tidak valid.');
     return false;
   }
 
-  if (password.length < 6) {
-    sendError(res, 400, 'ERR_BAD_REQUEST', 'Kata sandi minimal harus terdiri dari 6 karakter.');
+  if (!password.trim() || password.length < 6) {
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Kata sandi minimal harus terdiri dari 6 karakter dan tidak boleh hanya spasi.');
+    return false;
+  }
+
+  if (Buffer.byteLength(password, 'utf8') > 72) {
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Kata sandi maksimal 72 karakter/byte.');
     return false;
   }
 
@@ -198,7 +214,7 @@ function register(req, res) {
     password: typeof body.password === 'string' ? body.password : '',
     confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
     role: typeof body.role === 'string' ? body.role.trim().toLowerCase() : '',
-    regionId: Number(body.region_id),
+    regionId: parseStrictPositiveInt(body.region_id),
     requestedNote: resolveRequestedFacilityNote(body)
   };
 

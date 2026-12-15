@@ -1,6 +1,13 @@
 import { apiRequest } from '../api.js';
 import { state } from '../state.js';
-import { escapeHtml, formatDoses, formatDateTimeId, formatDateId, REQUISITION_STATUS_MAP } from '../copy.js';
+import {
+  escapeHtml,
+  formatDoses,
+  formatDateTimeId,
+  formatDateId,
+  parseStrictIntInput,
+  REQUISITION_STATUS_MAP
+} from '../copy.js';
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 import { openShipmentScheduleModal } from '../components/shipmentScheduleModal.js';
@@ -216,7 +223,7 @@ function openReviewModal(order, onDone) {
                   <td>${formatDoses(item.requested_doses)}</td>
                   <td>
                     ${isPending
-                      ? `<input type="number" class="form-control approved-dose-input" data-item-id="${item.id}" min="1" value="${item.requested_doses}" />`
+                      ? `<input type="number" class="form-control approved-dose-input" data-item-id="${item.id}" data-requested="${item.requested_doses}" min="1" max="${Math.min(2000, item.requested_doses)}" step="1" value="${Math.min(2000, item.requested_doses)}" />`
                       : formatDoses(item.approved_doses || item.requested_doses)
                     }
                   </td>
@@ -239,10 +246,31 @@ function openReviewModal(order, onDone) {
       document.getElementById('modalCloseOkBtn')?.addEventListener('click', closeModal);
 
       document.getElementById('modalApproveOrderBtn')?.addEventListener('click', async () => {
-        const approvedItems = Array.from(document.querySelectorAll('.approved-dose-input')).map((el) => ({
-          item_id: Number(el.dataset.itemId),
-          approved_doses: parseInt(el.value, 10)
-        }));
+        const inputs = Array.from(document.querySelectorAll('.approved-dose-input'));
+        const approvedItems = [];
+        let totalApproved = 0;
+        for (const el of inputs) {
+          const requestedDoses = Number(el.dataset.requested || 0);
+          const approvedDoses = parseStrictIntInput(el.value);
+          if (!Number.isInteger(approvedDoses) || approvedDoses <= 0) {
+            showToast('Jumlah Tidak Valid', 'Jumlah dosis disetujui harus bilangan bulat lebih dari 0.', 'peringatan');
+            return;
+          }
+          if (approvedDoses > requestedDoses || approvedDoses > 2000) {
+            showToast(
+              'Melebihi Batas Persetujuan',
+              `Jumlah disetujui maksimal ${formatDoses(Math.min(2000, requestedDoses))} sesuai permintaan Puskesmas.`,
+              'peringatan'
+            );
+            return;
+          }
+          totalApproved += approvedDoses;
+          approvedItems.push({ item_id: Number(el.dataset.itemId), approved_doses: approvedDoses });
+        }
+        if (totalApproved > 5000) {
+          showToast('Melebihi Batas Pesanan', 'Total dosis disetujui maksimal 5.000 dosis per pesanan.', 'peringatan');
+          return;
+        }
         const btn = document.getElementById('modalApproveOrderBtn');
         btn.disabled = true;
         btn.textContent = 'Menyimpan Persetujuan...';

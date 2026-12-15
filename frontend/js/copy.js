@@ -28,11 +28,23 @@ export function formatDateId(dateStr) {
 }
 
 export function getTodayIso() {
+  return getOffsetIsoDate(0);
+}
+
+export function getOffsetIsoDate(offsetDays = 0) {
   const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+export function parseStrictIntInput(rawVal) {
+  const trimmed = String(rawVal ?? '').trim();
+  if (!trimmed) return NaN;
+  const num = Number(trimmed);
+  return Number.isSafeInteger(num) ? num : NaN;
 }
 
 export function formatDateTimeId(dateStr) {

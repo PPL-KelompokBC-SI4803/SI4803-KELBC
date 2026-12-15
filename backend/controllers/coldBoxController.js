@@ -2,6 +2,9 @@ const { db } = require('../config/database');
 const { AppError, sendSuccess, sendError } = require('../services/errors');
 const { canAccessBox } = require('../services/scopeService');
 const {
+  BOX_CAPACITY_BY_CATEGORY,
+  parseStrictPositiveInt,
+  assertBoxCapacityNotExceeded,
   computeSafeRange,
   getActiveBoxItems,
   getQuarantinedBoxItems,
@@ -168,6 +171,25 @@ function resolveBoxOwnership(user, body, boxCategory) {
   return { warehouseId: null, manufacturerId: null, regionId: user.region_id || 1, custodyType: 'warehouse' };
 }
 
+function resolveBoxMaxCapacity(rawCapacity, boxCategory) {
+  const limits = BOX_CAPACITY_BY_CATEGORY[boxCategory] || BOX_CAPACITY_BY_CATEGORY.transit_puskesmas;
+  if (rawCapacity === undefined || rawCapacity === null || rawCapacity === '') {
+    return { error: null, maxCapacity: limits.defaultDoses };
+  }
+  const parsed = parseStrictPositiveInt(rawCapacity);
+  if (!Number.isInteger(parsed) || parsed > limits.maxDoses) {
+    return {
+      error: [
+        400,
+        'ERR_BAD_REQUEST',
+        `Kapasitas maksimal kotak harus bilangan bulat antara 1 s.d. ${limits.maxDoses.toLocaleString('id-ID')} dosis.`
+      ],
+      maxCapacity: null
+    };
+  }
+  return { error: null, maxCapacity: parsed };
+}
+
 function createColdBox(req, res) {
   const user = req.user;
   const body = req.body || {};
@@ -179,9 +201,22 @@ function createColdBox(req, res) {
   if (!boxCode || !label) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Kode kotak dan nama label wajib diisi.');
   }
+  if (!/^[A-Z0-9-]{3,40}$/.test(boxCode) || label.length < 3 || label.length > 120) {
+    return sendError(
+      res,
+      400,
+      'ERR_BAD_REQUEST',
+      'Kode kotak (3–40 huruf/angka/tanda hubung) dan label (3–120 karakter) harus valid.'
+    );
+  }
 
   if (!['transit_pabrik', 'transit_puskesmas', 'penyimpanan_gudang'].includes(boxCategory)) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Kategori kotak pendingin tidak valid.');
+  }
+
+  const { error: capError, maxCapacity } = resolveBoxMaxCapacity(body.max_capacity_doses, boxCategory);
+  if (capError) {
+    return sendError(res, ...capError);
   }
 
   const ownership = resolveBoxOwnership(user, body, boxCategory);
@@ -200,10 +235,10 @@ function createColdBox(req, res) {
       INSERT INTO cold_boxes (
         box_code, label, box_category, custody_type, region_id,
         warehouse_id, facility_id, manufacturer_id, active_shipment_id,
-        current_temp_c, min_safe_temp_c, max_safe_temp_c, health_status
-      ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, 4.5, 2.0, 8.0, 'normal')
+        current_temp_c, min_safe_temp_c, max_safe_temp_c, max_capacity_doses, health_status
+      ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, 4.5, 2.0, 8.0, ?, 'normal')
     `)
-    .run(boxCode, label, boxCategory, custodyType, regionId, warehouseId, manufacturerId);
+    .run(boxCode, label, boxCategory, custodyType, regionId, warehouseId, manufacturerId, maxCapacity);
 
   const created = getBoxWithMetaByIdOrCode(info.lastInsertRowid);
   const [hydrated] = hydrateBoxes([created]);
@@ -328,19 +363,14 @@ function getBreachType(temperature, minSafe, maxSafe) {
 }
 
 function parseAndValidatePackItem(rawItem, box, user, todayIso) {
-  if (
-    !rawItem ||
-    typeof rawItem !== 'object' ||
-    typeof rawItem.batch_id === 'boolean' ||
-    typeof rawItem.quantity_doses === 'boolean'
-  ) {
+  if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
     throw new AppError(400, 'ERR_BAD_REQUEST', 'Format item pengemasan kotak pendingin tidak valid.');
   }
-  const batchId = Number(rawItem.batch_id);
-  const qty = Number(rawItem.quantity_doses);
+  const batchId = parseStrictPositiveInt(rawItem.batch_id);
+  const qty = parseStrictPositiveInt(rawItem.quantity_doses);
 
-  if (!Number.isInteger(batchId) || batchId <= 0 || !Number.isInteger(qty) || qty <= 0) {
-    throw new AppError(400, 'ERR_BAD_REQUEST', 'Setiap item harus menyertakan batch dan jumlah dosis (> 0).');
+  if (!Number.isInteger(batchId) || !Number.isInteger(qty)) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Setiap item harus menyertakan batch dan jumlah dosis bulat (> 0).');
   }
 
   const batch = db
@@ -507,6 +537,9 @@ function packColdBox(req, res) {
     const stagedBatches = body.items.map((rawItem) => parseAndValidatePackItem(rawItem, box, user, todayIso));
 
     validatePackBatchTotals(stagedBatches);
+    const existingDoses = existingItems.reduce((sum, item) => sum + Number(item.quantity_doses || 0), 0);
+    const incomingDoses = stagedBatches.reduce((sum, entry) => sum + entry.qty, 0);
+    assertBoxCapacityNotExceeded(box, existingDoses, incomingDoses);
     validateVaccinesCompatibility(
       existingItems,
       stagedBatches.map((s) => s.batch)
