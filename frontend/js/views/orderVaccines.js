@@ -7,8 +7,18 @@ import {
   formatDateTimeId,
   formatDateId,
   getTodayIso,
+  parseStrictIntInput,
   REQUISITION_STATUS_MAP
 } from '../copy.js';
+
+const MAX_VACCINE_ORDER_DOSES = 2000;
+const DEFAULT_MAX_ORDER_DOSES = 5000;
+const MAX_PHYSICAL_STOCK_DOSES = 100000;
+
+function getFacilityMaxOrderDoses() {
+  const facility = (state.catalog?.facilities || []).find((item) => item.id === state.user?.facility_id);
+  return Number(facility?.max_order_doses || DEFAULT_MAX_ORDER_DOSES);
+}
 import { openModal, closeModal } from '../components/modal.js';
 import { showToast } from '../components/toast.js';
 import {
@@ -108,6 +118,7 @@ export async function renderOrderVaccinesView(container) {
 
 function renderCatalogAndCart(host, vaccines, stockByVax, refreshFn) {
   const totalCartDoses = state.cart.reduce((s, item) => s + item.requested_doses, 0);
+  const maxOrderDoses = getFacilityMaxOrderDoses();
 
   host.innerHTML = `
     <div class="ecommerce-layout">
@@ -135,7 +146,8 @@ function renderCatalogAndCart(host, vaccines, stockByVax, refreshFn) {
                       <input
                         type="number"
                         min="1"
-                        step="50"
+                        max="${MAX_VACCINE_ORDER_DOSES}"
+                        step="1"
                         value="200"
                         id="qtyInput-${v.id}"
                         class="form-control"
@@ -175,9 +187,10 @@ function renderCatalogAndCart(host, vaccines, stockByVax, refreshFn) {
                 )
                 .join('')}
             </div>
-            <div style="font-weight:800;margin-bottom:12px;">Total Dipesan: ${formatDoses(totalCartDoses)}</div>
+            <div style="font-weight:800;margin-bottom:6px;">Total Dipesan: ${formatDoses(totalCartDoses)} / ${formatDoses(maxOrderDoses)}</div>
           `
         }
+        <div class="stat-hint" style="margin-bottom:12px;">Batas: maks. ${formatDoses(MAX_VACCINE_ORDER_DOSES)}/vaksin &amp; ${formatDoses(maxOrderDoses)} total/pesanan.</div>
 
         <div class="form-group" style="margin-bottom:12px;">
           <span class="form-label">Tingkat Kebutuhan</span>
@@ -218,14 +231,24 @@ function renderCatalogAndCart(host, vaccines, stockByVax, refreshFn) {
       const vaxId = Number(btn.dataset.vaxId);
       const vax = vaccines.find((v) => v.id === vaxId);
       const qtyEl = document.getElementById(`qtyInput-${vaxId}`);
-      const qty = parseInt(qtyEl?.value || '0', 10);
+      const qty = parseStrictIntInput(qtyEl?.value);
       if (!vax || !Number.isInteger(qty) || qty <= 0) {
-        showToast('Jumlah Tidak Valid', 'Masukkan jumlah dosis lebih dari 0.', 'peringatan');
+        showToast('Jumlah Tidak Valid', 'Masukkan jumlah dosis bilangan bulat lebih dari 0.', 'peringatan');
         return;
       }
       const existing = state.cart.find((c) => c.vaccine_id === vaxId);
+      const nextVaxTotal = (existing ? existing.requested_doses : 0) + qty;
+      if (nextVaxTotal > MAX_VACCINE_ORDER_DOSES) {
+        showToast('Melebihi Batas Vaksin', `Maksimal ${formatDoses(MAX_VACCINE_ORDER_DOSES)} untuk ${vax.name} dalam satu pesanan.`, 'peringatan');
+        return;
+      }
+      const currentTotal = state.cart.reduce((s, c) => s + c.requested_doses, 0);
+      if (currentTotal + qty > maxOrderDoses) {
+        showToast('Melebihi Batas Pesanan', `Total pesanan Puskesmas maksimal ${formatDoses(maxOrderDoses)}.`, 'peringatan');
+        return;
+      }
       if (existing) {
-        existing.requested_doses += qty;
+        existing.requested_doses = nextVaxTotal;
       } else {
         state.cart.push({ vaccine_id: vaxId, name: vax.name, requested_doses: qty });
       }
@@ -290,16 +313,17 @@ function validateRequisitionHeader({ officerName, phone, warehouseId, neededDate
   return '';
 }
 
-function parseRequisitionItemRows(rows) {
+function parseRequisitionItemRows(rows, maxOrderDoses = DEFAULT_MAX_ORDER_DOSES) {
   const items = [];
   const selectedVaccines = new Set();
+  let totalDoses = 0;
   for (const row of rows) {
     const vaccineRaw = row.querySelector('.requisition-vaccine').value.trim();
     const physicalStockRaw = row.querySelector('.requisition-physical-stock').value.trim();
     const dosesRaw = row.querySelector('.requisition-dose').value.trim();
-    const vaccineId = vaccineRaw === '' ? NaN : Number(vaccineRaw);
-    const physicalStock = physicalStockRaw === '' ? NaN : Number(physicalStockRaw);
-    const doses = dosesRaw === '' ? NaN : Number(dosesRaw);
+    const vaccineId = parseStrictIntInput(vaccineRaw);
+    const physicalStock = parseStrictIntInput(physicalStockRaw);
+    const doses = parseStrictIntInput(dosesRaw);
     const reason = row.querySelector('.requisition-reason').value;
 
     const isValidRow =
@@ -313,6 +337,18 @@ function parseRequisitionItemRows(rows) {
         error: 'Setiap item wajib memiliki vaksin, stok fisik 0 atau lebih, dosis lebih dari 0, dan alasan kebutuhan.'
       };
     }
+    if (physicalStock > MAX_PHYSICAL_STOCK_DOSES) {
+      return {
+        items: null,
+        error: `Sisa stok fisik maksimal ${MAX_PHYSICAL_STOCK_DOSES.toLocaleString('id-ID')} dosis.`
+      };
+    }
+    if (doses > MAX_VACCINE_ORDER_DOSES) {
+      return {
+        items: null,
+        error: `Jumlah diajukan per jenis vaksin maksimal ${formatDoses(MAX_VACCINE_ORDER_DOSES)}.`
+      };
+    }
     if (selectedVaccines.has(vaccineId)) {
       return {
         items: null,
@@ -320,12 +356,19 @@ function parseRequisitionItemRows(rows) {
       };
     }
     selectedVaccines.add(vaccineId);
+    totalDoses += doses;
     items.push({
       vaccine_id: vaccineId,
       requested_doses: doses,
       physical_stock_doses: physicalStock,
       need_reason: reason
     });
+  }
+  if (totalDoses > maxOrderDoses) {
+    return {
+      items: null,
+      error: `Total permohonan (${formatDoses(totalDoses)}) melebihi batas maksimal ${formatDoses(maxOrderDoses)} per pesanan.`
+    };
   }
   return { items, error: '' };
 }
@@ -345,6 +388,7 @@ function openRequisitionModal(vaccines, refreshFn) {
     facility?.default_warehouse_id ||
     warehouses[0]?.id;
 
+  const maxOrderDoses = getFacilityMaxOrderDoses();
   const vaccineOptions = vaccines
     .map((vaccine) => `<option value="${vaccine.id}">${escapeHtml(vaccine.name)}</option>`)
     .join('');
@@ -388,7 +432,7 @@ function openRequisitionModal(vaccines, refreshFn) {
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
             <div>
               <div class="form-label">Item Permintaan</div>
-              <div class="stat-hint">Tambahkan satu baris untuk setiap jenis vaksin.</div>
+              <div class="stat-hint">Tambahkan satu baris per jenis vaksin (maks. ${formatDoses(MAX_VACCINE_ORDER_DOSES)}/vaksin, total maks. ${formatDoses(maxOrderDoses)}).</div>
             </div>
             <button type="button" id="addRequisitionItemBtn" class="btn btn-secondary">+ Tambah Vaksin</button>
           </div>
@@ -439,7 +483,7 @@ function openRequisitionModal(vaccines, refreshFn) {
             <input class="form-control requisition-physical-stock" type="number" min="0" step="1" value="0" aria-label="Sisa stok fisik baris ${rowLabel}" required />
           </td>
           <td>
-            <input class="form-control requisition-dose" type="number" min="1" step="1" value="200" aria-label="Jumlah diajukan baris ${rowLabel}" required />
+            <input class="form-control requisition-dose" type="number" min="1" max="${MAX_VACCINE_ORDER_DOSES}" step="1" value="200" aria-label="Jumlah diajukan baris ${rowLabel}" required />
           </td>
           <td>
             <select class="form-control requisition-reason" aria-label="Alasan kebutuhan baris ${rowLabel}" required>
@@ -493,7 +537,7 @@ function openRequisitionModal(vaccines, refreshFn) {
           return;
         }
 
-        const { items, error: itemsError } = parseRequisitionItemRows(rows);
+        const { items, error: itemsError } = parseRequisitionItemRows(rows, maxOrderDoses);
         if (itemsError) {
           showFormError(itemsError);
           return;

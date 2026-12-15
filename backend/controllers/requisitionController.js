@@ -3,6 +3,11 @@ const { AppError, sendSuccess, sendError } = require('../services/errors');
 const { canAccessRequisition } = require('../services/scopeService');
 const { generateNextCode } = require('../services/codeGenerator');
 const {
+  FACILITY_ORDER_LIMITS,
+  parseStrictPositiveInt,
+  isValidCalendarDate,
+  isValidIndonesianPhone,
+  assertBoxCapacityNotExceeded,
   getActiveBoxItems,
   validateVaccinesCompatibility,
   recalculateBoxSafeRange,
@@ -77,18 +82,18 @@ function hydrateRequisitions(rows) {
   });
 }
 
-function isValidCalendarDate(dateString) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateString);
-  if (!match) return false;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return year >= 1 &&
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day;
+function parseOptionalStrictInt(rawVal, fallbackVal) {
+  if (rawVal === undefined) return fallbackVal;
+  if (
+    rawVal === null ||
+    typeof rawVal === 'boolean' ||
+    (typeof rawVal !== 'number' && typeof rawVal !== 'string') ||
+    String(rawVal).trim() === ''
+  ) {
+    return NaN;
+  }
+  const parsed = Number(rawVal);
+  return Number.isSafeInteger(parsed) ? parsed : NaN;
 }
 
 function getRequisitions(req, res) {
@@ -181,15 +186,6 @@ function getRequisitionById(req, res) {
   return sendSuccess(res, 200, 'Rincian pesanan vaksin berhasil dimuat.', hydrated);
 }
 
-function parseOptionalStrictInt(rawVal, fallbackVal) {
-  if (rawVal === undefined) return fallbackVal;
-  if (rawVal === null || (typeof rawVal !== 'number' && typeof rawVal !== 'string') || String(rawVal).trim() === '') {
-    return NaN;
-  }
-  const parsed = Number(rawVal);
-  return Number.isInteger(parsed) ? parsed : NaN;
-}
-
 function parseOptionalStrictString(rawVal, fallbackVal) {
   if (rawVal === undefined) return fallbackVal;
   return typeof rawVal === 'string' ? rawVal.trim() : '';
@@ -252,8 +248,18 @@ function validateRequisitionMetadata(user, body, facility, todayIso) {
   if (!requesterPhone) {
     return { error: [400, 'ERR_BAD_REQUEST', 'Nomor kontak petugas wajib diisi.'] };
   }
-  const phoneDigits = requesterPhone.replace(/\D/g, '');
-  if (!/^[0-9+\-\s]+$/.test(requesterPhone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+  const rawReplacement = body.replacement_for_order_id;
+  let replacementForId = null;
+  if (rawReplacement !== undefined && rawReplacement !== null && rawReplacement !== '') {
+    replacementForId = parseStrictPositiveInt(rawReplacement);
+    if (!Number.isInteger(replacementForId)) {
+      return { error: [400, 'ERR_BAD_REQUEST', 'ID pesanan asal penggantian tidak valid.'] };
+    }
+  }
+  if (requesterName.length > 150 || notes.length > 500) {
+    return { error: [400, 'ERR_BAD_REQUEST', 'Nama pemohon (maks. 150 karakter) atau catatan (maks. 500 karakter) terlalu panjang.'] };
+  }
+  if (!isValidIndonesianPhone(requesterPhone)) {
     return { error: [400, 'ERR_BAD_REQUEST', 'Format nomor kontak petugas tidak valid.'] };
   }
   if (!isValidCalendarDate(neededDate)) {
@@ -273,7 +279,6 @@ function validateRequisitionMetadata(user, body, facility, todayIso) {
     return { error: [400, 'ERR_BAD_REQUEST', 'Gudang penyuplai harus berada pada wilayah Puskesmas.'] };
   }
 
-  const replacementForId = body.replacement_for_order_id ? Number(body.replacement_for_order_id) : null;
   const replacementErr = validateReplacementOrder(replacementForId, user);
   if (replacementErr) {
     return { error: replacementErr };
@@ -294,8 +299,23 @@ function parseRequisitionItemLine(item, allowedReasons) {
   if (!Number.isInteger(vaccineId) || vaccineId <= 0 || !Number.isInteger(requestedDoses) || requestedDoses <= 0) {
     return { error: [400, 'ERR_BAD_REQUEST', 'Setiap jenis vaksin harus memiliki jumlah dosis bulat lebih dari 0.'] };
   }
-  if (!Number.isInteger(physicalStockDoses) || physicalStockDoses < 0) {
-    return { error: [400, 'ERR_BAD_REQUEST', 'Sisa stok fisik harus berupa bilangan 0 atau lebih.'] };
+  if (requestedDoses > FACILITY_ORDER_LIMITS.maxPerVaccineDoses) {
+    return {
+      error: [
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Jumlah pesanan per jenis vaksin maksimal ${FACILITY_ORDER_LIMITS.maxPerVaccineDoses.toLocaleString('id-ID')} dosis.`
+      ]
+    };
+  }
+  if (!Number.isInteger(physicalStockDoses) || physicalStockDoses < 0 || physicalStockDoses > FACILITY_ORDER_LIMITS.maxPhysicalStockDoses) {
+    return {
+      error: [
+        400,
+        'ERR_BAD_REQUEST',
+        `Sisa stok fisik harus berupa bilangan bulat 0 s.d. ${FACILITY_ORDER_LIMITS.maxPhysicalStockDoses.toLocaleString('id-ID')} dosis.`
+      ]
+    };
   }
   if (!allowedReasons.includes(needReason)) {
     return { error: [400, 'ERR_BAD_REQUEST', 'Alasan kebutuhan vaksin wajib dipilih.'] };
@@ -316,7 +336,7 @@ function parseRequisitionItemLine(item, allowedReasons) {
   };
 }
 
-function mergeAndValidateReqItems(rawItems) {
+function mergeAndValidateReqItems(rawItems, maxOrderDoses = FACILITY_ORDER_LIMITS.defaultMaxOrderDoses) {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     return { error: [400, 'ERR_BAD_REQUEST', 'Keranjang pesanan masih kosong. Pilih minimal satu jenis vaksin.'] };
   }
@@ -359,13 +379,38 @@ function mergeAndValidateReqItems(rawItems) {
       };
     }
 
+    const nextVaxDoses = current.requested_doses + parsed.requestedDoses;
+    if (nextVaxDoses > FACILITY_ORDER_LIMITS.maxPerVaccineDoses) {
+      return {
+        error: [
+          422,
+          'ERR_DOMAIN_VALIDATION',
+          `Total pesanan untuk ${parsed.vaxName} maksimal ${FACILITY_ORDER_LIMITS.maxPerVaccineDoses.toLocaleString('id-ID')} dosis.`
+        ]
+      };
+    }
+
     mergedItems.set(parsed.vaccineId, {
-      requested_doses: current.requested_doses + parsed.requestedDoses,
+      requested_doses: nextVaxDoses,
       physical_stock_doses: parsed.hasExplicitPhysicalStock ? parsed.physicalStockDoses : current.physical_stock_doses,
       need_reason: parsed.hasExplicitNeedReason ? parsed.needReason : current.need_reason,
       hasExplicitPhysicalStock: current.hasExplicitPhysicalStock || parsed.hasExplicitPhysicalStock,
       hasExplicitNeedReason: current.hasExplicitNeedReason || parsed.hasExplicitNeedReason
     });
+  }
+
+  let totalDoses = 0;
+  for (const entry of mergedItems.values()) {
+    totalDoses += entry.requested_doses;
+  }
+  if (totalDoses > maxOrderDoses) {
+    return {
+      error: [
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Total pesanan Puskesmas (${totalDoses.toLocaleString('id-ID')} dosis) melebihi batas maksimal ${maxOrderDoses.toLocaleString('id-ID')} dosis per pesanan.`
+      ]
+    };
   }
 
   return { mergedItems };
@@ -396,7 +441,8 @@ function createRequisition(req, res) {
     replacementForId
   } = metaRes;
 
-  const itemsRes = mergeAndValidateReqItems(body.items);
+  const maxOrderDoses = Number(facility.max_order_doses || FACILITY_ORDER_LIMITS.defaultMaxOrderDoses);
+  const itemsRes = mergeAndValidateReqItems(body.items, maxOrderDoses);
   if (itemsRes.error) {
     return sendError(res, ...itemsRes.error);
   }
@@ -546,25 +592,69 @@ function executeRejectRequisition(req, res, id, reqRow, reason) {
   return sendSuccess(res, 200, `Pesanan ${reqRow.order_number} berhasil ditolak.`, updatedOrder);
 }
 
+function parseApprovalOverrides(approvedItems, existingItems, facilityMaxOrder) {
+  const itemMap = new Map(existingItems.map((it) => [it.id, it]));
+  const overrides = new Map();
+  if (approvedItems !== undefined) {
+    if (!Array.isArray(approvedItems)) {
+      return { error: [400, 'ERR_BAD_REQUEST', 'Daftar penyesuaian dosis tidak valid.'], overrides: null };
+    }
+    for (const oi of approvedItems) {
+      if (!oi || typeof oi !== 'object' || Array.isArray(oi)) {
+        return { error: [400, 'ERR_BAD_REQUEST', 'Format item persetujuan tidak valid.'], overrides: null };
+      }
+      const itemId = parseStrictPositiveInt(oi.item_id);
+      const approvedDoses = parseStrictPositiveInt(oi.approved_doses);
+      if (!Number.isInteger(itemId) || !Number.isInteger(approvedDoses)) {
+        return {
+          error: [400, 'ERR_BAD_REQUEST', 'Jumlah dosis yang disetujui harus berupa bilangan bulat lebih dari 0.'],
+          overrides: null
+        };
+      }
+      const targetItem = itemMap.get(itemId);
+      if (!targetItem || overrides.has(itemId)) {
+        return { error: [400, 'ERR_BAD_REQUEST', `Item pesanan #${itemId} tidak valid atau duplikat.`], overrides: null };
+      }
+      if (approvedDoses > targetItem.requested_doses || approvedDoses > FACILITY_ORDER_LIMITS.maxPerVaccineDoses) {
+        return {
+          error: [
+            422,
+            'ERR_DOMAIN_VALIDATION',
+            `Jumlah disetujui tidak boleh melebihi jumlah diminta (${targetItem.requested_doses} dosis) atau batas ${FACILITY_ORDER_LIMITS.maxPerVaccineDoses.toLocaleString('id-ID')} dosis per vaksin.`
+          ],
+          overrides: null
+        };
+      }
+      overrides.set(itemId, approvedDoses);
+    }
+  }
+
+  let totalApproved = 0;
+  for (const item of existingItems) {
+    totalApproved += overrides.has(item.id) ? overrides.get(item.id) : item.requested_doses;
+  }
+  if (totalApproved > facilityMaxOrder) {
+    return {
+      error: [
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Total dosis disetujui (${totalApproved.toLocaleString('id-ID')} dosis) melebihi batas pesanan Puskesmas (${facilityMaxOrder.toLocaleString('id-ID')} dosis).`
+      ],
+      overrides: null
+    };
+  }
+  return { error: null, overrides };
+}
+
 function executeApproveRequisition(req, res, id, reqRow, body) {
   const existingItems = db
     .prepare('SELECT * FROM requisition_items WHERE requisition_id = ?')
     .all(id);
-  const overrides = new Map();
-  if (Array.isArray(body.approved_items)) {
-    for (const oi of body.approved_items) {
-      const itemId = Number(oi.item_id);
-      const approvedDoses = Number(oi.approved_doses);
-      if (!Number.isInteger(itemId) || !Number.isInteger(approvedDoses) || approvedDoses <= 0) {
-        return sendError(
-          res,
-          400,
-          'ERR_BAD_REQUEST',
-          'Jumlah dosis yang disetujui harus berupa bilangan bulat lebih dari 0.'
-        );
-      }
-      overrides.set(itemId, approvedDoses);
-    }
+  const facRow = db.prepare('SELECT max_order_doses FROM facilities WHERE id = ?').get(reqRow.facility_id);
+  const facilityMaxOrder = Number(facRow?.max_order_doses || FACILITY_ORDER_LIMITS.defaultMaxOrderDoses);
+  const { error: overrideErr, overrides } = parseApprovalOverrides(body.approved_items, existingItems, facilityMaxOrder);
+  if (overrideErr) {
+    return sendError(res, ...overrideErr);
   }
 
   let updatedOrder;
@@ -934,21 +1024,15 @@ function fetchAndValidateDispatchBatch(batchId, reqRow, reqItem, todayIso) {
 }
 
 function validateDispatchItemLine(line, reqRow, reqItemMap, todayIso) {
-  if (
-    !line ||
-    typeof line !== 'object' ||
-    typeof line.requisition_item_id === 'boolean' ||
-    typeof line.batch_id === 'boolean' ||
-    typeof line.quantity_doses === 'boolean'
-  ) {
+  if (!line || typeof line !== 'object' || Array.isArray(line)) {
     throw new AppError(400, 'ERR_BAD_REQUEST', 'Rincian alokasi item kotak tidak valid.');
   }
-  const reqItemId = Number(line.requisition_item_id);
-  const batchId = Number(line.batch_id);
-  const qty = Number(line.quantity_doses);
+  const reqItemId = parseStrictPositiveInt(line.requisition_item_id);
+  const batchId = parseStrictPositiveInt(line.batch_id);
+  const qty = parseStrictPositiveInt(line.quantity_doses);
 
-  if (!Number.isInteger(reqItemId) || !Number.isInteger(batchId) || !Number.isInteger(qty) || qty <= 0) {
-    throw new AppError(400, 'ERR_BAD_REQUEST', 'Rincian alokasi item kotak harus memiliki batch dan jumlah dosis (> 0).');
+  if (!Number.isInteger(reqItemId) || !Number.isInteger(batchId) || !Number.isInteger(qty)) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Rincian alokasi item kotak harus memiliki batch dan jumlah dosis bulat (> 0).');
   }
 
   const reqItem = reqItemMap.get(reqItemId);
@@ -986,6 +1070,9 @@ function buildVerifiedBoxPacks(boxAllocations, reqRow, reqItemMap, todayIso) {
 
       packItems.push(packItem);
     }
+
+    const boxIncomingDoses = packItems.reduce((sum, p) => sum + p.qty, 0);
+    assertBoxCapacityNotExceeded(box, 0, boxIncomingDoses);
 
     const { min_safe_temp_c, max_safe_temp_c } = validateVaccinesCompatibility(
       existingBoxItems,
@@ -1237,21 +1324,33 @@ function packAndDispatch(req, res) {
   const etaDate = typeof body.eta_date === 'string' ? body.eta_date.trim() : '';
   const rawNoteNo = typeof body.delivery_note_number === 'string' ? body.delivery_note_number.trim().toUpperCase() : '';
 
+  const todayIso = getLocalTodayIso();
   if (!Array.isArray(body.box_allocations) || body.box_allocations.length === 0) {
     return sendError(res, 400, 'ERR_BAD_REQUEST', 'Daftar kotak pendingin dan isi vaksin wajib ditentukan.');
   }
-  if (!courierName || !vehiclePlate || !driverPhone || !etaDate || !/^\d{4}-\d{2}-\d{2}$/.test(etaDate)) {
+  if (!courierName || !vehiclePlate || !driverPhone || !isValidCalendarDate(etaDate)) {
     return sendError(
       res,
       400,
       'ERR_BAD_REQUEST',
-      'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba (YYYY-MM-DD).'
+      'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba yang valid (YYYY-MM-DD).'
     );
+  }
+  if (courierName.length > 120 || vehiclePlate.length > 32 || !isValidIndonesianPhone(driverPhone, 7)) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Format nama pengantar, pelat kendaraan, atau nomor telepon pengantar tidak valid.');
+  }
+  if (etaDate < todayIso) {
+    const hasMatchingScheduledEta = Boolean(
+      db.prepare("SELECT 1 FROM shipments WHERE requisition_id = ? AND status = 'siap_kirim' AND eta_date = ? LIMIT 1")
+        .get(reqRow.id, etaDate)
+    );
+    if (!hasMatchingScheduledEta) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Perkiraan tanggal tiba tidak boleh sebelum hari ini.');
+    }
   }
 
   let shipmentResult;
   let createdNotifs = [];
-  const todayIso = getLocalTodayIso();
 
   db.transaction(() => {
     const existingScheduled = db

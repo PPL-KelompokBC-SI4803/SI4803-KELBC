@@ -143,6 +143,13 @@ async function run() {
         decision: 'tunda'
       }, tokens.dinkes);
       assert.equal(badDecision.status, 400);
+
+      const overRequested = await api('PATCH', `/requisitions/${sbyOrderId}/review`, {
+        decision: 'approve',
+        approved_items: [{ item_id: sbyOrderItemId, approved_doses: 600 }]
+      }, tokens.dinkes);
+      assert.equal(overRequested.status, 422);
+      assert.equal(overRequested.body.error_code, 'ERR_DOMAIN_VALIDATION');
     });
 
     await test('Admin Dinkes dapat menyetujui alokasi kuota proporsional antar-wilayah & terikat pada FEFO gudang', async () => {

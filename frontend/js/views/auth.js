@@ -155,6 +155,27 @@ export function initAuthScreen(onLoginSuccess) {
     const confirmPassword = document.getElementById('regConfirmPassword')?.value || '';
     const btn = document.getElementById('registerSubmitBtn');
 
+    if (!name || !email || !password || !confirmPassword || !Number.isInteger(regionId) || regionId <= 0) {
+      showAuthAlert('Mohon lengkapi nama lengkap, email, peran, wilayah, dan kata sandi.', 'danger');
+      return;
+    }
+    if (name.length > 120 || email.length > 120 || requestedFacilityNote.length > 200) {
+      showAuthAlert('Panjang nama/email (maks. 120 karakter) atau catatan instansi (maks. 200 karakter) melebihi batas.', 'danger');
+      return;
+    }
+    if (!password.trim() || password.length < 6) {
+      showAuthAlert('Kata sandi minimal harus terdiri dari 6 karakter dan tidak boleh hanya spasi.', 'danger');
+      return;
+    }
+    if (new TextEncoder().encode(password).length > 72) {
+      showAuthAlert('Kata sandi maksimal 72 karakter/byte.', 'danger');
+      return;
+    }
+    if (password !== confirmPassword) {
+      showAuthAlert('Konfirmasi kata sandi tidak cocok.', 'danger');
+      return;
+    }
+
     btn.disabled = true;
     btn.textContent = 'Mengirim Pendaftaran...';
     try {

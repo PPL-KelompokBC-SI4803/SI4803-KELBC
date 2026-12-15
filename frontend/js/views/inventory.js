@@ -6,6 +6,8 @@ import {
   formatDateId,
   formatTemp,
   getTodayIso,
+  getOffsetIsoDate,
+  parseStrictIntInput,
   BATCH_STATUS_MAP,
   getBoxHealthBadge,
   pickUniqueCourierAssignment,
@@ -517,6 +519,7 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
                     </div>
                     <div class="stat-hint">${escapeHtml(box.route_label)}</div>
                     <div class="stat-hint">Batas aman: ${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}</div>
+                    <div class="stat-hint">Muatan: <strong>${formatDoses(box.total_doses || 0)}</strong> / ${formatDoses(box.max_capacity_doses || 2000)}</div>
                     ${box.sensor_id
                       ? `<div class="sensor-paired-summary"><span class="badge badge-teal">${escapeHtml(box.sensor_status || 'Active Tracking')}</span><span>${escapeHtml(box.sensor_id)}</span><span>Baterai ${Number(box.battery_pct || 0)}%</span></div>`
                       : ''
@@ -782,54 +785,66 @@ function groupAllocationsByTempBand(flatAllocations) {
   return tempBands;
 }
 
-function isBoxCompatibleWithRange(box, minT, maxT) {
-  if (Number(box.active_item_count || 0) === 0) return true;
-  const nextMin = Math.max(Number(box.min_safe_temp_c ?? 2), minT);
-  const nextMax = Math.min(Number(box.max_safe_temp_c ?? 8), maxT);
+function canMergeSlotTemp(slot, alloc) {
+  const nextMin = Math.max(slot.minT, Number(alloc.min_temp_c ?? 2));
+  const nextMax = Math.min(slot.maxT, Number(alloc.max_temp_c ?? 8));
   return nextMin <= nextMax;
 }
 
-function assignDefaultBoxesToAllocations(tempBands, availableBoxes) {
-  const bandsSorted = tempBands
-    .map((band) => ({
-      band,
-      compatible: availableBoxes.filter((b) => isBoxCompatibleWithRange(b, band.min, band.max))
-    }))
-    .sort((a, b) => a.compatible.length - b.compatible.length);
+function planBoxSplitsForAllocations(flatAllocations, availableBoxes) {
+  const emptyBoxes = availableBoxes.filter((b) => Number(b.active_item_count || 0) === 0);
+  const slots = emptyBoxes.map((box) => ({
+    box,
+    usedDoses: 0,
+    maxCapacity: Number(box.max_capacity_doses || 2000),
+    minT: -Infinity,
+    maxT: Infinity
+  }));
 
-  const usedBoxIds = new Set();
-  const defaultBoxByAllocIdx = new Map();
-  const emptyAvailableBoxes = availableBoxes.filter((b) => Number(b.active_item_count || 0) === 0);
-  let needsNewBox = emptyAvailableBoxes.length === 0;
+  const packRows = [];
+  let needsNewBox = emptyBoxes.length === 0;
 
-  for (const entry of bandsSorted) {
-    const candidate = entry.compatible.find(
-      (b) => !usedBoxIds.has(b.id) && Number(b.active_item_count || 0) === 0
-    );
-    if (!candidate) {
-      needsNewBox = true;
-    }
-    const preferred =
-      candidate ||
-      emptyAvailableBoxes.find((b) => !usedBoxIds.has(b.id)) ||
-      emptyAvailableBoxes[0] ||
-      availableBoxes[0];
-    if (preferred) {
-      usedBoxIds.add(preferred.id);
-      for (const idx of entry.band.allocIndices) {
-        defaultBoxByAllocIdx.set(idx, preferred.id);
+  for (const alloc of flatAllocations) {
+    let remaining = Number(alloc.quantity_doses || 0);
+    const aMin = Number(alloc.min_temp_c ?? 2);
+    const aMax = Number(alloc.max_temp_c ?? 8);
+
+    while (remaining > 0) {
+      const slot =
+        slots.find((s) => s.usedDoses > 0 && s.usedDoses < s.maxCapacity && canMergeSlotTemp(s, alloc)) ||
+        slots.find((s) => s.usedDoses === 0 && s.maxCapacity > 0);
+      if (!slot) {
+        needsNewBox = true;
+        packRows.push({
+          ...alloc,
+          quantity_doses: remaining,
+          defaultBoxId: availableBoxes[0]?.id
+        });
+        remaining = 0;
+        break;
       }
+      const availCap = slot.maxCapacity - slot.usedDoses;
+      const take = Math.min(remaining, availCap);
+      slot.usedDoses += take;
+      slot.minT = Math.max(slot.minT, aMin);
+      slot.maxT = Math.min(slot.maxT, aMax);
+      packRows.push({
+        ...alloc,
+        quantity_doses: take,
+        defaultBoxId: slot.box.id
+      });
+      remaining -= take;
     }
   }
 
-  return { defaultBoxByAllocIdx, needsNewBox };
+  return { packRows, needsNewBox };
 }
 
 function buildPackMixedTempWarningHtml(hasIncompatibleItems, needsNewBox) {
   if (!hasIncompatibleItems && !needsNewBox) return '';
   const headingHtml = hasIncompatibleItems
     ? '<strong>Perhatian Suhu Berbeda:</strong> Pesanan ini memuat vaksin dengan batas suhu penyimpanan yang berbeda. Masukkan ke kotak pendingin yang terpisah sesuai suhu aman masing-masing vaksin.'
-    : '<strong>Kotak Pendingin yang Cocok Belum Tersedia:</strong> Kotak yang ada di gudang saat ini sudah terisi vaksin dengan batas suhu berbeda.';
+    : '<strong>Kotak Pendingin Kosong Tambahan Diperlukan:</strong> Kapasitas atau kecocokan suhu kotak yang tersedia saat ini belum mencukupi seluruh muatan pesanan.';
   const quickAddHtml = needsNewBox
     ? `
       <div style="margin-top:8px;">
@@ -864,6 +879,20 @@ function findPackBoxTempConflicts(grouped, boxById) {
   return conflicts;
 }
 
+function findPackBoxCapacityOverflows(grouped, boxById) {
+  const overflows = [];
+  for (const [boxId, allocs] of grouped.entries()) {
+    const box = boxById.get(boxId);
+    const maxCap = Number(box?.max_capacity_doses || 2000);
+    const existingDoses = Number(box?.total_doses || 0);
+    const plannedDoses = allocs.reduce((sum, a) => sum + Number(a.quantity_doses || 0), 0);
+    if (existingDoses + plannedDoses > maxCap) {
+      overflows.push(`${box ? box.box_code : `#${boxId}`} (${formatDoses(existingDoses + plannedDoses)} / maks. ${formatDoses(maxCap)})`);
+    }
+  }
+  return overflows;
+}
+
 async function openPackDispatchWizard(orderId, refreshFn) {
   try {
     const [res, shipsRes] = await Promise.all([
@@ -889,9 +918,9 @@ async function openPackDispatchWizard(orderId, refreshFn) {
     const flatAllocations = plan.plan_items.flatMap((pi) => pi.allocations);
     const tempBands = groupAllocationsByTempBand(flatAllocations);
     const hasIncompatibleItems = tempBands.length > 1;
-    const { defaultBoxByAllocIdx, needsNewBox } = assignDefaultBoxesToAllocations(tempBands, availableBoxes);
+    const { packRows, needsNewBox } = planBoxSplitsForAllocations(flatAllocations, availableBoxes);
 
-    const todayPlus1 = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const todayPlus1 = getOffsetIsoDate(1);
     const assignedCourier = pickUniqueCourierAssignment(otherShipments, {
       type: 'gudang',
       warehouseId: plan.warehouse_id
@@ -933,9 +962,9 @@ async function openPackDispatchWizard(orderId, refreshFn) {
               </tr>
             </thead>
             <tbody>
-              ${flatAllocations
+              ${packRows
                 .map((a, idx) => {
-                  const selectedBoxId = defaultBoxByAllocIdx.get(idx) ?? availableBoxes[0].id;
+                  const selectedBoxId = a.defaultBoxId ?? availableBoxes[0].id;
                   return `
                   <tr>
                     <td>
@@ -950,9 +979,10 @@ async function openPackDispatchWizard(orderId, refreshFn) {
                         ${availableBoxes
                           .map((b) => {
                             const hasItems = Number(b.active_item_count || 0) > 0;
+                            const maxCap = Number(b.max_capacity_doses || 2000);
                             const boxStatusText = hasItems
                               ? `(terisi ${b.active_item_count} item — gunakan kotak kosong)`
-                              : '(kosong)';
+                              : `(kosong • maks. ${formatDoses(maxCap)})`;
                             return `<option value="${b.id}" ${b.id === selectedBoxId ? 'selected' : ''} ${hasItems ? 'disabled' : ''}>${escapeHtml(b.box_code)} — ${escapeHtml(b.label)} ${boxStatusText}</option>`;
                           })
                           .join('')}
@@ -967,7 +997,7 @@ async function openPackDispatchWizard(orderId, refreshFn) {
         </div>
 
         <p class="stat-hint">
-          <strong>Langkah 2:</strong> Anda dapat memasukkan lebih dari satu jenis vaksin ke dalam satu kotak pendingin selama suhu aman penyimpanannya sama.
+          <strong>Langkah 2:</strong> Anda dapat memasukkan lebih dari satu jenis vaksin ke dalam satu kotak pendingin selama suhu aman penyimpanannya sama dan tidak melebihi batas kapasitas kotak.
         </p>
 
         <div class="inline-alert info" style="margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -1001,7 +1031,7 @@ async function openPackDispatchWizard(orderId, refreshFn) {
           </div>
           <div class="form-group">
             <label for="packEtaDate" class="form-label">Perkiraan Tanggal Tiba</label>
-            <input type="date" id="packEtaDate" class="form-control" value="${escapeHtml(plan.scheduled_shipment?.eta_date || todayPlus1)}" required />
+            <input type="date" id="packEtaDate" class="form-control" min="${getTodayIso()}" value="${escapeHtml(plan.scheduled_shipment?.eta_date || todayPlus1)}" required />
           </div>
         </div>
         <div class="form-group">
@@ -1025,18 +1055,30 @@ async function openPackDispatchWizard(orderId, refreshFn) {
             const idx = Number(sel.dataset.allocIdx);
             const boxId = Number(sel.value);
             if (!grouped.has(boxId)) grouped.set(boxId, []);
-            grouped.get(boxId).push(flatAllocations[idx]);
+            grouped.get(boxId).push(packRows[idx]);
           });
 
           const conflicts = findPackBoxTempConflicts(grouped, boxById);
+          const overflows = findPackBoxCapacityOverflows(grouped, boxById);
 
           if (conflicts.length > 0) {
             compatBanner.className = 'inline-alert danger';
             compatBanner.textContent = `Kotak ${conflicts.join(', ')} mencampur vaksin dengan suhu penyimpanan yang tidak cocok. Pindahkan ke kotak lain yang terpisah.`;
             if (submitBtn) submitBtn.disabled = true;
-          } else if (hasIncompatibleItems) {
+          } else if (overflows.length > 0) {
+            compatBanner.className = 'inline-alert danger';
+            compatBanner.textContent = `Muatan melebihi kapasitas kotak pada ${overflows.join(', ')}. Bagi ke kotak kosong lain atau tambah kotak baru.`;
+            if (submitBtn) submitBtn.disabled = true;
+          } else if (hasIncompatibleItems || grouped.size > 1) {
+            const boxSummary = Array.from(grouped.entries())
+              .map(([bId, list]) => {
+                const b = boxById.get(bId);
+                const sumDoses = list.reduce((s, x) => s + Number(x.quantity_doses || 0), 0);
+                return `${b ? b.box_code : `#${bId}`} (${formatDoses(sumDoses)} / ${formatDoses(b?.max_capacity_doses || 2000)})`;
+              })
+              .join(', ');
             compatBanner.className = 'inline-alert sukses';
-            compatBanner.textContent = `Pembagian kotak sesuai: ${grouped.size} kotak pendingin terpisah siap digunakan.`;
+            compatBanner.textContent = `Pembagian kotak sesuai (${grouped.size} kotak): ${boxSummary}.`;
             if (submitBtn) submitBtn.disabled = false;
           } else {
             compatBanner.className = 'inline-alert info hidden';
@@ -1126,12 +1168,16 @@ async function openPackDispatchWizard(orderId, refreshFn) {
             showToast('Data Pengantar Belum Lengkap', 'Mohon lengkapi nama pengantar, pelat nomor, nomor telepon, dan tanggal tiba.', 'peringatan');
             return;
           }
+          if (etaDate < getTodayIso()) {
+            showToast('Tanggal Tidak Valid', 'Perkiraan tanggal tiba tidak boleh sebelum hari ini.', 'peringatan');
+            return;
+          }
 
           const boxMap = new Map();
           document.querySelectorAll('.pack-box-select').forEach((sel) => {
             const idx = Number(sel.dataset.allocIdx);
             const boxId = Number(sel.value);
-            const alloc = flatAllocations[idx];
+            const alloc = packRows[idx];
             if (!boxMap.has(boxId)) boxMap.set(boxId, []);
             boxMap.get(boxId).push({
               requisition_item_id: alloc.requisition_item_id,
@@ -1703,6 +1749,10 @@ function openCreateBoxModal(refreshFn) {
           <input type="text" id="newBoxLabel" class="form-control" placeholder="Contoh: Kotak Pendingin Surabaya 04" required />
         </div>
       </div>
+      <div class="form-group">
+        <label for="newBoxCapacity" class="form-label">Kapasitas Maksimal Kotak (Dosis)</label>
+        <input type="number" id="newBoxCapacity" class="form-control" min="1" max="10000" step="1" value="2000" required />
+      </div>
       ${isDinkes
         ? `
           <div class="form-group">
@@ -1722,10 +1772,22 @@ function openCreateBoxModal(refreshFn) {
     onMount: () => {
       document.getElementById('newBoxCancelBtn')?.addEventListener('click', closeModal);
       document.getElementById('newBoxSaveBtn')?.addEventListener('click', async () => {
+        const boxCode = document.getElementById('newBoxCode').value.trim();
+        const label = document.getElementById('newBoxLabel').value.trim();
+        const maxCapacity = parseStrictIntInput(document.getElementById('newBoxCapacity')?.value);
+        if (!boxCode || !label) {
+          showToast('Data Belum Lengkap', 'Kode kotak dan nama label wajib diisi.', 'peringatan');
+          return;
+        }
+        if (!Number.isInteger(maxCapacity) || maxCapacity <= 0 || maxCapacity > 10000) {
+          showToast('Kapasitas Tidak Valid', 'Kapasitas kotak harus bilangan bulat antara 1 s.d. 10.000 dosis.', 'peringatan');
+          return;
+        }
         const payload = {
-          box_code: document.getElementById('newBoxCode').value.trim(),
-          label: document.getElementById('newBoxLabel').value.trim(),
+          box_code: boxCode,
+          label,
           box_category: 'transit_puskesmas',
+          max_capacity_doses: maxCapacity,
           warehouse_id: isDinkes ? Number(document.getElementById('newBoxWarehouse').value) : state.user?.warehouse_id
         };
         const btn = document.getElementById('newBoxSaveBtn');
@@ -1759,12 +1821,17 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
       (!b.expiry_date || b.expiry_date >= todayIso)
   );
 
+  const maxCap = Number(box.max_capacity_doses || 2000);
+  const currentDoses = Number(box.total_doses || 0);
+  const remainingCap = Math.max(0, maxCap - currentDoses);
+
   openModal({
     title: `Isi Vaksin ke ${box.box_code}`,
     bodyHtml: `
       <div class="inline-alert info">
         Anda dapat memilih lebih dari satu vaksin untuk dimasukkan ke kotak yang sama selama batas suhu amannya cocok.
-        Saat ini kotak memiliki batas aman ${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}.
+        Saat ini kotak memiliki batas aman ${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}.<br/>
+        <strong>Kapasitas Kotak:</strong> Terisi ${formatDoses(currentDoses)} / ${formatDoses(maxCap)} (<strong>Sisa ${formatDoses(remainingCap)}</strong>).
       </div>
       <div id="dpCompatBanner" class="inline-alert info hidden"></div>
       ${eligible.length === 0
@@ -1815,7 +1882,8 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
 
       function updateDirectPackCompat() {
         if (!compatBanner) return;
-        const checkedBatches = Array.from(document.querySelectorAll('.direct-pack-check:checked'))
+        const checkedNodes = Array.from(document.querySelectorAll('.direct-pack-check:checked'));
+        const checkedBatches = checkedNodes
           .map((chk) => batchById.get(Number(chk.dataset.batchId)))
           .filter(Boolean);
 
@@ -1824,6 +1892,18 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
           compatBanner.textContent = '';
           if (saveBtn) saveBtn.disabled = false;
           return;
+        }
+
+        let plannedIncoming = 0;
+        let hasInvalidQty = false;
+        for (const chk of checkedNodes) {
+          const bId = Number(chk.dataset.batchId);
+          const qtyVal = parseStrictIntInput(document.querySelector(`.direct-pack-qty[data-batch-id="${bId}"]`)?.value);
+          if (!Number.isInteger(qtyVal) || qtyVal <= 0) {
+            hasInvalidQty = true;
+          } else {
+            plannedIncoming += qtyVal;
+          }
         }
 
         const ranges = [
@@ -1837,9 +1917,17 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
           compatBanner.textContent =
             'Pilihan vaksin mencampur suhu penyimpanan yang tidak cocok. Pisahkan ke kotak pendingin yang berbeda.';
           if (saveBtn) saveBtn.disabled = true;
+        } else if (hasInvalidQty) {
+          compatBanner.className = 'inline-alert danger';
+          compatBanner.textContent = 'Setiap vaksin yang dicentang wajib memiliki jumlah dosis bilangan bulat lebih dari 0.';
+          if (saveBtn) saveBtn.disabled = true;
+        } else if (plannedIncoming > remainingCap) {
+          compatBanner.className = 'inline-alert danger';
+          compatBanner.textContent = `Total muatan baru (${formatDoses(plannedIncoming)}) melebihi sisa kapasitas kotak (${formatDoses(remainingCap)}).`;
+          if (saveBtn) saveBtn.disabled = true;
         } else {
           compatBanner.className = 'inline-alert sukses';
-          compatBanner.textContent = `Kecocokan suhu terpenuhi: rentang aman kotak ${formatTemp(effMin)} s.d. ${formatTemp(effMax)}.`;
+          compatBanner.textContent = `Kecocokan suhu terpenuhi (${formatTemp(effMin)} s.d. ${formatTemp(effMax)}) • Muatan baru ${formatDoses(plannedIncoming)} dari sisa kapasitas ${formatDoses(remainingCap)}.`;
           if (saveBtn) saveBtn.disabled = false;
         }
       }
@@ -1847,27 +1935,36 @@ function openDirectPackBoxModal(box, allBatches, refreshFn) {
       document.querySelectorAll('.direct-pack-check').forEach((chk) => {
         chk.addEventListener('change', updateDirectPackCompat);
       });
+      document.querySelectorAll('.direct-pack-qty').forEach((inp) => {
+        inp.addEventListener('input', updateDirectPackCompat);
+      });
 
       document.getElementById('dpCancelBtn')?.addEventListener('click', closeModal);
       document.getElementById('dpSaveBtn')?.addEventListener('click', async () => {
         const items = [];
+        let totalIncoming = 0;
         for (const chk of document.querySelectorAll('.direct-pack-check:checked')) {
           const batchId = Number(chk.dataset.batchId);
           const batch = batchById.get(batchId);
           const qtyEl = document.querySelector(`.direct-pack-qty[data-batch-id="${batchId}"]`);
-          const qty = parseInt(qtyEl?.value || '0', 10);
+          const qty = parseStrictIntInput(qtyEl?.value);
           if (!Number.isInteger(qty) || qty <= 0) {
-            showToast('Jumlah Tidak Sesuai', `Masukkan jumlah dosis (> 0) untuk batch ${batch?.batch_code || ''}.`, 'peringatan');
+            showToast('Jumlah Tidak Sesuai', `Masukkan jumlah dosis bulat (> 0) untuk batch ${batch?.batch_code || ''}.`, 'peringatan');
             return;
           }
           if (batch && qty > batch.available_quantity) {
             showToast('Jumlah Melebihi Stok', `Batch ${batch.batch_code} hanya memiliki ${formatDoses(batch.available_quantity)}.`, 'peringatan');
             return;
           }
+          totalIncoming += qty;
           items.push({ batch_id: batchId, quantity_doses: qty });
         }
         if (items.length === 0) {
           showToast('Pilih Vaksin', 'Centang minimal satu batch vaksin.', 'peringatan');
+          return;
+        }
+        if (totalIncoming > remainingCap) {
+          showToast('Melebihi Kapasitas Kotak', `Total dosis (${formatDoses(totalIncoming)}) melebihi sisa kapasitas kotak (${formatDoses(remainingCap)}).`, 'peringatan');
           return;
         }
         const btn = document.getElementById('dpSaveBtn');

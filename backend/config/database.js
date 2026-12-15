@@ -162,7 +162,8 @@ function createSchema() {
       region_id INTEGER NOT NULL REFERENCES regions(id),
       default_warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
       address TEXT NOT NULL,
-      phone VARCHAR(32) NOT NULL
+      phone VARCHAR(32) NOT NULL,
+      max_order_doses INTEGER NOT NULL DEFAULT 5000 CHECK(max_order_doses > 0)
     );
 
     CREATE TABLE IF NOT EXISTS manufacturers (
@@ -355,6 +356,7 @@ function createSchema() {
       current_temp_c REAL NOT NULL DEFAULT 4.5,
       min_safe_temp_c REAL NOT NULL DEFAULT 2.0,
       max_safe_temp_c REAL NOT NULL DEFAULT 8.0,
+      max_capacity_doses INTEGER NOT NULL DEFAULT 2000 CHECK(max_capacity_doses > 0),
       health_status VARCHAR(24) NOT NULL DEFAULT 'normal',
       last_temp_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -604,6 +606,26 @@ function ensurePbi13FleetSeed() {
   }
 }
 
+function ensureBoundaryColumns() {
+  const facilityColumns = new Set(db.prepare('PRAGMA table_info(facilities)').all().map((column) => column.name));
+  if (!facilityColumns.has('max_order_doses')) {
+    db.exec('ALTER TABLE facilities ADD COLUMN max_order_doses INTEGER NOT NULL DEFAULT 5000');
+  }
+
+  const boxColumns = new Set(db.prepare('PRAGMA table_info(cold_boxes)').all().map((column) => column.name));
+  if (!boxColumns.has('max_capacity_doses')) {
+    db.exec('ALTER TABLE cold_boxes ADD COLUMN max_capacity_doses INTEGER NOT NULL DEFAULT 2000');
+    db.exec(`
+      UPDATE cold_boxes
+      SET max_capacity_doses = CASE
+        WHEN box_category = 'transit_pabrik' THEN 10000
+        WHEN box_category = 'penyimpanan_gudang' THEN 50000
+        ELSE 2000
+      END
+    `);
+  }
+}
+
 function initDb({ forceReset = false } = {}) {
   if (forceReset || isLegacyOrIncompleteSchema()) {
     console.log('[Database] Resetting/migrating to 24-table production schema...');
@@ -617,6 +639,7 @@ function initDb({ forceReset = false } = {}) {
   ensurePbi18Columns();
   ensurePbi13Columns();
   ensurePbi13FleetSeed();
+  ensureBoundaryColumns();
 }
 
 module.exports = {

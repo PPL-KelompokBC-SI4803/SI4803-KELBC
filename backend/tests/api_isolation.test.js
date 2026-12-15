@@ -12,6 +12,7 @@ const { seedDatabase } = require('../seeders/seed_initial_data');
 const { startBackendServer } = require('../server');
 const { db } = require('../config/database');
 const { SIMULATOR_API_KEY } = require('../middlewares/simulatorAuth');
+const { getLocalTodayIso } = require('../services/boxService');
 
 let baseUrl = '';
 
@@ -374,7 +375,7 @@ async function run() {
         courier_name: 'Pengantar Uji',
         vehicle_plate: 'L 1111 AA',
         driver_phone: '08123456789',
-        eta_date: '2026-12-01'
+        eta_date: getLocalTodayIso(2)
       }, tokens.gudangSby);
       assert.equal(fefoViolation.status, 422);
       assert.equal(fefoViolation.body.error_code, 'ERR_FEFO_VIOLATION');
@@ -393,7 +394,7 @@ async function run() {
         courier_name: 'Pengantar Uji',
         vehicle_plate: 'L 1111 AA',
         driver_phone: '08123456789',
-        eta_date: '2026-12-01'
+        eta_date: getLocalTodayIso(2)
       }, tokens.gudangSby);
       assert.equal(validDispatch.status, 201);
       const shipId = validDispatch.body.data.id;
@@ -598,7 +599,7 @@ async function run() {
 
       const poAccept = await api('PATCH', `/purchase-orders/${poId}/validate`, {
         decision: 'accept',
-        estimated_ready_date: '2026-12-10'
+        estimated_ready_date: getLocalTodayIso(2)
       }, tokens.prodBio);
       assert.equal(poAccept.status, 200);
       assert.equal(poAccept.body.data.status, 'diproses_pabrik');
@@ -610,7 +611,7 @@ async function run() {
         courier_name: 'Truk Pendingin Bio Farma',
         vehicle_plate: 'D 7711 BF',
         driver_phone: '081111222333',
-        eta_date: '2026-12-11',
+        eta_date: getLocalTodayIso(4),
         items: [
           {
             vaccine_id: 4,
@@ -848,7 +849,7 @@ async function run() {
         courier_name: 'Pengantar',
         vehicle_plate: 'L 1234 XX',
         driver_phone: '08123456',
-        eta_date: '2026-12-05'
+        eta_date: getLocalTodayIso(2)
       }, tokens.gudangSby);
       assert.equal(fridgeDisp.status, 422);
     });
@@ -875,7 +876,7 @@ async function run() {
         courier_name: 'Pengantar 2',
         vehicle_plate: 'L 2222 BB',
         driver_phone: '08123456700',
-        eta_date: '2026-12-03'
+        eta_date: getLocalTodayIso(2)
       }, tokens.gudangSby);
       assert.equal(disp2.status, 201);
       const ship2Id = disp2.body.data.id;
@@ -928,7 +929,7 @@ async function run() {
 
       await api('PATCH', `/purchase-orders/${mixPoId}/validate`, {
         decision: 'accept',
-        estimated_ready_date: '2026-12-12'
+        estimated_ready_date: getLocalTodayIso(2)
       }, tokens.prodKf);
 
       const kfBox = db.prepare("SELECT id FROM cold_boxes WHERE box_code = 'BOX-MFG-02'").get();
@@ -938,7 +939,7 @@ async function run() {
         courier_name: 'Armada KF',
         vehicle_plate: 'B 1122 KF',
         driver_phone: '0812000111',
-        eta_date: '2026-12-14',
+        eta_date: getLocalTodayIso(3),
         items: [
           { vaccine_id: 5, batch_code: `KF-COR-${Date.now()}`, expiry_date: '2027-06-01', quantity_doses: 500 },
           { vaccine_id: 6, batch_code: `KF-PFZ-${Date.now()}`, expiry_date: '2027-06-01', quantity_doses: 300 }
@@ -953,7 +954,7 @@ async function run() {
         courier_name: 'Armada KF',
         vehicle_plate: 'B 1122 KF',
         driver_phone: '0812000111',
-        eta_date: '2026-12-14',
+        eta_date: getLocalTodayIso(3),
         items: [
           { vaccine_id: 5, batch_code: `KF-COR-OK-${Date.now()}`, expiry_date: '2027-06-01', quantity_doses: 500 },
           { vaccine_id: 6, batch_code: `KF-PFZ-OK-${Date.now()}`, expiry_date: '2027-06-01', quantity_doses: 300, box_code: `BOX-KF-FRZ-${Date.now().toString().slice(-3)}` }
@@ -2463,12 +2464,13 @@ async function run() {
       const appRes = await api('PATCH', `/requisitions/${ordId}/review`, { decision: 'approve' }, tokens.dinkes1);
       assert.equal(appRes.status, 200);
 
+      const pbi13Day = getLocalTodayIso(2);
       // Non-dinkes cannot call POST /shipments/schedule -> 403
       const gudangSchedFail = await api('POST', '/shipments/schedule', {
         warehouse_id: 1,
         requisition_id: ordId,
         fleet_vehicle_id: 1,
-        departure_at: '2026-12-07 08:00',
+        departure_at: `${pbi13Day} 08:00`,
         travel_duration_minutes: 90,
         cooling_durability_hours: 12,
         route_stops: [{ facility_id: 1, distance_km: 20, segment_minutes: 90 }]
@@ -2480,7 +2482,7 @@ async function run() {
         warehouse_id: 1,
         requisition_id: ordId,
         fleet_vehicle_id: 4,
-        departure_at: '2026-12-07 08:00',
+        departure_at: `${pbi13Day} 08:00`,
         travel_duration_minutes: 540,
         cooling_durability_hours: 8,
         route_stops: [{ facility_id: 1, distance_km: 150, segment_minutes: 540 }]
@@ -2493,7 +2495,7 @@ async function run() {
         warehouse_id: 1,
         requisition_id: ordId,
         fleet_vehicle_id: 2,
-        departure_at: '2026-12-07 08:00',
+        departure_at: `${pbi13Day} 08:00`,
         travel_duration_minutes: 135,
         cooling_type: 'Kotak Gel Pendingin (12 Jam)',
         cooling_durability_hours: 12,
@@ -2507,10 +2509,10 @@ async function run() {
       const ship = schedOk.body.data;
       assert.equal(ship.status, 'siap_kirim');
       assert.equal(ship.fleet_name, 'Truk Pendingin Box 02');
-      assert.equal(ship.target_arrival_at, '2026-12-07 10:15');
+      assert.equal(ship.target_arrival_at, `${pbi13Day} 10:15`);
       assert.equal(ship.route_stops.length, 2);
-      assert.equal(ship.route_stops[0].estimated_arrival_at, '2026-12-07 09:15');
-      assert.equal(ship.route_stops[1].estimated_arrival_at, '2026-12-07 10:15');
+      assert.equal(ship.route_stops[0].estimated_arrival_at, `${pbi13Day} 09:15`);
+      assert.equal(ship.route_stops[1].estimated_arrival_at, `${pbi13Day} 10:15`);
       assert.equal(ship.retention_summary.margin_minutes, 585);
       assert.equal(ship.retention_summary.status, 'aman');
 
@@ -2523,7 +2525,7 @@ async function run() {
       // Update schedule to 24-hour active cooler -> 200
       const updSched = await api('PATCH', `/shipments/${ship.id}/schedule`, {
         fleet_vehicle_id: 1,
-        departure_at: '2026-12-07 09:00',
+        departure_at: `${pbi13Day} 09:00`,
         travel_duration_minutes: 120,
         cooling_type: 'Pendingin Aktif Kendaraan (24 Jam)',
         cooling_durability_hours: 24,
@@ -2534,7 +2536,7 @@ async function run() {
       }, tokens.dinkes1);
       assert.equal(updSched.status, 200);
       assert.equal(updSched.body.data.fleet_name, 'Truk Pendingin Box 01');
-      assert.equal(updSched.body.data.target_arrival_at, '2026-12-07 11:00');
+      assert.equal(updSched.body.data.target_arrival_at, `${pbi13Day} 11:00`);
 
       // Cannot depart or mark terlambat on an unpacked scheduled shipment before warehouse packs cold boxes -> 422
       const prematureDepart = await api('PATCH', `/shipments/${ship.id}/status`, {

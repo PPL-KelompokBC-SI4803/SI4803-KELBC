@@ -1,5 +1,6 @@
 const { db } = require('../config/database');
 const { sendSuccess, sendError } = require('../services/errors');
+const { parseStrictPositiveInt } = require('../services/boxService');
 const sseHub = require('../services/sseHub');
 
 function getUsers(req, res) {
@@ -8,9 +9,13 @@ function getUsers(req, res) {
   const whereClauses = [];
   const params = [];
 
-  if (status && allowedStatuses.includes(String(status))) {
+  if (status !== undefined && status !== '') {
+    const normalizedStatus = String(status).trim();
+    if (!allowedStatuses.includes(normalizedStatus)) {
+      return sendError(res, 400, 'ERR_BAD_REQUEST', 'Filter status akun tidak valid.');
+    }
     whereClauses.push('u.status = ?');
-    params.push(String(status));
+    params.push(normalizedStatus);
   }
 
   if (rawRegionId !== undefined && rawRegionId !== '' && String(rawRegionId) !== 'all') {
@@ -60,7 +65,8 @@ function getUsers(req, res) {
 }
 
 function parseOptionalInt(value, fallback) {
-  return value !== undefined && value !== null && value !== '' ? Number(value) : fallback;
+  if (value === undefined || value === null || value === '') return fallback;
+  return parseStrictPositiveInt(value);
 }
 
 function lookupPlacementEntity(entityId, sql, missingIdMessage, notFoundMessage, res) {
@@ -82,12 +88,26 @@ function resolveRolePlacement(role, regionId, ids, res) {
   if (role === 'gudang') {
     const wh = lookupPlacementEntity(
       warehouseId,
-      'SELECT id, region_id FROM warehouses WHERE id = ?',
+      'SELECT id, region_id, is_active FROM warehouses WHERE id = ?',
       'Gudang Farmasi penempatan wajib dipilih untuk akun Petugas Gudang.',
       'Gudang Farmasi yang dipilih tidak ditemukan.',
       res
     );
-    return wh ? { regionId: wh.region_id, warehouseId, facilityId: null, manufacturerId: null } : null;
+    if (!wh) return null;
+    if (!wh.is_active) {
+      sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Gudang Farmasi yang dipilih sedang nonaktif.');
+      return null;
+    }
+    if (wh.region_id !== regionId) {
+      sendError(
+        res,
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        'Wilayah tugas tidak sesuai dengan lokasi Gudang Farmasi yang dipilih.'
+      );
+      return null;
+    }
+    return { regionId: wh.region_id, warehouseId, facilityId: null, manufacturerId: null };
   }
 
   if (role === 'puskesmas') {
@@ -98,18 +118,33 @@ function resolveRolePlacement(role, regionId, ids, res) {
       'Puskesmas yang dipilih tidak ditemukan.',
       res
     );
-    return fac ? { regionId: fac.region_id, warehouseId: null, facilityId, manufacturerId: null } : null;
+    if (!fac) return null;
+    if (fac.region_id !== regionId) {
+      sendError(
+        res,
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        'Wilayah tugas tidak sesuai dengan lokasi Puskesmas yang dipilih.'
+      );
+      return null;
+    }
+    return { regionId: fac.region_id, warehouseId: null, facilityId, manufacturerId: null };
   }
 
   if (role === 'produsen') {
     const mfg = lookupPlacementEntity(
       manufacturerId,
-      'SELECT id FROM manufacturers WHERE id = ?',
+      'SELECT id, is_active FROM manufacturers WHERE id = ?',
       'Perusahaan Produsen Vaksin wajib dipilih untuk akun Produsen.',
       'Produsen yang dipilih tidak ditemukan.',
       res
     );
-    return mfg ? { regionId, warehouseId: null, facilityId: null, manufacturerId } : null;
+    if (!mfg) return null;
+    if (!mfg.is_active) {
+      sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Produsen vaksin yang dipilih sedang nonaktif.');
+      return null;
+    }
+    return { regionId, warehouseId: null, facilityId: null, manufacturerId };
   }
 
   if (role === 'dinkes') {

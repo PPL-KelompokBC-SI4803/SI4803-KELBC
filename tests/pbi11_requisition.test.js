@@ -112,7 +112,38 @@ async function run() {
       { status: 'disetujui_dinkes', requester_name: 'Petugas PBI 11', requester_phone: '081234567890' }
     );
 
+    const negOrder = await request(baseUrl, 'POST', '/requisitions', {
+      items: [{ vaccine_id: 1, requested_doses: -1 }]
+    }, puskesmasToken);
+    assert.equal(negOrder.status, 400);
+
+    const overPerVax = await request(baseUrl, 'POST', '/requisitions', {
+      items: [{ vaccine_id: 1, requested_doses: 2001 }]
+    }, puskesmasToken);
+    assert.equal(overPerVax.status, 422);
+    assert.equal(overPerVax.body.error_code, 'ERR_DOMAIN_VALIDATION');
+
+    const dupOverPerVax = await request(baseUrl, 'POST', '/requisitions', {
+      items: [
+        { vaccine_id: 1, requested_doses: 1200 },
+        { vaccine_id: 1, requested_doses: 1200 }
+      ]
+    }, puskesmasToken);
+    assert.equal(dupOverPerVax.status, 422);
+    assert.equal(dupOverPerVax.body.error_code, 'ERR_DOMAIN_VALIDATION');
+
+    const overTotalOrder = await request(baseUrl, 'POST', '/requisitions', {
+      items: [
+        { vaccine_id: 1, requested_doses: 2000 },
+        { vaccine_id: 2, requested_doses: 2000 },
+        { vaccine_id: 3, requested_doses: 1500 }
+      ]
+    }, puskesmasToken);
+    assert.equal(overTotalOrder.status, 422);
+    assert.equal(overTotalOrder.body.error_code, 'ERR_DOMAIN_VALIDATION');
+
     console.log('  PASS: Puskesmas can submit a complete requisition');
+    console.log('  PASS: Invalid scope, negative doses, and facility order limits are rejected');
     console.log('  PASS: Invalid scope and input are rejected');
     console.log('  PASS: Only Dinkes can approve and Gudang receives it afterward');
     console.log('PBI 11 AUTOMATED TEST: ALL CHECKS PASSED');
