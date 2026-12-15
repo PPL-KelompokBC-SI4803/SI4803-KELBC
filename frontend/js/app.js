@@ -263,7 +263,8 @@ async function startAuthenticatedSession(user) {
   try {
     const catRes = await apiRequest('/master/catalog');
     state.catalog = catRes.data;
-  } catch (_err) {
+  } catch {
+    // Pertahankan katalog sebelumnya bila pemuatan katalog gagal sementara
     state.catalog = state.catalog || null;
   }
 
@@ -393,7 +394,8 @@ async function bootstrap() {
         await startAuthenticatedSession(meRes.user);
         return;
       }
-    } catch (_) {
+    } catch {
+      // Token sesi tidak valid atau kedaluwarsa; bersihkan sesi dan tampilkan layar masuk
       clearSessionState();
     }
   }

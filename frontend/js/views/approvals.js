@@ -171,6 +171,17 @@ function renderOrdersTable(list, isPending) {
 
 function openReviewModal(order, onDone) {
   const isPending = order.status === 'menunggu_persetujuan';
+  let rejectSectionHtml = '';
+  if (isPending) {
+    rejectSectionHtml = `
+      <div class="form-group">
+        <label for="rejectReasonInput" class="form-label">Alasan Penolakan (Isi hanya jika pesanan ditolak)</label>
+        <textarea id="rejectReasonInput" class="form-control" placeholder="Contoh: Stok sedang dialihkan untuk wilayah prioritas..."></textarea>
+      </div>
+    `;
+  } else if (order.rejection_reason) {
+    rejectSectionHtml = `<div class="inline-alert danger">Alasan penolakan: ${escapeHtml(order.rejection_reason)}</div>`;
+  }
 
   openModal({
     title: `Rincian Pesanan ${order.order_number}`,
@@ -216,17 +227,7 @@ function openReviewModal(order, onDone) {
           </tbody>
         </table>
       </div>
-      ${isPending
-        ? `
-          <div class="form-group">
-            <label for="rejectReasonInput" class="form-label">Alasan Penolakan (Isi hanya jika pesanan ditolak)</label>
-            <textarea id="rejectReasonInput" class="form-control" placeholder="Contoh: Stok sedang dialihkan untuk wilayah prioritas..."></textarea>
-          </div>
-        `
-        : order.rejection_reason
-          ? `<div class="inline-alert danger">Alasan penolakan: ${escapeHtml(order.rejection_reason)}</div>`
-          : ''
-      }
+      ${rejectSectionHtml}
     `,
     footerHtml: isPending
       ? `

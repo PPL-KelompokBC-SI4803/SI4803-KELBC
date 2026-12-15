@@ -95,10 +95,14 @@ export async function renderUsersView(container) {
       </div>
     `;
 
+    const emptyUsersText = activeRegionFilter !== 'all'
+      ? 'Tidak ada data akun pada wilayah kerja dan kategori ini.'
+      : 'Tidak ada data akun pada kategori ini.';
+
     const usersTableHtml = `
       <div class="card">
         ${filtered.length === 0
-          ? `<div class="empty-state">${activeRegionFilter !== 'all' ? 'Tidak ada data akun pada wilayah kerja dan kategori ini.' : 'Tidak ada data akun pada kategori ini.'}</div>`
+          ? `<div class="empty-state">${emptyUsersText}</div>`
           : `
             <div class="table-scroll">
               <table class="data-table">
@@ -122,6 +126,12 @@ export async function renderUsersView(container) {
                         u.requested_facility_note ||
                         'Lingkup Provinsi';
                       const isSelf = u.id === state.user?.id;
+                      let userActionHtml = '<span class="stat-hint">Akun Anda</span>';
+                      if (u.status === 'pending') {
+                        userActionHtml = `<button type="button" class="btn btn-primary btn-manage-user" data-user-id="${u.id}">Periksa &amp; Setujui</button>`;
+                      } else if (!isSelf) {
+                        userActionHtml = `<button type="button" class="btn btn-secondary btn-manage-user" data-user-id="${u.id}">Atur Penempatan / Status</button>`;
+                      }
                       return `
                         <tr>
                           <td>
@@ -136,12 +146,7 @@ export async function renderUsersView(container) {
                           <td><span class="badge ${st.cls}">${st.label}</span></td>
                           <td>
                             <div class="row-actions">
-                              ${u.status === 'pending'
-                                ? `<button type="button" class="btn btn-primary btn-manage-user" data-user-id="${u.id}">Periksa &amp; Setujui</button>`
-                                : !isSelf
-                                  ? `<button type="button" class="btn btn-secondary btn-manage-user" data-user-id="${u.id}">Atur Penempatan / Status</button>`
-                                  : '<span class="stat-hint">Akun Anda</span>'
-                              }
+                              ${userActionHtml}
                             </div>
                           </td>
                         </tr>

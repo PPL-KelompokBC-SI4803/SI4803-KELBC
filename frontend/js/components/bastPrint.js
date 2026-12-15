@@ -159,9 +159,12 @@ export function buildBastDocumentHtml(shipment, bast, boxTemps = null) {
     jumlah_kurang: 'Jumlah Tidak Lengkap'
   };
 
-  const resolvedBoxTemps = Array.isArray(boxTemps) && boxTemps.length > 0
-    ? boxTemps
-    : (Array.isArray(bast?.box_temps) ? bast.box_temps : []);
+  let resolvedBoxTemps = [];
+  if (Array.isArray(boxTemps) && boxTemps.length > 0) {
+    resolvedBoxTemps = boxTemps;
+  } else if (Array.isArray(bast?.box_temps)) {
+    resolvedBoxTemps = bast.box_temps;
+  }
 
   const tempByBoxId = new Map(
     resolvedBoxTemps
@@ -289,30 +292,36 @@ export function openBastPreviewModal(shipment, bast, boxTemps = null) {
   });
 }
 
-export function buildDispatchOrderHtml(shipment) {
+function buildDispatchStopsRows(shipment) {
   const stops = Array.isArray(shipment.route_stops) ? shipment.route_stops : [];
-  const stopsRows =
-    stops.length > 0
-      ? stops
-          .map(
-            (st) => `
-            <tr>
-              <td style="border:1px solid #333;padding:8px;">Titik ${Number(st.stop_order)}</td>
-              <td style="border:1px solid #333;padding:8px;"><strong>${escapeHtml(st.stop_name)}</strong>${st.stop_address ? `<br/><small>${escapeHtml(st.stop_address)}</small>` : ''}</td>
-              <td style="border:1px solid #333;padding:8px;">${Number(st.distance_km || 0).toFixed(1)} km</td>
-              <td style="border:1px solid #333;padding:8px;">${st.estimated_arrival_at ? formatDateTimeId(st.estimated_arrival_at) : '-'}</td>
-            </tr>
-          `
-          )
-          .join('')
-      : `
-        <tr>
-          <td style="border:1px solid #333;padding:8px;">Titik 1</td>
-          <td style="border:1px solid #333;padding:8px;"><strong>${escapeHtml(shipment.facility_name || shipment.warehouse_name)}</strong></td>
-          <td style="border:1px solid #333;padding:8px;">${Number(shipment.route_distance_km || 0).toFixed(1)} km</td>
-          <td style="border:1px solid #333;padding:8px;">${shipment.target_arrival_at ? formatDateTimeId(shipment.target_arrival_at) : '-'}</td>
-        </tr>
-      `;
+  if (stops.length > 0) {
+    return stops
+      .map(
+        (st) => `
+          <tr>
+            <td style="border:1px solid #333;padding:8px;">Titik ${Number(st.stop_order)}</td>
+            <td style="border:1px solid #333;padding:8px;"><strong>${escapeHtml(st.stop_name)}</strong>${st.stop_address ? `<br/><small>${escapeHtml(st.stop_address)}</small>` : ''}</td>
+            <td style="border:1px solid #333;padding:8px;">${Number(st.distance_km || 0).toFixed(1)} km</td>
+            <td style="border:1px solid #333;padding:8px;">${st.estimated_arrival_at ? formatDateTimeId(st.estimated_arrival_at) : '-'}</td>
+          </tr>
+        `
+      )
+      .join('');
+  }
+
+  const targetArrivalDisplay = shipment.target_arrival_at ? formatDateTimeId(shipment.target_arrival_at) : '-';
+  return `
+    <tr>
+      <td style="border:1px solid #333;padding:8px;">Titik 1</td>
+      <td style="border:1px solid #333;padding:8px;"><strong>${escapeHtml(shipment.facility_name || shipment.warehouse_name)}</strong></td>
+      <td style="border:1px solid #333;padding:8px;">${Number(shipment.route_distance_km || 0).toFixed(1)} km</td>
+      <td style="border:1px solid #333;padding:8px;">${targetArrivalDisplay}</td>
+    </tr>
+  `;
+}
+
+export function buildDispatchOrderHtml(shipment) {
+  const stopsRows = buildDispatchStopsRows(shipment);
 
   return `
     <div style="font-family:Arial,sans-serif;max-width:760px;margin:0 auto;">
@@ -368,8 +377,8 @@ export function printDispatchOrderDocument(shipment) {
   try {
     window.__lastPrintedDispatch = shipment.shipment_code;
     window.print();
-  } catch (_err) {
-    void _err;
+  } catch {
+    // Abaikan pemblokiran dialog cetak pada lingkungan headless
   }
 }
 
