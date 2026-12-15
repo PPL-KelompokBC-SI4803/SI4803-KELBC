@@ -24,18 +24,19 @@ function isChildAlive(c) {
 }
 
 function forceKillSync() {
+  const taskkillBin = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
   for (const c of children) {
     if (!isChildAlive(c)) continue;
     try {
       c.kill();
-    } catch (_err) {
-      void _err;
+    } catch {
+      /* ignore kill failure on already-exited child */
     }
     if (process.platform === 'win32' && c.pid) {
       try {
-        execFileSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' });
-      } catch (_err) {
-        void _err;
+        execFileSync(taskkillBin, ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch {
+        /* ignore taskkill failure on already-exited child */
       }
     }
   }
@@ -61,11 +62,11 @@ function shutdown(exitCode = 0) {
           } else {
             c.kill();
           }
-        } catch (_err) {
+        } catch {
           try {
             c.kill();
-          } catch (_killErr) {
-            void _killErr;
+          } catch {
+            /* ignore fallback kill failure on already-exited child */
           }
         }
       })
