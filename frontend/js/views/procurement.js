@@ -7,6 +7,8 @@ import {
   formatDateTimeId,
   formatTemp,
   getTodayIso,
+  getOffsetIsoDate,
+  parseStrictIntInput,
   PO_STATUS_MAP,
   pickUniqueCourierAssignment,
   getUsedFleetSets
@@ -50,7 +52,10 @@ function buildPoShipmentHintHtml(shipment) {
   return `<div class="stat-hint">Surat Jalan: ${escapeHtml(shipment.delivery_note_number)}${bastText}</div>`;
 }
 
+let procurementRenderSeq = 0;
+
 export async function renderProcurementView(container) {
+  const seq = ++procurementRenderSeq;
   container.innerHTML = '<div class="empty-state">Memuat daftar pesanan ke pabrik...</div>';
 
   try {
@@ -59,6 +64,7 @@ export async function renderProcurementView(container) {
       state.user?.role === 'produsen' ? apiRequest('/cold-boxes') : Promise.resolve({ data: [] }),
       state.user?.role === 'produsen' ? apiRequest('/shipments').catch(() => ({ data: [] })) : Promise.resolve({ data: [] })
     ]);
+    if (seq !== procurementRenderSeq || state.activeView !== 'procurement') return;
     const orders = poRes.data || [];
     const mfgBoxes = boxesRes.data || [];
     const existingShipments = shipsRes?.data || [];
@@ -224,7 +230,7 @@ function openCreatePoModal(refreshFn) {
   const vaccines = state.catalog.vaccines || [];
 
   const initialMfgId = manufacturers[0]?.id;
-  const defaultTargetDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  const defaultTargetDate = getOffsetIsoDate(14);
 
   openModal({
     title: 'Buat Pesanan ke Pabrik Vaksin',
@@ -241,6 +247,7 @@ function openCreatePoModal(refreshFn) {
           <select id="poWhSelect" class="form-control">
             ${warehouses.map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('')}
           </select>
+          <div id="poTargetWhCapHint" class="stat-hint"></div>
         </div>
       </div>
 
@@ -294,7 +301,7 @@ function openCreatePoModal(refreshFn) {
                 <input type="checkbox" class="po-vax-check" data-vax-id="${v.id}" />
                 <span><strong>${escapeHtml(v.name)}</strong> (${formatTemp(v.min_temp_c)} s.d. ${formatTemp(v.max_temp_c)})</span>
               </label>
-              <input type="number" class="form-control po-vax-qty" data-vax-id="${v.id}" min="1" value="1000" style="max-width:140px;" />
+              <input type="number" class="form-control po-vax-qty" data-vax-id="${v.id}" min="1" step="1" value="1000" style="max-width:140px;" />
             </div>
           `
           )
@@ -346,7 +353,20 @@ function openCreatePoModal(refreshFn) {
         }
       }
 
+      const whCapHint = document.getElementById('poTargetWhCapHint');
+      function updateWhCapHint() {
+        if (!whCapHint) return;
+        const selectedWh = warehouses.find((w) => w.id === Number(whSelect?.value));
+        if (!selectedWh) {
+          whCapHint.textContent = '';
+          return;
+        }
+        const remCap = Number(selectedWh.remaining_capacity_doses ?? selectedWh.capacity_doses ?? 0);
+        whCapHint.textContent = `Sisa kapasitas ruang pendingin tersedia: ${formatDoses(remCap)} dari ${formatDoses(selectedWh.capacity_doses || 0)}.`;
+      }
+
       renderLinesForMfg(initialMfgId);
+      updateWhCapHint();
       loadDemandSummary();
 
       mfgSelect?.addEventListener('change', () => {
@@ -354,6 +374,7 @@ function openCreatePoModal(refreshFn) {
         loadDemandSummary();
       });
       whSelect?.addEventListener('change', () => {
+        updateWhCapHint();
         loadDemandSummary();
       });
 
@@ -382,16 +403,37 @@ function openCreatePoModal(refreshFn) {
       document.getElementById('poCreateCancelBtn')?.addEventListener('click', closeModal);
       document.getElementById('poCreateSubmitBtn')?.addEventListener('click', async () => {
         const items = [];
-        document.querySelectorAll('.po-vax-check:checked').forEach((chk) => {
+        let totalPoDoses = 0;
+        for (const chk of document.querySelectorAll('.po-vax-check:checked')) {
           const vaxId = Number(chk.dataset.vaxId);
-          const qty = parseInt(document.querySelector(`.po-vax-qty[data-vax-id="${vaxId}"]`)?.value || '0', 10);
-          if (qty > 0) items.push({ vaccine_id: vaxId, requested_doses: qty });
-        });
+          const vax = vaccines.find((v) => v.id === vaxId);
+          const qty = parseStrictIntInput(document.querySelector(`.po-vax-qty[data-vax-id="${vaxId}"]`)?.value);
+          if (!Number.isInteger(qty) || qty <= 0) {
+            showToast('Jumlah Tidak Valid', `Jumlah dosis untuk ${vax?.name || 'vaksin'} harus bilangan bulat lebih dari 0.`, 'peringatan');
+            return;
+          }
+          totalPoDoses += qty;
+          items.push({ vaccine_id: vaxId, requested_doses: qty });
+        }
         if (items.length === 0) {
           showToast('Pilih Vaksin', 'Centang minimal satu jenis vaksin yang dipesan.', 'peringatan');
           return;
         }
         const targetFulfillmentDate = document.getElementById('poTargetFulfillmentDate')?.value.trim() || '';
+        if (targetFulfillmentDate && targetFulfillmentDate < getTodayIso()) {
+          showToast('Tanggal Tidak Valid', 'Target tanggal pemenuhan tidak boleh sebelum hari ini.', 'peringatan');
+          return;
+        }
+        const selectedWh = warehouses.find((w) => w.id === Number(whSelect.value));
+        const remCap = Number(selectedWh?.remaining_capacity_doses ?? selectedWh?.capacity_doses ?? Infinity);
+        if (totalPoDoses > remCap) {
+          showToast(
+            'Melebihi Kapasitas Gudang',
+            `Total pesanan (${formatDoses(totalPoDoses)}) melampaui sisa kapasitas ${selectedWh?.name || 'gudang tujuan'} (${formatDoses(remCap)}).`,
+            'peringatan'
+          );
+          return;
+        }
         const payload = {
           manufacturer_id: Number(mfgSelect.value),
           target_warehouse_id: Number(whSelect.value),
@@ -452,10 +494,10 @@ function buildPoDispatchSectionHtml(po, readyBoxes, assignedCourier, defaultEtaD
           <input type="text" class="form-control po-disp-batch" data-vax-id="${item.vaccine_id}" value="MFG-${po.po_number.slice(-4)}-${idx + 1}" required />
         </td>
         <td>
-          <input type="date" class="form-control po-disp-exp" data-vax-id="${item.vaccine_id}" value="2027-09-30" required />
+          <input type="date" class="form-control po-disp-exp" data-vax-id="${item.vaccine_id}" min="${getOffsetIsoDate(1)}" value="2027-09-30" required />
         </td>
         <td>
-          <input type="number" class="form-control po-disp-qty" data-vax-id="${item.vaccine_id}" value="${item.requested_doses}" min="1" required />
+          <input type="number" class="form-control po-disp-qty" data-vax-id="${item.vaccine_id}" value="${item.requested_doses}" min="1" max="${item.requested_doses}" step="1" required />
         </td>
         ${buildPoDispatchItemBoxCellHtml(item, readyBoxes, hasIncompatibleItems)}
       </tr>
@@ -493,8 +535,8 @@ function buildPoDispatchSectionHtml(po, readyBoxes, assignedCourier, defaultEtaD
         <div class="form-group">
           <label for="poDispBoxSelect" class="form-label">Kotak Pendingin Pengiriman</label>
           <select id="poDispBoxSelect" class="form-control">
-            ${readyBoxes.map((b) => `<option value="${b.id}">${escapeHtml(b.box_code)} — ${escapeHtml(b.label)}</option>`).join('')}
-            <option value="__new__">+ Buat Kotak Transit Baru</option>
+            ${readyBoxes.map((b) => `<option value="${b.id}">${escapeHtml(b.box_code)} — ${escapeHtml(b.label)} (maks. ${formatDoses(b.max_capacity_doses || 10000)})</option>`).join('')}
+            <option value="__new__">+ Buat Kotak Transit Baru (maks. 10.000 dosis)</option>
           </select>
         </div>
         <div class="form-group">
@@ -536,7 +578,7 @@ function buildPoDispatchSectionHtml(po, readyBoxes, assignedCourier, defaultEtaD
         </div>
         <div class="form-group">
           <label for="poDispEta" class="form-label">Perkiraan Tanggal Tiba</label>
-          <input type="date" id="poDispEta" class="form-control" value="${defaultEtaDate}" required />
+          <input type="date" id="poDispEta" class="form-control" min="${getTodayIso()}" value="${defaultEtaDate}" required />
         </div>
       </div>
       <div class="form-group" style="margin-top:8px;">
@@ -553,7 +595,7 @@ function buildPoValidateSectionHtml(defaultReadyDate) {
       <h3 class="card-title">Konfirmasi Pesanan oleh Pabrik</h3>
       <div class="form-group" style="margin-bottom:10px;">
         <label for="poReadyDateInput" class="form-label">Perkiraan Tanggal Siap Kirim</label>
-        <input type="date" id="poReadyDateInput" class="form-control" value="${defaultReadyDate}" />
+        <input type="date" id="poReadyDateInput" class="form-control" min="${getTodayIso()}" value="${defaultReadyDate}" />
       </div>
       <div class="form-group">
         <label for="poRejectReasonInput" class="form-label">Alasan Penolakan (Isi hanya jika menolak pesanan)</label>
@@ -608,8 +650,9 @@ function hasTemperatureConflictInGroups(groups) {
   return false;
 }
 
-function evaluatePoDispatchCompatibility(poItems, boxSel) {
+function evaluatePoDispatchCompatibility(poItems, boxSel, readyBoxes = []) {
   const defaultTarget = resolveDefaultBoxTarget(boxSel);
+  const readyBoxMap = new Map((readyBoxes || []).map((b) => [String(b.id), b]));
   const groups = new Map();
   for (const item of poItems) {
     const itemBoxSel = document.querySelector(`.po-disp-item-box[data-vax-id="${item.vaccine_id}"]`);
@@ -619,11 +662,25 @@ function evaluatePoDispatchCompatibility(poItems, boxSel) {
     groups.get(boxKey).push(item);
   }
   const hasConflict = hasTemperatureConflictInGroups(groups);
+  const boxOverflows = [];
+  for (const [boxKey, grpItems] of groups.entries()) {
+    const boxObj = readyBoxMap.get(String(boxKey));
+    const maxCap = Number(boxObj?.max_capacity_doses || 10000);
+    const existingDoses = Number(boxObj?.total_doses || 0);
+    const plannedDoses = grpItems.reduce((sum, item) => {
+      const val = parseStrictIntInput(document.querySelector(`.po-disp-qty[data-vax-id="${item.vaccine_id}"]`)?.value);
+      return sum + (Number.isInteger(val) && val > 0 ? val : 0);
+    }, 0);
+    if (existingDoses + plannedDoses > maxCap) {
+      const boxName = boxObj ? boxObj.box_code : 'Kotak Transit Baru';
+      boxOverflows.push(`${boxName} (${formatDoses(existingDoses + plannedDoses)} / maks. ${formatDoses(maxCap)})`);
+    }
+  }
   const anyIncompatiblePair =
     poItems.length > 1 &&
     Math.max(...poItems.map((i) => Number(i.min_temp_c ?? 2))) >
       Math.min(...poItems.map((i) => Number(i.max_temp_c ?? 8)));
-  return { hasConflict, anyIncompatiblePair, groupCount: groups.size };
+  return { hasConflict, boxOverflows, anyIncompatiblePair, groupCount: groups.size };
 }
 
 function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
@@ -636,8 +693,8 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
   const canDispatch = isProdusen && ['diproses_pabrik', 'siap_kirim'].includes(po.status);
   const st = PO_STATUS_MAP[po.status] || { label: po.status, badge: 'badge-neutral' };
   const readyBoxes = (mfgBoxes || []).filter((b) => b.custody_type === 'manufacturer' && b.health_status === 'normal');
-  const defaultReadyDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-  const defaultEtaDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const defaultReadyDate = getOffsetIsoDate(3);
+  const defaultEtaDate = getOffsetIsoDate(2);
   const assignedCourier = pickUniqueCourierAssignment(existingShipments || [], {
     type: 'produsen',
     manufacturerId: po.manufacturer_id
@@ -684,6 +741,10 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
 
       document.getElementById('poAcceptBtn')?.addEventListener('click', async () => {
         const readyDate = document.getElementById('poReadyDateInput')?.value;
+        if (!readyDate || readyDate < getTodayIso()) {
+          showToast('Tanggal Tidak Valid', 'Perkiraan tanggal siap kirim wajib diisi dan tidak boleh sebelum hari ini.', 'peringatan');
+          return;
+        }
         const btn = document.getElementById('poAcceptBtn');
         btn.disabled = true;
         btn.textContent = 'Menyimpan...';
@@ -772,11 +833,14 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
 
       function updatePoDispCompatBanner() {
         if (!poCompatBanner || !canDispatch) return;
-        const { hasConflict, anyIncompatiblePair, groupCount } = evaluatePoDispatchCompatibility(po.items || [], boxSel);
+        const { hasConflict, boxOverflows, anyIncompatiblePair, groupCount } = evaluatePoDispatchCompatibility(po.items || [], boxSel, readyBoxes);
         if (hasConflict) {
           poCompatBanner.className = 'inline-alert danger';
           poCompatBanner.textContent =
             'Ada kotak yang mencampur vaksin suhu berbeda. Pisahkan vaksin beku (-25°C s.d. -15°C) ke kotak terpisah.';
+        } else if (boxOverflows.length > 0) {
+          poCompatBanner.className = 'inline-alert danger';
+          poCompatBanner.textContent = `Muatan melebihi kapasitas kotak transit pada ${boxOverflows.join(', ')}.`;
         } else if (anyIncompatiblePair) {
           poCompatBanner.className = 'inline-alert sukses';
           poCompatBanner.textContent = `Pembagian kotak sesuai: ${groupCount} kotak terpisah siap dikirim.`;
@@ -787,6 +851,9 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
       }
 
       updatePoDispCompatBanner();
+      document.querySelectorAll('.po-disp-qty').forEach((inp) => {
+        inp.addEventListener('input', updatePoDispCompatBanner);
+      });
       boxSel?.addEventListener('change', () => {
         const newBoxDiv = document.getElementById('poNewBoxFields');
         if (boxSel.value === '__new__') newBoxDiv?.classList.remove('hidden');
@@ -842,14 +909,35 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
 
       document.getElementById('poDispSubmitBtn')?.addEventListener('click', async () => {
         const altCodeSuffix = `${Date.now().toString(36).slice(-4).toUpperCase()}${Math.floor(Math.random() * 90 + 10)}`;
-        const items = (po.items || []).map((i) => {
+        const todayIso = getTodayIso();
+        const items = [];
+        for (const i of po.items || []) {
           const itemBoxSel = document.querySelector(`.po-disp-item-box[data-vax-id="${i.vaccine_id}"]`);
           const itemBoxChoice = itemBoxSel ? itemBoxSel.value : '__default__';
+          const batchCode = document.querySelector(`.po-disp-batch[data-vax-id="${i.vaccine_id}"]`)?.value.trim() || '';
+          const expiryDate = document.querySelector(`.po-disp-exp[data-vax-id="${i.vaccine_id}"]`)?.value || '';
+          const qty = parseStrictIntInput(document.querySelector(`.po-disp-qty[data-vax-id="${i.vaccine_id}"]`)?.value);
+          if (!batchCode) {
+            showToast('Batch Wajib Diisi', `Nomor batch untuk ${i.vaccine_name} wajib diisi.`, 'peringatan');
+            return;
+          }
+          if (!expiryDate || expiryDate <= todayIso) {
+            showToast('Kedaluwarsa Tidak Valid', `Tanggal kedaluwarsa ${i.vaccine_name} harus setelah hari ini.`, 'peringatan');
+            return;
+          }
+          if (!Number.isInteger(qty) || qty !== Number(i.requested_doses)) {
+            showToast(
+              'Jumlah Dosis Tidak Sesuai',
+              `Jumlah dikirim untuk ${i.vaccine_name} wajib bilangan bulat tepat ${formatDoses(i.requested_doses)}.`,
+              'peringatan'
+            );
+            return;
+          }
           const entry = {
             vaccine_id: i.vaccine_id,
-            batch_code: document.querySelector(`.po-disp-batch[data-vax-id="${i.vaccine_id}"]`)?.value.trim(),
-            expiry_date: document.querySelector(`.po-disp-exp[data-vax-id="${i.vaccine_id}"]`)?.value,
-            quantity_doses: parseInt(document.querySelector(`.po-disp-qty[data-vax-id="${i.vaccine_id}"]`)?.value || '0', 10)
+            batch_code: batchCode,
+            expiry_date: expiryDate,
+            quantity_doses: qty
           };
           if (itemBoxChoice === '__new_alt__') {
             entry.box_code = `BOX-MFG-F${altCodeSuffix}`;
@@ -857,8 +945,19 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
           } else if (itemBoxChoice && itemBoxChoice !== '__default__') {
             entry.box_id = Number(itemBoxChoice);
           }
-          return entry;
-        });
+          items.push(entry);
+        }
+
+        const etaDate = document.getElementById('poDispEta')?.value || '';
+        if (!etaDate || etaDate < todayIso) {
+          showToast('Tanggal Tiba Tidak Valid', 'Perkiraan tanggal tiba tidak boleh sebelum hari ini.', 'peringatan');
+          return;
+        }
+        const { boxOverflows } = evaluatePoDispatchCompatibility(po.items || [], boxSel, readyBoxes);
+        if (boxOverflows.length > 0) {
+          showToast('Melebihi Kapasitas Kotak', `Muatan melebihi kapasitas maksimal kotak pada ${boxOverflows.join(', ')}.`, 'peringatan');
+          return;
+        }
 
         const boxChoice = boxSel?.value;
         const etaTime = document.getElementById('poDispEtaTime')?.value.trim() || '';
@@ -870,7 +969,7 @@ function openPoDetailModal(po, mfgBoxes, existingShipments, refreshFn) {
           courier_name: document.getElementById('poDispCourier')?.value.trim(),
           vehicle_plate: document.getElementById('poDispPlate')?.value.trim(),
           driver_phone: document.getElementById('poDispPhone')?.value.trim(),
-          eta_date: document.getElementById('poDispEta')?.value,
+          eta_date: etaDate,
           eta_time: etaTime || undefined,
           items
         };

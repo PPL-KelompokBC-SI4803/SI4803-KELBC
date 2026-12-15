@@ -4,6 +4,13 @@ const { canAccessPO } = require('../services/scopeService');
 const { getWarehouseCapacitySummary } = require('../services/capacityService');
 const { generateNextCode } = require('../services/codeGenerator');
 const {
+  BOX_CAPACITY_BY_CATEGORY,
+  parseStrictPositiveInt,
+  isValidCalendarDate,
+  isValidIndonesianPhone,
+  assertBoxCapacityNotExceeded,
+  getLocalTodayIso,
+  assertBoxHealthyForPacking,
   getActiveBoxItems,
   validateVaccinesCompatibility,
   recalculateBoxSafeRange,
@@ -31,19 +38,6 @@ const PO_BASE_SELECT = `
   JOIN regions reg ON po.target_region_id = reg.id
   JOIN users u ON po.created_by_user_id = u.id
 `;
-
-function isValidCalendarDate(dateString) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateString);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return year >= 1 &&
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day;
-}
 
 function parseDemandSummaryJson(rawJson) {
   if (!rawJson) return [];
@@ -354,17 +348,33 @@ function parseOptionalFulfillmentDate(rawVal) {
       date: null
     };
   }
+  if (rawTargetDate < getLocalTodayIso()) {
+    return {
+      error: 'Target tanggal pemenuhan tidak boleh sebelum hari ini.',
+      date: null
+    };
+  }
   return { error: null, date: rawTargetDate };
 }
 
 function validateAndMergePOItems(items, manufacturerId, manufacturerName) {
   const mergedItems = new Map();
-  const findVaccineStmt = db.prepare('SELECT id, name, manufacturer_id FROM vaccines WHERE id = ?');
+  const findVaccineStmt = db.prepare('SELECT id, name, manufacturer_id, is_active FROM vaccines WHERE id = ?');
 
   for (const item of items) {
-    const vaccineId = Number(item.vaccine_id);
-    const requestedDoses = Number(item.requested_doses);
-    if (!Number.isInteger(vaccineId) || !Number.isInteger(requestedDoses) || requestedDoses <= 0) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return {
+        error: {
+          status: 400,
+          code: 'ERR_BAD_REQUEST',
+          message: 'Format item pesanan vaksin tidak valid.'
+        },
+        mergedItems: null
+      };
+    }
+    const vaccineId = parseStrictPositiveInt(item.vaccine_id);
+    const requestedDoses = parseStrictPositiveInt(item.requested_doses);
+    if (!Number.isInteger(vaccineId) || !Number.isInteger(requestedDoses)) {
       return {
         error: {
           status: 400,
@@ -381,6 +391,16 @@ function validateAndMergePOItems(items, manufacturerId, manufacturerName) {
           status: 404,
           code: 'ERR_NOT_FOUND',
           message: `Jenis vaksin #${vaccineId} tidak ditemukan.`
+        },
+        mergedItems: null
+      };
+    }
+    if (!vax.is_active) {
+      return {
+        error: {
+          status: 422,
+          code: 'ERR_DOMAIN_VALIDATION',
+          message: `${vax.name} sedang tidak aktif.`
         },
         mergedItems: null
       };
@@ -403,9 +423,12 @@ function validateAndMergePOItems(items, manufacturerId, manufacturerName) {
 
 function createPurchaseOrder(req, res) {
   const body = req.body || {};
-  const manufacturerId = Number(body.manufacturer_id);
-  const targetWarehouseId = Number(body.target_warehouse_id);
+  const manufacturerId = parseStrictPositiveInt(body.manufacturer_id);
+  const targetWarehouseId = parseStrictPositiveInt(body.target_warehouse_id);
   const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+  if (notes.length > 500) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Catatan pengadaan maksimal 500 karakter.');
+  }
 
   const { error: dateError, date: targetFulfillmentDate } = parseOptionalFulfillmentDate(
     body.target_fulfillment_date
@@ -425,9 +448,15 @@ function createPurchaseOrder(req, res) {
   if (!mfg) {
     return sendError(res, 404, 'ERR_NOT_FOUND', 'Produsen vaksin tidak ditemukan.');
   }
+  if (!mfg.is_active) {
+    return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Produsen vaksin sedang tidak aktif.');
+  }
   const wh = db.prepare('SELECT * FROM warehouses WHERE id = ?').get(targetWarehouseId);
   if (!wh) {
     return sendError(res, 404, 'ERR_NOT_FOUND', 'Gudang tujuan tidak ditemukan.');
+  }
+  if (!wh.is_active) {
+    return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Gudang tujuan sedang tidak aktif.');
   }
 
   const { error: itemsError, mergedItems } = validateAndMergePOItems(
@@ -437,6 +466,20 @@ function createPurchaseOrder(req, res) {
   );
   if (itemsError) {
     return sendError(res, itemsError.status, itemsError.code, itemsError.message);
+  }
+
+  let totalRequestedDoses = 0;
+  for (const d of mergedItems.values()) {
+    totalRequestedDoses += d;
+  }
+  const warehouseCapacity = getWarehouseCapacitySummary(wh.id);
+  if (warehouseCapacity && totalRequestedDoses > warehouseCapacity.remaining_capacity_doses) {
+    return sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      `Total pesanan (${totalRequestedDoses.toLocaleString('id-ID')} dosis) melebihi sisa kapasitas ruang pendingin ${wh.name} (${warehouseCapacity.remaining_capacity_doses.toLocaleString('id-ID')} dosis).`
+    );
   }
 
   const demandResult = computeWarehouseDemandSummary({
@@ -575,15 +618,21 @@ function parsePOValidationPayload(body) {
   }
 
   const readyDate = typeof safeBody.estimated_ready_date === 'string' ? safeBody.estimated_ready_date.trim() : '';
-  if (!readyDate || !/^\d{4}-\d{2}-\d{2}$/.test(readyDate)) {
-    return { error: 'Tanggal perkiraan siap kirim wajib diisi (YYYY-MM-DD).', data: null };
+  if (!isValidCalendarDate(readyDate)) {
+    return { error: 'Tanggal perkiraan siap kirim wajib diisi dengan format kalender yang valid (YYYY-MM-DD).', data: null };
+  }
+  if (readyDate < getLocalTodayIso()) {
+    return { error: 'Tanggal perkiraan siap kirim tidak boleh sebelum hari ini.', data: null };
   }
   return { error: null, data: { decision, reason: null, readyDate } };
 }
 
 function validatePurchaseOrder(req, res) {
   const user = req.user;
-  const id = Number(req.params.id);
+  const id = parseStrictPositiveInt(req.params.id);
+  if (!Number.isInteger(id)) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID pesanan pabrik tidak valid.');
+  }
   const po = db
     .prepare(`
       SELECT po.*, m.name AS manufacturer_name, w.name AS target_warehouse_name
@@ -639,7 +688,13 @@ function validatePurchaseOrder(req, res) {
 
 function parseDispatchPayload(body) {
   const safeBody = body || {};
-  const defaultBoxId = safeBody.box_id ? Number(safeBody.box_id) : null;
+  let defaultBoxId = null;
+  if (safeBody.box_id !== undefined && safeBody.box_id !== null && safeBody.box_id !== '') {
+    defaultBoxId = parseStrictPositiveInt(safeBody.box_id);
+    if (!Number.isInteger(defaultBoxId)) {
+      return { error: 'ID kotak pendingin utama tidak valid.', data: null };
+    }
+  }
   const defaultBoxCode = typeof safeBody.box_code === 'string' ? safeBody.box_code.trim().toUpperCase() : '';
   const defaultBoxLabel = typeof safeBody.box_label === 'string' ? safeBody.box_label.trim() : '';
   const rawDeliveryNote = typeof safeBody.delivery_note_number === 'string'
@@ -666,9 +721,21 @@ function parseDispatchPayload(body) {
     etaTime = rawEtaTime;
   }
 
-  if (!courierName || !vehiclePlate || !driverPhone || !etaDate || !/^\d{4}-\d{2}-\d{2}$/.test(etaDate)) {
+  if (!courierName || !vehiclePlate || !driverPhone || !isValidCalendarDate(etaDate)) {
     return {
-      error: 'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba (YYYY-MM-DD).',
+      error: 'Mohon lengkapi nama pengantar, pelat kendaraan, nomor telepon, dan tanggal perkiraan tiba yang valid (YYYY-MM-DD).',
+      data: null
+    };
+  }
+  if (courierName.length > 120 || vehiclePlate.length > 32 || !isValidIndonesianPhone(driverPhone, 7)) {
+    return {
+      error: 'Format nama pengantar, pelat kendaraan, atau nomor telepon pengantar tidak valid.',
+      data: null
+    };
+  }
+  if (etaDate < getLocalTodayIso()) {
+    return {
+      error: 'Tanggal perkiraan tiba tidak boleh sebelum hari ini.',
       data: null
     };
   }
@@ -696,7 +763,7 @@ function parseDispatchPayload(body) {
 }
 
 function resolveOrCreateManufacturerBox(targetBoxId, targetBoxCode, targetBoxLabel, manufacturerId, targetRegionId) {
-  if (targetBoxId) {
+  if (targetBoxId !== null && targetBoxId !== undefined) {
     const b = db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(targetBoxId);
     if (!b) {
       throw new AppError(404, 'ERR_NOT_FOUND', 'Kotak pendingin tidak ditemukan.');
@@ -707,28 +774,27 @@ function resolveOrCreateManufacturerBox(targetBoxId, targetBoxCode, targetBoxLab
     if (b.custody_type === 'in_transit' || b.active_shipment_id) {
       throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${b.box_code} sedang digunakan pada pengiriman lain.`);
     }
-    if (b.health_status === 'terkarantina') {
-      throw new AppError(422, 'ERR_QUARANTINED_BATCH_BLOCKED', `Kotak ${b.box_code} berstatus terkarantina.`);
-    }
-    if (b.health_status === 'bahaya') {
-      throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Kotak ${b.box_code} sedang berstatus bahaya suhu dan tidak dapat digunakan untuk pengiriman.`);
-    }
+    assertBoxHealthyForPacking(b);
     return { box: b, isNew: false };
   }
   if (targetBoxCode) {
+    if (!/^[A-Z0-9-]{3,40}$/.test(targetBoxCode)) {
+      throw new AppError(400, 'ERR_BAD_REQUEST', 'Kode kotak baru harus terdiri dari 3–40 karakter huruf, angka, atau tanda hubung.');
+    }
     const existingByCode = db.prepare('SELECT * FROM cold_boxes WHERE UPPER(box_code) = ?').get(targetBoxCode);
     if (existingByCode) {
       throw new AppError(409, 'ERR_CONFLICT', `Kode kotak '${targetBoxCode}' sudah terdaftar.`);
     }
+    const defaultCap = BOX_CAPACITY_BY_CATEGORY.transit_pabrik.defaultDoses;
     const boxInfo = db
       .prepare(`
         INSERT INTO cold_boxes (
           box_code, label, box_category, custody_type, region_id,
           warehouse_id, facility_id, manufacturer_id, active_shipment_id,
-          current_temp_c, min_safe_temp_c, max_safe_temp_c, health_status
-        ) VALUES (?, ?, 'transit_pabrik', 'manufacturer', ?, NULL, NULL, ?, NULL, 4.2, 2.0, 8.0, 'normal')
+          current_temp_c, min_safe_temp_c, max_safe_temp_c, max_capacity_doses, health_status
+        ) VALUES (?, ?, 'transit_pabrik', 'manufacturer', ?, NULL, NULL, ?, NULL, 4.2, 2.0, 8.0, ?, 'normal')
       `)
-      .run(targetBoxCode, targetBoxLabel || `Kotak Transit ${targetBoxCode}`, targetRegionId, manufacturerId);
+      .run(targetBoxCode, targetBoxLabel || `Kotak Transit ${targetBoxCode}`, targetRegionId, manufacturerId, defaultCap);
     return {
       box: db.prepare('SELECT * FROM cold_boxes WHERE id = ?').get(boxInfo.lastInsertRowid),
       isNew: true
@@ -738,11 +804,14 @@ function resolveOrCreateManufacturerBox(targetBoxId, targetBoxCode, targetBoxLab
 }
 
 function resolveLineBoxInputs(line, defaults) {
-  const hasLineBoxId = Boolean(line.box_id);
+  const hasLineBoxId = line.box_id !== undefined && line.box_id !== null && line.box_id !== '';
   const hasLineBoxCode = typeof line.box_code === 'string' && line.box_code.trim().length > 0;
   let lineBoxId = defaults.boxId;
   if (hasLineBoxId) {
-    lineBoxId = Number(line.box_id);
+    lineBoxId = parseStrictPositiveInt(line.box_id);
+    if (!Number.isInteger(lineBoxId)) {
+      throw new AppError(400, 'ERR_BAD_REQUEST', 'ID kotak pendingin pada baris item tidak valid.');
+    }
   } else if (hasLineBoxCode) {
     lineBoxId = null;
   }
@@ -762,16 +831,22 @@ function resolveLineBoxInputs(line, defaults) {
 }
 
 function validateDispatchLine(line, po, poItemByVaccine, seenPayloadBatchCodes) {
-  const vaccineId = Number(line.vaccine_id);
+  if (!line || typeof line !== 'object' || Array.isArray(line)) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Format baris pengiriman vaksin tidak valid.');
+  }
+  const vaccineId = parseStrictPositiveInt(line.vaccine_id);
   const batchCode = typeof line.batch_code === 'string' ? line.batch_code.trim().toUpperCase() : '';
   const expiryDate = typeof line.expiry_date === 'string' ? line.expiry_date.trim() : '';
-  const qty = Number(line.quantity_doses);
+  const qty = parseStrictPositiveInt(line.quantity_doses);
 
-  if (!Number.isInteger(vaccineId) || !batchCode || !expiryDate || !Number.isInteger(qty) || qty <= 0) {
-    throw new AppError(400, 'ERR_BAD_REQUEST', 'Setiap item pengiriman harus menyertakan jenis vaksin, nomor batch, tanggal kedaluwarsa, dan jumlah dosis (> 0).');
+  if (!Number.isInteger(vaccineId) || !batchCode || !expiryDate || !Number.isInteger(qty)) {
+    throw new AppError(400, 'ERR_BAD_REQUEST', 'Setiap item pengiriman harus menyertakan jenis vaksin, nomor batch, tanggal kedaluwarsa, dan jumlah dosis bulat (> 0).');
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) || isNaN(Date.parse(expiryDate))) {
+  if (!isValidCalendarDate(expiryDate)) {
     throw new AppError(400, 'ERR_BAD_REQUEST', `Format tanggal kedaluwarsa tidak valid pada batch ${batchCode}.`);
+  }
+  if (expiryDate <= getLocalTodayIso()) {
+    throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Tanggal kedaluwarsa batch ${batchCode} (${expiryDate}) sudah lewat atau hari ini dan tidak layak dikirim.`);
   }
   if (seenPayloadBatchCodes.has(batchCode)) {
     throw new AppError(409, 'ERR_CONFLICT', `Nomor batch '${batchCode}' tercantum lebih dari sekali dalam pengiriman ini.`);
@@ -785,6 +860,9 @@ function validateDispatchLine(line, po, poItemByVaccine, seenPayloadBatchCodes) 
   const vax = db.prepare('SELECT * FROM vaccines WHERE id = ?').get(vaccineId);
   if (!vax) {
     throw new AppError(404, 'ERR_NOT_FOUND', `Vaksin #${vaccineId} tidak ditemukan.`);
+  }
+  if (!vax.is_active) {
+    throw new AppError(422, 'ERR_DOMAIN_VALIDATION', `Vaksin ${vax.name} sedang tidak aktif.`);
   }
   const dupBatch = db
     .prepare('SELECT id FROM batches WHERE UPPER(batch_code) = ? AND warehouse_id = ?')
@@ -838,12 +916,27 @@ function groupDispatchItemsByBox(items, po, defaults, manufacturerId) {
     packedPerVaccine.set(validated.vaccineId, (packedPerVaccine.get(validated.vaccineId) || 0) + validated.qty);
   }
 
-  return { boxGroups, packedPerVaccine };
+  return { boxGroups, packedPerVaccine, poItems };
 }
 
-function validateBoxGroupsAndCapacity(boxGroups, packedPerVaccine, po) {
+function validateBoxGroupsAndCapacity(boxGroups, packedPerVaccine, poItems, po) {
+  for (const poItem of poItems) {
+    const packedQty = packedPerVaccine.get(poItem.vaccine_id) || 0;
+    if (packedQty !== poItem.requested_doses) {
+      throw new AppError(
+        422,
+        'ERR_DOMAIN_VALIDATION',
+        `Jumlah dosis dikirim untuk vaksin #${poItem.vaccine_id} (${packedQty.toLocaleString('id-ID')} dosis) harus tepat sama dengan jumlah pesanan (${poItem.requested_doses.toLocaleString('id-ID')} dosis).`
+      );
+    }
+  }
+
   for (const grp of boxGroups.values()) {
     const existingItems = getActiveBoxItems(grp.box.id);
+    const existingDoses = existingItems.reduce((sum, item) => sum + Number(item.quantity_doses || 0), 0);
+    const incomingDoses = grp.entries.reduce((sum, entry) => sum + entry.qty, 0);
+    assertBoxCapacityNotExceeded(grp.box, existingDoses, incomingDoses);
+
     const { min_safe_temp_c, max_safe_temp_c } = validateVaccinesCompatibility(existingItems, grp.vaccines);
     grp.min_safe_temp_c = min_safe_temp_c;
     grp.max_safe_temp_c = max_safe_temp_c;
@@ -931,7 +1024,10 @@ function persistDispatchedBoxes(shipmentId, po, boxGroups, userId) {
 
 function dispatchPurchaseOrder(req, res) {
   const user = req.user;
-  const id = Number(req.params.id);
+  const id = parseStrictPositiveInt(req.params.id);
+  if (!Number.isInteger(id)) {
+    return sendError(res, 400, 'ERR_BAD_REQUEST', 'ID pesanan pabrik tidak valid.');
+  }
   const po = db
     .prepare(`
       SELECT po.*, m.name AS manufacturer_name, w.name AS target_warehouse_name
@@ -971,13 +1067,13 @@ function dispatchPurchaseOrder(req, res) {
       throw new AppError(409, 'ERR_CONFLICT', `Nomor Surat Jalan '${deliveryNoteNumber}' sudah digunakan.`);
     }
 
-    const { boxGroups, packedPerVaccine } = groupDispatchItemsByBox(
+    const { boxGroups, packedPerVaccine, poItems } = groupDispatchItemsByBox(
       parsed.items,
       po,
       parsed.defaults,
       user.manufacturer_id
     );
-    const totalDispatchDoses = validateBoxGroupsAndCapacity(boxGroups, packedPerVaccine, po);
+    const totalDispatchDoses = validateBoxGroupsAndCapacity(boxGroups, packedPerVaccine, poItems, po);
 
     const shipmentCode = generateNextCode('KRM');
     const shipInfo = db

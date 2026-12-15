@@ -248,8 +248,10 @@ function openUserApprovalModal(targetUser, refreshFn) {
 
   function renderWarehouseOptions(regionId) {
     const matching = warehouses.filter((w) => w.region_id === Number(regionId));
-    const list = matching.length > 0 ? matching : warehouses;
-    return list
+    if (matching.length === 0) {
+      return '<option value="">Tidak ada Gudang Farmasi di wilayah ini</option>';
+    }
+    return matching
       .map(
         (w) =>
           `<option value="${w.id}" ${w.id === targetUser.warehouse_id ? 'selected' : ''}>${escapeHtml(w.name)} (${escapeHtml(w.region_name)})</option>`
@@ -259,8 +261,10 @@ function openUserApprovalModal(targetUser, refreshFn) {
 
   function renderFacilityOptions(regionId) {
     const matching = facilities.filter((f) => f.region_id === Number(regionId));
-    const list = matching.length > 0 ? matching : facilities;
-    return list
+    if (matching.length === 0) {
+      return '<option value="">Tidak ada Puskesmas di wilayah ini</option>';
+    }
+    return matching
       .map(
         (f) =>
           `<option value="${f.id}" ${f.id === targetUser.facility_id ? 'selected' : ''}>${escapeHtml(f.name)} (${escapeHtml(f.region_name)})</option>`
@@ -342,15 +346,20 @@ function openUserApprovalModal(targetUser, refreshFn) {
 
       document.getElementById('apprApproveBtn')?.addEventListener('click', async () => {
         const regionId = Number(document.getElementById('apprRegionSelect')?.value);
-        const warehouseId = document.getElementById('apprWarehouseSelect')
-          ? Number(document.getElementById('apprWarehouseSelect').value)
-          : undefined;
-        const facilityId = document.getElementById('apprFacilitySelect')
-          ? Number(document.getElementById('apprFacilitySelect').value)
-          : undefined;
-        const manufacturerId = document.getElementById('apprMfgSelect')
-          ? Number(document.getElementById('apprMfgSelect').value)
-          : undefined;
+        const whEl = document.getElementById('apprWarehouseSelect');
+        const facEl = document.getElementById('apprFacilitySelect');
+        const mfgEl = document.getElementById('apprMfgSelect');
+        const warehouseId = whEl && whEl.value ? Number(whEl.value) : undefined;
+        const facilityId = facEl && facEl.value ? Number(facEl.value) : undefined;
+        const manufacturerId = mfgEl && mfgEl.value ? Number(mfgEl.value) : undefined;
+        if (targetUser.role === 'gudang' && !warehouseId) {
+          showToast('Penempatan Tidak Lengkap', 'Pilih Gudang Farmasi yang sesuai wilayah tugas.', 'peringatan');
+          return;
+        }
+        if (targetUser.role === 'puskesmas' && !facilityId) {
+          showToast('Penempatan Tidak Lengkap', 'Pilih Puskesmas yang sesuai wilayah tugas.', 'peringatan');
+          return;
+        }
 
         const btn = document.getElementById('apprApproveBtn');
         btn.disabled = true;
