@@ -23,6 +23,60 @@ export async function loadAlarmsAndSyncBanner() {
   }
 }
 
+function formatShipmentBannerNote(primary) {
+  if (!primary.shipment_code) return '';
+  const courierNote = primary.courier_name ? ` bersama pengemudi ${escapeHtml(primary.courier_name)}` : '';
+  return `Pengiriman ${escapeHtml(primary.shipment_code)}${courierNote}.`;
+}
+
+function buildAlarmBannerActionsHtml(primary, canMitigate, canQuarantine) {
+  const mitigateBtnHtml =
+    canMitigate && ['aktif', 'diketahui'].includes(primary.status)
+      ? '<button type="button" id="bannerMitigateBtn" class="btn btn-secondary">Catat Tindakan Darurat</button>'
+      : '';
+  const ackHtml =
+    primary.status === 'aktif'
+      ? '<button type="button" id="bannerAckBtn" class="btn btn-secondary">Tandai Sudah Diketahui</button>'
+      : `<span class="badge badge-warn">Sudah Diketahui (${escapeHtml(primary.acknowledged_by_name || 'Petugas')})</span>`;
+  const quarantineBtnHtml = canQuarantine
+    ? '<button type="button" id="bannerQuarantineBtn" class="btn btn-warn">Karantina Isi Kotak</button>'
+    : '';
+  const muteLabel = state.audioMutedLocally ? 'Aktifkan Suara Lagi' : 'Matikan Suara Sementara';
+
+  return `
+    ${mitigateBtnHtml}
+    ${ackHtml}
+    ${quarantineBtnHtml}
+    <button type="button" id="bannerMuteBtn" class="btn btn-secondary">
+      ${muteLabel}
+    </button>
+  `;
+}
+
+function bindAlarmBannerEvents(primary, activeAlarms) {
+  const mitigateBtn = document.getElementById('bannerMitigateBtn');
+  if (mitigateBtn) {
+    mitigateBtn.addEventListener('click', () => openMitigationDrawer(primary));
+  }
+  const ackBtn = document.getElementById('bannerAckBtn');
+  if (ackBtn) {
+    ackBtn.addEventListener('click', () => handleAcknowledgeAlarm(primary.id));
+  }
+  const quarBtn = document.getElementById('bannerQuarantineBtn');
+  if (quarBtn) {
+    quarBtn.addEventListener('click', () => openQuarantineModal(primary));
+  }
+  const muteBtn = document.getElementById('bannerMuteBtn');
+  if (muteBtn) {
+    muteBtn.addEventListener('click', async () => {
+      setAudioMutedLocally(!state.audioMutedLocally);
+      await unlockAudio();
+      syncAlarmSound(activeAlarms);
+      renderAlarmBanner();
+    });
+  }
+}
+
 export function renderAlarmBanner() {
   const banner = document.getElementById('emergencyAlarmBanner');
   if (!banner) return;
@@ -50,6 +104,8 @@ export function renderAlarmBanner() {
   const locText = primary.facility_name || primary.warehouse_name || primary.manufacturer_name || primary.region_name || '';
   const canQuarantine = ['dinkes', 'gudang', 'puskesmas'].includes(state.user?.role);
   const canMitigate = ['dinkes', 'gudang'].includes(state.user?.role);
+  const shipmentNote = formatShipmentBannerNote(primary);
+  const multiAlarmNote = openAlarms.length > 1 ? `(${openAlarms.length} kotak bermasalah aktif)` : '';
 
   banner.classList.remove('hidden');
   banner.innerHTML = `
@@ -64,8 +120,8 @@ export function renderAlarmBanner() {
         <strong>${formatTemp(primary.extreme_temp_c)}</strong>.
         Batas aman adalah ${formatTemp(primary.threshold_min_c)} s.d. ${formatTemp(primary.threshold_max_c)}.
         Batch terdampak: ${escapeHtml(vaccinesText)}.
-        ${primary.shipment_code ? `Pengiriman ${escapeHtml(primary.shipment_code)}${primary.courier_name ? ` bersama pengemudi ${escapeHtml(primary.courier_name)}` : ''}.` : ''}
-        ${openAlarms.length > 1 ? `(${openAlarms.length} kotak bermasalah aktif)` : ''}
+        ${shipmentNote}
+        ${multiAlarmNote}
         <div class="emergency-excursion-metrics">
           Durasi kejadian: <strong data-excursion-elapsed>${formatElapsed(primary.triggered_at)}</strong>
           <span aria-hidden="true">·</span>
@@ -74,21 +130,7 @@ export function renderAlarmBanner() {
       </div>
     </div>
     <div class="emergency-banner-actions">
-      ${canMitigate && ['aktif', 'diketahui'].includes(primary.status)
-        ? `<button type="button" id="bannerMitigateBtn" class="btn btn-secondary">Catat Tindakan Darurat</button>`
-        : ''
-      }
-      ${primary.status === 'aktif'
-        ? `<button type="button" id="bannerAckBtn" class="btn btn-secondary">Tandai Sudah Diketahui</button>`
-        : `<span class="badge badge-warn">Sudah Diketahui (${escapeHtml(primary.acknowledged_by_name || 'Petugas')})</span>`
-      }
-      ${canQuarantine
-        ? `<button type="button" id="bannerQuarantineBtn" class="btn btn-warn">Karantina Isi Kotak</button>`
-        : ''
-      }
-      <button type="button" id="bannerMuteBtn" class="btn btn-secondary">
-        ${state.audioMutedLocally ? 'Aktifkan Suara Lagi' : 'Matikan Suara Sementara'}
-      </button>
+      ${buildAlarmBannerActionsHtml(primary, canMitigate, canQuarantine)}
     </div>
   `;
 
@@ -96,28 +138,7 @@ export function renderAlarmBanner() {
     excursionDisplayTimerId = setInterval(updateExcursionDisplay, 1000);
   }
   updateExcursionDisplay();
-
-  const mitigateBtn = document.getElementById('bannerMitigateBtn');
-  if (mitigateBtn) {
-    mitigateBtn.addEventListener('click', () => openMitigationDrawer(primary));
-  }
-  const ackBtn = document.getElementById('bannerAckBtn');
-  if (ackBtn) {
-    ackBtn.addEventListener('click', () => handleAcknowledgeAlarm(primary.id));
-  }
-  const quarBtn = document.getElementById('bannerQuarantineBtn');
-  if (quarBtn) {
-    quarBtn.addEventListener('click', () => openQuarantineModal(primary));
-  }
-  const muteBtn = document.getElementById('bannerMuteBtn');
-  if (muteBtn) {
-    muteBtn.addEventListener('click', async () => {
-      setAudioMutedLocally(!state.audioMutedLocally);
-      await unlockAudio();
-      syncAlarmSound(activeAlarms);
-      renderAlarmBanner();
-    });
-  }
+  bindAlarmBannerEvents(primary, activeAlarms);
 }
 
 function updateExcursionDisplay() {

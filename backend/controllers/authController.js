@@ -88,104 +88,127 @@ function login(req, res) {
   });
 }
 
-function register(req, res) {
-  const body = req.body || {};
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const password = typeof body.password === 'string' ? body.password : '';
-  const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
-  const role = typeof body.role === 'string' ? body.role.trim().toLowerCase() : '';
-  const regionId = Number(body.region_id);
-  const requestedNote = typeof body.requested_facility_note === 'string'
-    ? body.requested_facility_note.trim()
-    : typeof body.facility === 'string'
-      ? body.facility.trim()
-      : '';
+function isValidEmailFormat(email) {
+  if (!email || /\s/.test(email)) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2 || !parts[0] || parts[1].length < 3) return false;
+  return parts[1].slice(1, -1).includes('.');
+}
+
+function resolveRequestedFacilityNote(body) {
+  if (typeof body.requested_facility_note === 'string') {
+    return body.requested_facility_note.trim();
+  }
+  if (typeof body.facility === 'string') {
+    return body.facility.trim();
+  }
+  return '';
+}
+
+function validateRegistrationFields(payload, res) {
+  const { name, email, password, confirmPassword, role, regionId } = payload;
 
   if (!name || !email || !password || !confirmPassword || !role) {
-    return sendError(
+    sendError(
       res,
       400,
       'ERR_BAD_REQUEST',
       'Mohon lengkapi nama lengkap, email, peran, wilayah, dan kata sandi.'
     );
+    return false;
   }
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Format alamat email tidak valid.'
-    );
+  if (!isValidEmailFormat(email)) {
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Format alamat email tidak valid.');
+    return false;
   }
 
   if (password.length < 6) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Kata sandi minimal harus terdiri dari 6 karakter.'
-    );
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Kata sandi minimal harus terdiri dari 6 karakter.');
+    return false;
   }
 
   if (password !== confirmPassword) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Konfirmasi kata sandi tidak cocok.'
-    );
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Konfirmasi kata sandi tidak cocok.');
+    return false;
   }
 
   const allowedSelfRegisterRoles = ['gudang', 'puskesmas', 'produsen'];
   if (!allowedSelfRegisterRoles.includes(role)) {
-    return sendError(
+    sendError(
       res,
       400,
       'ERR_BAD_REQUEST',
       'Pilihan peran tidak valid. Pilih antara Petugas Gudang, Petugas Puskesmas, atau Produsen Vaksin.'
     );
+    return false;
   }
 
   if (!Number.isInteger(regionId) || regionId <= 0) {
-    return sendError(
-      res,
-      400,
-      'ERR_BAD_REQUEST',
-      'Wilayah kerja wajib dipilih.'
-    );
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Wilayah kerja wajib dipilih.');
+    return false;
   }
 
+  return true;
+}
+
+function validateRegistrationReferences(email, role, regionId, res) {
   const regionRow = db.prepare('SELECT id, code, region_name FROM regions WHERE id = ?').get(regionId);
   if (!regionRow) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Wilayah yang dipilih tidak ditemukan.');
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Wilayah yang dipilih tidak ditemukan.');
+    return null;
   }
   if (regionRow.code === 'JTM-PROV' && role !== 'produsen') {
-    return sendError(
+    sendError(
       res,
       400,
       'ERR_BAD_REQUEST',
       'Petugas Gudang dan Petugas Puskesmas wajib memilih wilayah Kota atau Kabupaten, bukan Provinsi.'
     );
+    return null;
   }
 
   const existingEmail = db
     .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
     .get(email);
   if (existingEmail) {
-    return sendError(
+    sendError(
       res,
       409,
       'ERR_CONFLICT',
       'Alamat email ini sudah terdaftar. Silakan masuk atau gunakan email lain.'
     );
+    return null;
   }
 
   const roleRow = db.prepare('SELECT id, role_name FROM roles WHERE role_name = ?').get(role);
   if (!roleRow) {
-    return sendError(res, 400, 'ERR_BAD_REQUEST', 'Peran tidak ditemukan.');
+    sendError(res, 400, 'ERR_BAD_REQUEST', 'Peran tidak ditemukan.');
+    return null;
   }
+
+  return { regionRow, roleRow };
+}
+
+function register(req, res) {
+  const body = req.body || {};
+  const payload = {
+    name: typeof body.name === 'string' ? body.name.trim() : '',
+    email: typeof body.email === 'string' ? body.email.trim().toLowerCase() : '',
+    password: typeof body.password === 'string' ? body.password : '',
+    confirmPassword: typeof body.confirmPassword === 'string' ? body.confirmPassword : '',
+    role: typeof body.role === 'string' ? body.role.trim().toLowerCase() : '',
+    regionId: Number(body.region_id),
+    requestedNote: resolveRequestedFacilityNote(body)
+  };
+
+  if (!validateRegistrationFields(payload, res)) return;
+
+  const refs = validateRegistrationReferences(payload.email, payload.role, payload.regionId, res);
+  if (!refs) return;
+
+  const { name, email, password, role, regionId, requestedNote } = payload;
+  const { regionRow, roleRow } = refs;
 
   const baseUsername = email.split('@')[0].replace(/[^a-zA-Z0-9._]/g, '_') || 'pengguna';
   let username = baseUsername;

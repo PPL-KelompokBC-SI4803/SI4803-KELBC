@@ -987,12 +987,6 @@ textarea.form-control {
   color: var(--primary);
 }
 
-.inventory-boxes-header,
-.sensor-pairing-details,
-.sensor-detail-row,
-.sensor-detail-metrics,
-.sensor-paired-summary,
-.telemetry-sensor-status,
 .sensor-signal {
   display: flex;
   align-items: center;
@@ -1000,8 +994,11 @@ textarea.form-control {
 }
 
 .inventory-boxes-header {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
@@ -1010,19 +1007,17 @@ textarea.form-control {
 }
 
 .sensor-paired-summary {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 8px;
   color: var(--text-muted);
   font-size: 12px;
 }
 
 .sensor-pairing,
-.telemetry-sensor-status.is-active,
 .btn-pairing-primary {
   --primary: #0d9488;
-}
-
-.sensor-pairing,
-.btn-pairing-primary {
   --primary-hover: #0f766e;
 }
 
@@ -1030,8 +1025,7 @@ textarea.form-control {
   margin-bottom: 16px;
 }
 
-.sensor-pairing-batches,
-.sensor-pairing-details {
+.sensor-pairing-batches {
   padding: 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
@@ -1046,17 +1040,24 @@ textarea.form-control {
 }
 
 .sensor-pairing-details {
-  align-items: flex-start;
+  display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 10px;
   min-height: 72px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-muted);
 }
 
-.sensor-detail-row,
-.sensor-detail-metrics {
-  width: 100%;
+.sensor-detail-row {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
 }
 
 .sensor-detail-row > strong {
@@ -1064,7 +1065,12 @@ textarea.form-control {
 }
 
 .sensor-detail-metrics {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
   color: var(--text-muted);
   font-size: 12px;
 }
@@ -1084,12 +1090,16 @@ textarea.form-control {
 }
 
 .telemetry-sensor-status {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 8px;
   color: var(--text-muted);
   font-size: 12px;
 }
 
 .telemetry-sensor-status.is-active {
+  --primary: #0d9488;
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--primary-border);
@@ -1123,16 +1133,11 @@ textarea.form-control {
   margin-bottom: 20px;
 }
 
-.telemetry-chart-header,
-.telemetry-chart-controls,
-.telemetry-chart-summary {
+.telemetry-chart-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.telemetry-chart-header {
   margin-bottom: 16px;
 }
 
@@ -1141,8 +1146,11 @@ textarea.form-control {
 }
 
 .telemetry-chart-controls {
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
+  gap: 12px;
 }
 
 .telemetry-sensor-label {
@@ -1162,8 +1170,11 @@ textarea.form-control {
 }
 
 .telemetry-chart-summary {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   flex-wrap: wrap;
+  gap: 12px;
   margin: 0 0 8px;
   color: var(--text-main);
 }

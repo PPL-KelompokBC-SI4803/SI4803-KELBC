@@ -149,6 +149,15 @@ export function getUsedFleetSets(existingShipments = []) {
   return { usedCouriers, usedPlates };
 }
 
+function resolveFallbackPlatePrefix(type, warehouseId, manufacturerId) {
+  if (type === 'produsen') {
+    return Number(manufacturerId) === 2 ? 'B' : 'D';
+  }
+  if (Number(warehouseId) === 2) return 'N';
+  if (Number(warehouseId) === 3) return 'P';
+  return 'L';
+}
+
 export function pickUniqueCourierAssignment(existingShipments = [], options = {}) {
   const { type = 'gudang', warehouseId = 1, manufacturerId = 1 } = options;
   const preferredScope = type === 'produsen' ? `mfg_${manufacturerId || 1}` : `wh_${warehouseId || 1}`;
@@ -167,10 +176,7 @@ export function pickUniqueCourierAssignment(existingShipments = [], options = {}
   }
 
   // Fallback generator guaranteed distinct from all existing shipments
-  const platePrefix =
-    type === 'produsen'
-      ? (Number(manufacturerId) === 2 ? 'B' : 'D')
-      : (Number(warehouseId) === 2 ? 'N' : Number(warehouseId) === 3 ? 'P' : 'L');
+  const platePrefix = resolveFallbackPlatePrefix(type, warehouseId, manufacturerId);
   const firstNames = ['Bagas', 'Dimas', 'Galang', 'Iqbal', 'Naufal', 'Pras', 'Reza', 'Satrio', 'Yoga', 'Zaki'];
   const lastNames = ['Wijaya', 'Saputra', 'Pratama', 'Hidayat', 'Santoso', 'Maulana', 'Ramadhan', 'Nugraha'];
   let idx = (existingShipments?.length || 0) + 1;
@@ -205,6 +211,41 @@ export function formatDurationMinutes(totalMinutes) {
   return `${hrs} jam ${rem} mnt`;
 }
 
+function evaluateLiveRetention(shipment, capacityMin, initialBadge, initialLabel) {
+  let badge = initialBadge;
+  let label = initialLabel;
+  if (shipment.status !== 'dalam_perjalanan' || !shipment.departure_at) {
+    return { badge, label, liveRemainingText: '' };
+  }
+
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/.exec(String(shipment.departure_at).trim());
+  if (!m) {
+    return { badge, label, liveRemainingText: '' };
+  }
+
+  const depDt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+  if (isNaN(depDt.getTime())) {
+    return { badge, label, liveRemainingText: '' };
+  }
+
+  const elapsedMin = Math.max(0, Math.round((Date.now() - depDt.getTime()) / 60000));
+  const remMin = capacityMin - elapsedMin;
+  const liveRemainingText =
+    remMin > 0
+      ? `Sisa ketahanan pendingin: ${formatDurationMinutes(remMin)}`
+      : 'Batas ketahanan pendingin terlewati, segera periksa suhu kotak';
+
+  if (remMin <= 0) {
+    badge = 'badge-danger';
+    label = 'Batas Pendingin Habis';
+  } else if (remMin <= 120 && badge === 'badge-safe') {
+    badge = 'badge-warn';
+    label = 'Ketahanan Menipis';
+  }
+
+  return { badge, label, liveRemainingText };
+}
+
 export function getRetentionBadgeInfo(shipment) {
   if (!shipment) return null;
   const travelMin = Number(shipment.travel_duration_minutes);
@@ -215,38 +256,22 @@ export function getRetentionBadgeInfo(shipment) {
 
   const capacityMin = Math.round(coolingHrs * 60);
   const marginMin = capacityMin - Math.round(travelMin);
-  let badge = 'badge-safe';
-  let label = 'Aman Sebelum Habis';
+  let initialBadge = 'badge-safe';
+  let initialLabel = 'Aman Sebelum Habis';
   if (marginMin < 0) {
-    badge = 'badge-danger';
-    label = 'Melebihi Batas Pendingin';
+    initialBadge = 'badge-danger';
+    initialLabel = 'Melebihi Batas Pendingin';
   } else if (marginMin <= 120) {
-    badge = 'badge-warn';
-    label = 'Cadangan Waktu Tipis';
+    initialBadge = 'badge-warn';
+    initialLabel = 'Cadangan Waktu Tipis';
   }
 
-  let liveRemainingText = '';
-  if (shipment.status === 'dalam_perjalanan' && shipment.departure_at) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/.exec(String(shipment.departure_at).trim());
-    if (m) {
-      const depDt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
-      if (!isNaN(depDt.getTime())) {
-        const elapsedMin = Math.max(0, Math.round((Date.now() - depDt.getTime()) / 60000));
-        const remMin = capacityMin - elapsedMin;
-        liveRemainingText =
-          remMin > 0
-            ? `Sisa ketahanan pendingin: ${formatDurationMinutes(remMin)}`
-            : 'Batas ketahanan pendingin terlewati, segera periksa suhu kotak';
-        if (remMin <= 0) {
-          badge = 'badge-danger';
-          label = 'Batas Pendingin Habis';
-        } else if (remMin <= 120 && badge === 'badge-safe') {
-          badge = 'badge-warn';
-          label = 'Ketahanan Menipis';
-        }
-      }
-    }
-  }
+  const { badge, label, liveRemainingText } = evaluateLiveRetention(
+    shipment,
+    capacityMin,
+    initialBadge,
+    initialLabel
+  );
 
   return {
     badge,

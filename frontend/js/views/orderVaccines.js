@@ -273,6 +273,63 @@ function renderCatalogAndCart(host, vaccines, stockByVax, refreshFn) {
   });
 }
 
+function validateRequisitionHeader({ officerName, phone, warehouseId, neededDate, rowCount }) {
+  if (rowCount === 0) {
+    return 'Tambahkan minimal satu jenis vaksin sebelum mengirim permohonan.';
+  }
+  if (!officerName || !phone || !Number.isInteger(warehouseId) || warehouseId <= 0 || !neededDate) {
+    return 'Lengkapi nama petugas, nomor kontak, gudang penyuplai, dan tanggal kebutuhan.';
+  }
+  const phoneDigits = phone.replace(/\D/g, '');
+  if (!/^[0-9+\-\s]+$/.test(phone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+    return 'Format nomor kontak tidak valid (gunakan 8–15 angka).';
+  }
+  if (neededDate < getTodayIso()) {
+    return 'Tanggal kebutuhan tidak boleh sebelum hari ini.';
+  }
+  return '';
+}
+
+function parseRequisitionItemRows(rows) {
+  const items = [];
+  const selectedVaccines = new Set();
+  for (const row of rows) {
+    const vaccineRaw = row.querySelector('.requisition-vaccine').value.trim();
+    const physicalStockRaw = row.querySelector('.requisition-physical-stock').value.trim();
+    const dosesRaw = row.querySelector('.requisition-dose').value.trim();
+    const vaccineId = vaccineRaw === '' ? NaN : Number(vaccineRaw);
+    const physicalStock = physicalStockRaw === '' ? NaN : Number(physicalStockRaw);
+    const doses = dosesRaw === '' ? NaN : Number(dosesRaw);
+    const reason = row.querySelector('.requisition-reason').value;
+
+    const isValidRow =
+      Number.isInteger(vaccineId) && vaccineId > 0 &&
+      Number.isInteger(physicalStock) && physicalStock >= 0 &&
+      Number.isInteger(doses) && doses > 0 &&
+      Boolean(reason);
+    if (!isValidRow) {
+      return {
+        items: null,
+        error: 'Setiap item wajib memiliki vaksin, stok fisik 0 atau lebih, dosis lebih dari 0, dan alasan kebutuhan.'
+      };
+    }
+    if (selectedVaccines.has(vaccineId)) {
+      return {
+        items: null,
+        error: 'Jenis vaksin yang sama tidak boleh ditambahkan lebih dari satu kali.'
+      };
+    }
+    selectedVaccines.add(vaccineId);
+    items.push({
+      vaccine_id: vaccineId,
+      requested_doses: doses,
+      physical_stock_doses: physicalStock,
+      need_reason: reason
+    });
+  }
+  return { items, error: '' };
+}
+
 function openRequisitionModal(vaccines, refreshFn) {
   const facility = (state.catalog.facilities || []).find(
     (item) => item.id === state.user?.facility_id
@@ -424,53 +481,22 @@ function openRequisitionModal(vaccines, refreshFn) {
         const neededDate = host.querySelector('#requisitionNeededDate').value.trim();
         const notes = host.querySelector('#requisitionNotes').value.trim();
         const rows = Array.from(tbody.querySelectorAll('tr'));
-        const items = [];
-
-        if (rows.length === 0) {
-          showFormError('Tambahkan minimal satu jenis vaksin sebelum mengirim permohonan.');
-          return;
-        }
-        if (!officerName || !phone || !Number.isInteger(warehouseId) || warehouseId <= 0 || !neededDate) {
-          showFormError('Lengkapi nama petugas, nomor kontak, gudang penyuplai, dan tanggal kebutuhan.');
-          return;
-        }
-        const phoneDigits = phone.replace(/\D/g, '');
-        if (!/^[0-9+\-\s]+$/.test(phone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
-          showFormError('Format nomor kontak tidak valid (gunakan 8–15 angka).');
-          return;
-        }
-        if (neededDate < getTodayIso()) {
-          showFormError('Tanggal kebutuhan tidak boleh sebelum hari ini.');
+        const headerError = validateRequisitionHeader({
+          officerName,
+          phone,
+          warehouseId,
+          neededDate,
+          rowCount: rows.length
+        });
+        if (headerError) {
+          showFormError(headerError);
           return;
         }
 
-        const selectedVaccines = new Set();
-        for (const row of rows) {
-          const vaccineRaw = row.querySelector('.requisition-vaccine').value.trim();
-          const physicalStockRaw = row.querySelector('.requisition-physical-stock').value.trim();
-          const dosesRaw = row.querySelector('.requisition-dose').value.trim();
-          const vaccineId = vaccineRaw === '' ? NaN : Number(vaccineRaw);
-          const physicalStock = physicalStockRaw === '' ? NaN : Number(physicalStockRaw);
-          const doses = dosesRaw === '' ? NaN : Number(dosesRaw);
-          const reason = row.querySelector('.requisition-reason').value;
-
-          if (!Number.isInteger(vaccineId) || vaccineId <= 0 ||
-              !Number.isInteger(physicalStock) || physicalStock < 0 ||
-              !Number.isInteger(doses) || doses <= 0 || !reason) {
-            showFormError('Setiap item wajib memiliki vaksin, stok fisik 0 atau lebih, dosis lebih dari 0, dan alasan kebutuhan.');
-            return;
-          }
-          if (selectedVaccines.has(vaccineId)) {
-            showFormError('Jenis vaksin yang sama tidak boleh ditambahkan lebih dari satu kali.');
-            return;
-          }
-          selectedVaccines.add(vaccineId);
-          items.push({
-            vaccine_id: vaccineId,
-            requested_doses: doses,
-            physical_stock_doses: physicalStock,
-            need_reason: reason
-          });
+        const { items, error: itemsError } = parseRequisitionItemRows(rows);
+        if (itemsError) {
+          showFormError(itemsError);
+          return;
         }
 
         const submitBtn = host.querySelector('#submitRequisitionBtn');
@@ -517,6 +543,47 @@ function getStepIndex(status) {
   return map[status] ?? 0;
 }
 
+function getStepNodeClass(idx, activeIdx, status) {
+  if (idx < activeIdx || status === 'selesai_bast') return 'done';
+  if (idx === activeIdx) return 'current';
+  return '';
+}
+
+function buildOrderProgressHtml(order, steps, activeIdx, isRejectedOrQuar) {
+  if (!isRejectedOrQuar) {
+    const nodesHtml = steps
+      .map((label, idx) => {
+        const cls = getStepNodeClass(idx, activeIdx, order.status);
+        return `<div class="step-node ${cls}">${idx + 1}. ${label}</div>`;
+      })
+      .join('');
+    return `<div class="stepper-track">${nodesHtml}</div>`;
+  }
+  const alertMessage =
+    order.status === 'ditolak'
+      ? `Ditolak: ${escapeHtml(order.rejection_reason || '-')}`
+      : 'Kiriman ini dikarantina karena suhu di luar batas aman.';
+  return `<div class="inline-alert danger">${alertMessage}</div>`;
+}
+
+function buildOrderBoxesSummaryHtml(order, boxes) {
+  if (boxes.length === 0) return '';
+  const hasBast = Boolean(order.shipment?.bast_number);
+  const boxesHtml = boxes
+    .map((b) => {
+      const tempVal = hasBast
+        ? (b.arrival_temp_c ?? order.shipment?.bast_arrival_temp_c ?? b.current_temp_c)
+        : b.current_temp_c;
+      const prefix = hasBast ? 'Tiba: ' : '';
+      return `<strong>${escapeHtml(b.box_code)}</strong> (${prefix}${formatTemp(tempVal)})`;
+    })
+    .join(', ');
+  const bastHtml = hasBast
+    ? ` • BAST: <strong>${escapeHtml(order.shipment.bast_number)}</strong>`
+    : '';
+  return `<div class="stat-hint" style="margin-bottom:10px;">Kotak Pendingin: ${boxesHtml}${bastHtml}</div>`;
+}
+
 function renderTrackOrders(host, orders, refreshFn) {
   if (orders.length === 0) {
     host.innerHTML = '<div class="card"><div class="empty-state">Belum ada data pesanan saat ini.</div></div>';
@@ -539,6 +606,12 @@ function renderTrackOrders(host, orders, refreshFn) {
       const boxes = o.shipment?.boxes || [];
       const canReceiveBast =
         o.shipment && ['dalam_perjalanan', 'terlambat', 'tiba'].includes(o.shipment.status);
+      const requesterPhoneText = o.requester_phone ? ` • ${escapeHtml(o.requester_phone)}` : '';
+      const requesterHtml = o.requester_name
+        ? `<div class="stat-hint">Pemohon: ${escapeHtml(o.requester_name)}${requesterPhoneText}</div>`
+        : '';
+      const progressHtml = buildOrderProgressHtml(o, steps, activeIdx, isRejectedOrQuar);
+      const boxesSummaryHtml = buildOrderBoxesSummaryHtml(o, boxes);
 
       return `
         <div class="card">
@@ -547,7 +620,7 @@ function renderTrackOrders(host, orders, refreshFn) {
               <h3 class="card-title" style="margin-bottom:4px;">${escapeHtml(o.order_number)}</h3>
               <div class="stat-hint">Diajukan ${formatDateTimeId(o.created_at)} • Gudang: ${escapeHtml(o.warehouse_name)}</div>
               ${o.needed_date ? `<div class="stat-hint">Diharapkan tiba: ${escapeHtml(formatDateId(o.needed_date))}</div>` : ''}
-              ${o.requester_name ? `<div class="stat-hint">Pemohon: ${escapeHtml(o.requester_name)}${o.requester_phone ? ` • ${escapeHtml(o.requester_phone)}` : ''}</div>` : ''}
+              ${requesterHtml}
             </div>
             <span class="badge ${st.badge}">${escapeHtml(st.label)}</span>
           </div>
@@ -564,37 +637,9 @@ function renderTrackOrders(host, orders, refreshFn) {
               .join('')}
           </div>
 
-          ${!isRejectedOrQuar
-            ? `
-              <div class="stepper-track">
-                ${steps
-                  .map((label, idx) => {
-                    const cls = idx < activeIdx || o.status === 'selesai_bast' ? 'done' : idx === activeIdx ? 'current' : '';
-                    return `<div class="step-node ${cls}">${idx + 1}. ${label}</div>`;
-                  })
-                  .join('')}
-              </div>
-            `
-            : `<div class="inline-alert danger">${o.status === 'ditolak' ? `Ditolak: ${escapeHtml(o.rejection_reason || '-')}` : 'Kiriman ini dikarantina karena suhu di luar batas aman.'}</div>`
-          }
+          ${progressHtml}
 
-          ${boxes.length > 0
-            ? `
-              <div class="stat-hint" style="margin-bottom:10px;">
-                Kotak Pendingin: ${boxes
-                  .map((b) => {
-                    const hasBast = Boolean(o.shipment?.bast_number);
-                    const tempVal = hasBast
-                      ? (b.arrival_temp_c ?? o.shipment?.bast_arrival_temp_c ?? b.current_temp_c)
-                      : b.current_temp_c;
-                    return `<strong>${escapeHtml(b.box_code)}</strong> (${hasBast ? 'Tiba: ' : ''}${formatTemp(tempVal)})`;
-                  })
-                  .join(', ')}
-                ${o.shipment?.bast_number ? ` • BAST: <strong>${escapeHtml(o.shipment.bast_number)}</strong>` : ''}
-              </div>
-            `
-            : ''
-          }
+          ${boxesSummaryHtml}
 
           <div class="row-actions">
             ${canReceiveBast
@@ -645,113 +690,126 @@ function renderTrackOrders(host, orders, refreshFn) {
   });
 }
 
+function buildTrackBastBoxTempFieldsHtml(boxes) {
+  if (boxes.length > 1) {
+    const boxesHtml = boxes
+      .map((b, idx) => {
+        const minS = Number(b.min_safe_temp_c ?? 2.0);
+        const maxS = Number(b.max_safe_temp_c ?? 8.0);
+        const defVal = resolveInitialBoxTemp(b);
+        const itemsDesc = (b.items || [])
+          .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
+          .join(', ');
+        const inputId = idx === 0 ? 'bastArrivalTemp' : `bastArrivalTemp-${b.id}`;
+        const itemsHintHtml = itemsDesc ? `<div class="stat-hint">Isi: ${itemsDesc}</div>` : '';
+        return `
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;">
+            <div style="flex:1;min-width:200px;">
+              <div><strong>${escapeHtml(b.box_code)}</strong> — ${escapeHtml(b.label || 'Kotak Pendingin')}</div>
+              ${itemsHintHtml}
+              <div class="stat-hint">Batas aman kotak: <strong>${formatTemp(minS)} s.d. ${formatTemp(maxS)}</strong></div>
+            </div>
+            <div style="width:160px;">
+              <label for="${inputId}" class="form-label">Suhu Tiba (°C)</label>
+              <input
+                type="number"
+                id="${inputId}"
+                class="form-control track-bast-box-temp"
+                data-box-id="${b.id}"
+                data-box-code="${escapeHtml(b.box_code)}"
+                data-min-temp="${minS}"
+                data-max-temp="${maxS}"
+                step="0.1"
+                value="${defVal}"
+                required
+              />
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    return `
+      <div class="card" style="margin-bottom:0;background:#f8fafc;padding:12px;">
+        <div class="form-label" style="margin-bottom:8px;">Pemeriksaan Suhu per Kotak Pendingin (${boxes.length} Kotak)</div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${boxesHtml}
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="bastCondition" class="form-label">Kondisi Vaksin &amp; Kotak</label>
+        <select id="bastCondition" class="form-control">
+          <option value="baik_lengkap">Baik dan Lengkap</option>
+          <option value="jumlah_kurang">Jumlah Kurang</option>
+          <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+        </select>
+      </div>
+    `;
+  }
+
+  if (boxes.length === 1) {
+    const box = boxes[0];
+    const boxItems = box.items || [];
+    const itemsDesc = boxItems
+      .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
+      .join(', ');
+    const itemsHintHtml = boxItems.length > 0 ? `<div class="stat-hint">Isi: ${itemsDesc}</div>` : '';
+    return `
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="bastArrivalTemp" class="form-label">Suhu Kotak ${escapeHtml(box.box_code)} Saat Tiba (°C)</label>
+          <input
+            type="number"
+            id="bastArrivalTemp"
+            class="form-control track-bast-box-temp"
+            data-box-id="${box.id}"
+            data-box-code="${escapeHtml(box.box_code)}"
+            data-min-temp="${Number(box.min_safe_temp_c ?? 2.0)}"
+            data-max-temp="${Number(box.max_safe_temp_c ?? 8.0)}"
+            step="0.1"
+            value="${resolveInitialBoxTemp(box)}"
+            required
+          />
+          ${itemsHintHtml}
+          <div class="stat-hint">Batas aman: <strong>${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}</strong></div>
+        </div>
+        <div class="form-group">
+          <label for="bastCondition" class="form-label">Kondisi Vaksin &amp; Kotak</label>
+          <select id="bastCondition" class="form-control">
+            <option value="baik_lengkap">Baik dan Lengkap</option>
+            <option value="jumlah_kurang">Jumlah Kurang</option>
+            <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+          </select>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="form-row-2">
+      <div class="form-group">
+        <label for="bastArrivalTemp" class="form-label">Suhu Kotak Saat Tiba (°C)</label>
+        <input type="number" id="bastArrivalTemp" class="form-control" step="0.1" value="4.5" required />
+      </div>
+      <div class="form-group">
+        <label for="bastCondition" class="form-label">Kondisi Vaksin &amp; Kotak</label>
+        <select id="bastCondition" class="form-control">
+          <option value="baik_lengkap">Baik dan Lengkap</option>
+          <option value="jumlah_kurang">Jumlah Kurang</option>
+          <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+        </select>
+      </div>
+    </div>
+  `;
+}
+
 async function openBastModalFromTrack(shipmentId, refreshFn) {
   try {
     const res = await apiRequest(`/shipments/${shipmentId}`);
     const shipment = res.data;
     const boxes = shipment.boxes || [];
 
-    const boxTempFieldsHtml =
-      boxes.length > 1
-        ? `
-          <div class="card" style="margin-bottom:0;background:#f8fafc;padding:12px;">
-            <div class="form-label" style="margin-bottom:8px;">Pemeriksaan Suhu per Kotak Pendingin (${boxes.length} Kotak)</div>
-            <div style="display:flex;flex-direction:column;gap:10px;">
-              ${boxes
-                .map((b, idx) => {
-                  const minS = Number(b.min_safe_temp_c ?? 2.0);
-                  const maxS = Number(b.max_safe_temp_c ?? 8.0);
-                  const defVal = resolveInitialBoxTemp(b);
-                  const itemsDesc = (b.items || [])
-                    .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
-                    .join(', ');
-                  const inputId = idx === 0 ? 'bastArrivalTemp' : `bastArrivalTemp-${b.id}`;
-                  return `
-                    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;">
-                      <div style="flex:1;min-width:200px;">
-                        <div><strong>${escapeHtml(b.box_code)}</strong> — ${escapeHtml(b.label || 'Kotak Pendingin')}</div>
-                        ${itemsDesc ? `<div class="stat-hint">Isi: ${itemsDesc}</div>` : ''}
-                        <div class="stat-hint">Batas aman kotak: <strong>${formatTemp(minS)} s.d. ${formatTemp(maxS)}</strong></div>
-                      </div>
-                      <div style="width:160px;">
-                        <label for="${inputId}" class="form-label">Suhu Tiba (°C)</label>
-                        <input
-                          type="number"
-                          id="${inputId}"
-                          class="form-control track-bast-box-temp"
-                          data-box-id="${b.id}"
-                          data-box-code="${escapeHtml(b.box_code)}"
-                          data-min-temp="${minS}"
-                          data-max-temp="${maxS}"
-                          step="0.1"
-                          value="${defVal}"
-                          required
-                        />
-                      </div>
-                    </div>
-                  `;
-                })
-                .join('')}
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="bastCondition" class="form-label">Kondisi Vaksin &amp; Kotak</label>
-            <select id="bastCondition" class="form-control">
-              <option value="baik_lengkap">Baik dan Lengkap</option>
-              <option value="jumlah_kurang">Jumlah Kurang</option>
-              <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
-            </select>
-          </div>
-        `
-        : boxes.length === 1
-          ? `
-            <div class="form-row-2">
-              <div class="form-group">
-                <label for="bastArrivalTemp" class="form-label">Suhu Kotak ${escapeHtml(boxes[0].box_code)} Saat Tiba (°C)</label>
-                <input
-                  type="number"
-                  id="bastArrivalTemp"
-                  class="form-control track-bast-box-temp"
-                  data-box-id="${boxes[0].id}"
-                  data-box-code="${escapeHtml(boxes[0].box_code)}"
-                  data-min-temp="${Number(boxes[0].min_safe_temp_c ?? 2.0)}"
-                  data-max-temp="${Number(boxes[0].max_safe_temp_c ?? 8.0)}"
-                  step="0.1"
-                  value="${resolveInitialBoxTemp(boxes[0])}"
-                  required
-                />
-                ${(boxes[0].items || []).length > 0
-                  ? `<div class="stat-hint">Isi: ${(boxes[0].items || []).map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`).join(', ')}</div>`
-                  : ''
-                }
-                <div class="stat-hint">Batas aman: <strong>${formatTemp(boxes[0].min_safe_temp_c)} s.d. ${formatTemp(boxes[0].max_safe_temp_c)}</strong></div>
-              </div>
-              <div class="form-group">
-                <label for="bastCondition" class="form-label">Kondisi Vaksin &amp; Kotak</label>
-                <select id="bastCondition" class="form-control">
-                  <option value="baik_lengkap">Baik dan Lengkap</option>
-                  <option value="jumlah_kurang">Jumlah Kurang</option>
-                  <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
-                </select>
-              </div>
-            </div>
-          `
-          : `
-            <div class="form-row-2">
-              <div class="form-group">
-                <label for="bastArrivalTemp" class="form-label">Suhu Kotak Saat Tiba (°C)</label>
-                <input type="number" id="bastArrivalTemp" class="form-control" step="0.1" value="4.5" required />
-              </div>
-              <div class="form-group">
-                <label for="bastCondition" class="form-label">Kondisi Vaksin &amp; Kotak</label>
-                <select id="bastCondition" class="form-control">
-                  <option value="baik_lengkap">Baik dan Lengkap</option>
-                  <option value="jumlah_kurang">Jumlah Kurang</option>
-                  <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
-                </select>
-              </div>
-            </div>
-          `;
+    const boxTempFieldsHtml = buildTrackBastBoxTempFieldsHtml(boxes);
 
     openModal({
       title: `Konfirmasi Terima & Cetak Bukti (${shipment.shipment_code})`,

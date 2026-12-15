@@ -75,6 +75,46 @@ function parseGs1Expiry(value) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+function parseParenthesizedGs1Fields(parenthesizedFields) {
+  let gtin = '';
+  let lot = '';
+  let expiry = '';
+  for (const [, ai, fieldValue] of parenthesizedFields) {
+    const value = fieldValue.split(GS1_GROUP_SEPARATOR)[0].trim();
+    if (ai === '01') gtin = value.slice(0, 14);
+    if (ai === '17') expiry = value.slice(0, 6);
+    if (ai === '10') lot = value;
+  }
+  return { gtin, lot, expiry };
+}
+
+function parseUnparenthesizedGs1Segment(segment, acc) {
+  let cursor = 0;
+  while (cursor < segment.length) {
+    const ai = segment.slice(cursor, cursor + 2);
+    if (ai === '01') {
+      acc.gtin = segment.slice(cursor + 2, cursor + 16);
+      cursor += 16;
+    } else if (ai === '17') {
+      acc.expiry = segment.slice(cursor + 2, cursor + 8);
+      cursor += 8;
+    } else if (ai === '10') {
+      acc.lot = segment.slice(cursor + 2).trim();
+      return;
+    } else {
+      return;
+    }
+  }
+}
+
+function parseUnparenthesizedGs1Fields(raw) {
+  const acc = { gtin: '', lot: '', expiry: '' };
+  for (const segment of raw.split(GS1_GROUP_SEPARATOR)) {
+    parseUnparenthesizedGs1Segment(segment, acc);
+  }
+  return acc;
+}
+
 function parseGs1VaccineBarcode(rawValue) {
   const raw = String(rawValue || '')
     .trim()
@@ -82,38 +122,11 @@ function parseGs1VaccineBarcode(rawValue) {
     .replace(/[\r\n]/g, '');
   if (!raw) throw new Error('Barcode kosong. Pindai atau tempel kode kemasan.');
 
-  let gtin = '';
-  let lot = '';
-  let expiry = '';
   const parenthesizedFields = [...raw.matchAll(/\((\d{2})\)([^()]*)/g)];
-
-  if (parenthesizedFields.length > 0) {
-    for (const [, ai, fieldValue] of parenthesizedFields) {
-      const value = fieldValue.split(GS1_GROUP_SEPARATOR)[0].trim();
-      if (ai === '01') gtin = value.slice(0, 14);
-      if (ai === '17') expiry = value.slice(0, 6);
-      if (ai === '10') lot = value;
-    }
-  } else {
-    for (const segment of raw.split(GS1_GROUP_SEPARATOR)) {
-      let cursor = 0;
-      while (cursor < segment.length) {
-        const ai = segment.slice(cursor, cursor + 2);
-        if (ai === '01') {
-          gtin = segment.slice(cursor + 2, cursor + 16);
-          cursor += 16;
-        } else if (ai === '17') {
-          expiry = segment.slice(cursor + 2, cursor + 8);
-          cursor += 8;
-        } else if (ai === '10') {
-          lot = segment.slice(cursor + 2).trim();
-          break;
-        } else {
-          break;
-        }
-      }
-    }
-  }
+  const { gtin, lot, expiry } =
+    parenthesizedFields.length > 0
+      ? parseParenthesizedGs1Fields(parenthesizedFields)
+      : parseUnparenthesizedGs1Fields(raw);
 
   if (!gtin || !isValidGs1Gtin(gtin)) {
     throw new Error('Kode produk pada barcode tidak ditemukan atau tidak valid.');
@@ -436,6 +449,12 @@ function buildInboundHistoryCardHtml(batches) {
   `;
 }
 
+function getColdBoxCardStateClass(isDanger, isQuar) {
+  if (isDanger) return 'danger';
+  if (isQuar) return 'quarantined';
+  return '';
+}
+
 function renderBoxesTab(host, boxes, batches, refreshFn) {
   const warehouseBoxes = boxes.filter((b) => b.custody_type === 'warehouse');
   const pairableBoxes = warehouseBoxes.filter(
@@ -485,8 +504,10 @@ function renderBoxesTab(host, boxes, batches, refreshFn) {
                   ['dinkes', 'gudang'].includes(state.user?.role) &&
                   (state.user.role === 'dinkes' || (box.warehouse_id != null && box.warehouse_id === state.user.warehouse_id));
 
+                const cardStateClass = getColdBoxCardStateClass(isDanger, isQuar);
+
                 return `
-                  <div class="cold-box-card ${isDanger ? 'danger' : isQuar ? 'quarantined' : ''}">
+                  <div class="cold-box-card ${cardStateClass}">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
                       <div>
                         <strong>${escapeHtml(box.box_code)}</strong>
@@ -635,12 +656,19 @@ async function openSensorPairingModal(boxes, refreshFn) {
       function updateSelectedBox() {
         const selectedBox = eligibleBoxes.find((box) => box.id === Number(boxSelect.value));
         const items = selectedBox?.items || [];
+        const itemsHtml = items
+          .map(
+            (item) =>
+              `<li><span class="batch-code">${escapeHtml(item.batch_code)}</span> — ${escapeHtml(item.vaccine_name)} (${formatDoses(item.quantity_doses)})</li>`
+          )
+          .join('');
+        const batchListBody =
+          items.length > 0
+            ? `<ul>${itemsHtml}</ul>`
+            : '<p class="stat-hint">Kotak ini tidak memiliki batch aktif.</p>';
         document.getElementById('pairingBatchList').innerHTML = `
           <strong>Batch muatan terikat</strong>
-          ${items.length > 0
-            ? `<ul>${items.map((item) => `<li><span class="batch-code">${escapeHtml(item.batch_code)}</span> — ${escapeHtml(item.vaccine_name)} (${formatDoses(item.quantity_doses)})</li>`).join('')}</ul>`
-            : '<p class="stat-hint">Kotak ini tidak memiliki batch aktif.</p>'
-          }
+          ${batchListBody}
         `;
       }
 
@@ -650,7 +678,7 @@ async function openSensorPairingModal(boxes, refreshFn) {
         if (sensor) {
           sensorSelect.value = sensor.sensor_id;
           sensorScan.value = sensor.sensor_id;
-          const signalLevel = sensor.signal_dbm >= -60 ? 'Sangat kuat' : sensor.signal_dbm >= -70 ? 'Kuat' : sensor.signal_dbm >= -80 ? 'Cukup' : 'Lemah';
+          const signalLevel = getSignalLevelLabel(sensor.signal_dbm);
           sensorDetails.innerHTML = `
             <div class="sensor-detail-row">
               <strong>${escapeHtml(sensor.sensor_id)}</strong>
@@ -704,13 +732,136 @@ async function openSensorPairingModal(boxes, refreshFn) {
   });
 }
 
+function getSignalLevelLabel(signalDbm) {
+  const dbm = Number(signalDbm);
+  if (dbm >= -60) return 'Sangat kuat';
+  if (dbm >= -70) return 'Kuat';
+  if (dbm >= -80) return 'Cukup';
+  return 'Lemah';
+}
+
+function getSignalBarCount(signalDbm) {
+  const dbm = Number(signalDbm);
+  if (dbm >= -60) return 4;
+  if (dbm >= -70) return 3;
+  if (dbm >= -80) return 2;
+  return 1;
+}
+
 function renderSignalBars(signalDbm) {
-  const bars = Number(signalDbm) >= -60 ? 4 : Number(signalDbm) >= -70 ? 3 : Number(signalDbm) >= -80 ? 2 : 1;
+  const bars = getSignalBarCount(signalDbm);
   return `
     <svg class="sensor-signal-bars" viewBox="0 0 32 20" role="img" aria-label="Kekuatan sinyal ${bars} dari 4">
       ${[0, 1, 2, 3].map((index) => `<rect x="${index * 8}" y="${16 - (index + 1) * 4}" width="5" height="${(index + 1) * 4}" rx="1" class="${index < bars ? 'is-active' : ''}"></rect>`).join('')}
     </svg>
   `;
+}
+
+function groupAllocationsByTempBand(flatAllocations) {
+  const tempBands = [];
+  for (let idx = 0; idx < flatAllocations.length; idx += 1) {
+    const alloc = flatAllocations[idx];
+    const aMin = Number(alloc.min_temp_c ?? 2);
+    const aMax = Number(alloc.max_temp_c ?? 8);
+    let placed = false;
+    for (const band of tempBands) {
+      const nextMin = Math.max(band.min, aMin);
+      const nextMax = Math.min(band.max, aMax);
+      if (nextMin <= nextMax) {
+        band.min = nextMin;
+        band.max = nextMax;
+        band.allocIndices.push(idx);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      tempBands.push({ min: aMin, max: aMax, allocIndices: [idx] });
+    }
+  }
+  return tempBands;
+}
+
+function isBoxCompatibleWithRange(box, minT, maxT) {
+  if (Number(box.active_item_count || 0) === 0) return true;
+  const nextMin = Math.max(Number(box.min_safe_temp_c ?? 2), minT);
+  const nextMax = Math.min(Number(box.max_safe_temp_c ?? 8), maxT);
+  return nextMin <= nextMax;
+}
+
+function assignDefaultBoxesToAllocations(tempBands, availableBoxes) {
+  const bandsSorted = tempBands
+    .map((band) => ({
+      band,
+      compatible: availableBoxes.filter((b) => isBoxCompatibleWithRange(b, band.min, band.max))
+    }))
+    .sort((a, b) => a.compatible.length - b.compatible.length);
+
+  const usedBoxIds = new Set();
+  const defaultBoxByAllocIdx = new Map();
+  const emptyAvailableBoxes = availableBoxes.filter((b) => Number(b.active_item_count || 0) === 0);
+  let needsNewBox = emptyAvailableBoxes.length === 0;
+
+  for (const entry of bandsSorted) {
+    const candidate = entry.compatible.find(
+      (b) => !usedBoxIds.has(b.id) && Number(b.active_item_count || 0) === 0
+    );
+    if (!candidate) {
+      needsNewBox = true;
+    }
+    const preferred =
+      candidate ||
+      emptyAvailableBoxes.find((b) => !usedBoxIds.has(b.id)) ||
+      emptyAvailableBoxes[0] ||
+      availableBoxes[0];
+    if (preferred) {
+      usedBoxIds.add(preferred.id);
+      for (const idx of entry.band.allocIndices) {
+        defaultBoxByAllocIdx.set(idx, preferred.id);
+      }
+    }
+  }
+
+  return { defaultBoxByAllocIdx, needsNewBox };
+}
+
+function buildPackMixedTempWarningHtml(hasIncompatibleItems, needsNewBox) {
+  if (!hasIncompatibleItems && !needsNewBox) return '';
+  const headingHtml = hasIncompatibleItems
+    ? '<strong>Perhatian Suhu Berbeda:</strong> Pesanan ini memuat vaksin dengan batas suhu penyimpanan yang berbeda. Masukkan ke kotak pendingin yang terpisah sesuai suhu aman masing-masing vaksin.'
+    : '<strong>Kotak Pendingin yang Cocok Belum Tersedia:</strong> Kotak yang ada di gudang saat ini sudah terisi vaksin dengan batas suhu berbeda.';
+  const quickAddHtml = needsNewBox
+    ? `
+      <div style="margin-top:8px;">
+        <button type="button" id="packQuickAddBoxBtn" class="btn btn-secondary">
+          + Tambah Kotak Pendingin Transit Baru
+        </button>
+      </div>
+    `
+    : '';
+  return `
+    <div class="inline-alert danger" id="packMixedTempWarning">
+      ${headingHtml}
+      ${quickAddHtml}
+    </div>
+  `;
+}
+
+function findPackBoxTempConflicts(grouped, boxById) {
+  const conflicts = [];
+  for (const [boxId, allocs] of grouped.entries()) {
+    const box = boxById.get(boxId);
+    const ranges = allocs.map((a) => ({ min: Number(a.min_temp_c ?? 2), max: Number(a.max_temp_c ?? 8) }));
+    if (box && Number(box.active_item_count || 0) > 0) {
+      ranges.push({ min: Number(box.min_safe_temp_c ?? 2), max: Number(box.max_safe_temp_c ?? 8) });
+    }
+    const effMin = Math.max(...ranges.map((r) => r.min));
+    const effMax = Math.min(...ranges.map((r) => r.max));
+    if (effMin > effMax) {
+      conflicts.push(box ? box.box_code : `#${boxId}`);
+    }
+  }
+  return conflicts;
 }
 
 async function openPackDispatchWizard(orderId, refreshFn) {
@@ -736,68 +887,9 @@ async function openPackDispatchWizard(orderId, refreshFn) {
     }
 
     const flatAllocations = plan.plan_items.flatMap((pi) => pi.allocations);
-    const tempBands = [];
-    for (let idx = 0; idx < flatAllocations.length; idx += 1) {
-      const alloc = flatAllocations[idx];
-      const aMin = Number(alloc.min_temp_c ?? 2);
-      const aMax = Number(alloc.max_temp_c ?? 8);
-      let placed = false;
-      for (const band of tempBands) {
-        const nextMin = Math.max(band.min, aMin);
-        const nextMax = Math.min(band.max, aMax);
-        if (nextMin <= nextMax) {
-          band.min = nextMin;
-          band.max = nextMax;
-          band.allocIndices.push(idx);
-          placed = true;
-          break;
-        }
-      }
-      if (!placed) {
-        tempBands.push({ min: aMin, max: aMax, allocIndices: [idx] });
-      }
-    }
+    const tempBands = groupAllocationsByTempBand(flatAllocations);
     const hasIncompatibleItems = tempBands.length > 1;
-
-    function isBoxCompatibleWithRange(box, minT, maxT) {
-      if (Number(box.active_item_count || 0) === 0) return true;
-      const nextMin = Math.max(Number(box.min_safe_temp_c ?? 2), minT);
-      const nextMax = Math.min(Number(box.max_safe_temp_c ?? 8), maxT);
-      return nextMin <= nextMax;
-    }
-
-    const bandsSorted = tempBands
-      .map((band) => ({
-        band,
-        compatible: availableBoxes.filter((b) => isBoxCompatibleWithRange(b, band.min, band.max))
-      }))
-      .sort((a, b) => a.compatible.length - b.compatible.length);
-
-    const usedBoxIds = new Set();
-    const defaultBoxByAllocIdx = new Map();
-    const emptyAvailableBoxes = availableBoxes.filter((b) => Number(b.active_item_count || 0) === 0);
-    let needsNewBox = emptyAvailableBoxes.length === 0;
-
-    for (const entry of bandsSorted) {
-      const candidate = entry.compatible.find(
-        (b) => !usedBoxIds.has(b.id) && Number(b.active_item_count || 0) === 0
-      );
-
-      if (!candidate) {
-        needsNewBox = true;
-      }
-      const preferred =
-        candidate ||
-        emptyAvailableBoxes.find((b) => !usedBoxIds.has(b.id)) ||
-        emptyAvailableBoxes[0] ||
-        availableBoxes[0];
-      if (preferred) {
-        usedBoxIds.add(preferred.id);
-        for (const idx of entry.band.allocIndices) {
-          defaultBoxByAllocIdx.set(idx, preferred.id);
-        }
-      }
-    }
+    const { defaultBoxByAllocIdx, needsNewBox } = assignDefaultBoxesToAllocations(tempBands, availableBoxes);
 
     const todayPlus1 = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
     const assignedCourier = pickUniqueCourierAssignment(otherShipments, {
@@ -814,6 +906,7 @@ async function openPackDispatchWizard(orderId, refreshFn) {
     if (skippedExpCodes.length > 0) {
       skippedNoticeParts.push(`Batch kedaluwarsa dilewati: ${skippedExpCodes.join(', ')}`);
     }
+    const mixedTempWarningHtml = buildPackMixedTempWarningHtml(hasIncompatibleItems, needsNewBox);
 
     openModal({
       title: `Kemas & Kirim Pesanan ${plan.order_number}`,
@@ -824,27 +917,7 @@ async function openPackDispatchWizard(orderId, refreshFn) {
           ${skippedNoticeParts.length > 0 ? `<div style="margin-top:4px;">${escapeHtml(skippedNoticeParts.join(' • '))}</div>` : ''}
         </div>
 
-        ${hasIncompatibleItems || needsNewBox
-          ? `
-            <div class="inline-alert danger" id="packMixedTempWarning">
-              ${hasIncompatibleItems
-                ? '<strong>Perhatian Suhu Berbeda:</strong> Pesanan ini memuat vaksin dengan batas suhu penyimpanan yang berbeda. Masukkan ke kotak pendingin yang terpisah sesuai suhu aman masing-masing vaksin.'
-                : '<strong>Kotak Pendingin yang Cocok Belum Tersedia:</strong> Kotak yang ada di gudang saat ini sudah terisi vaksin dengan batas suhu berbeda.'
-              }
-              ${needsNewBox
-                ? `
-                  <div style="margin-top:8px;">
-                    <button type="button" id="packQuickAddBoxBtn" class="btn btn-secondary">
-                      + Tambah Kotak Pendingin Transit Baru
-                    </button>
-                  </div>
-                `
-                : ''
-              }
-            </div>
-          `
-          : ''
-        }
+        ${mixedTempWarningHtml}
 
         <div id="packCompatBanner" class="inline-alert info hidden"></div>
 
@@ -955,19 +1028,7 @@ async function openPackDispatchWizard(orderId, refreshFn) {
             grouped.get(boxId).push(flatAllocations[idx]);
           });
 
-          const conflicts = [];
-          for (const [boxId, allocs] of grouped.entries()) {
-            const box = boxById.get(boxId);
-            const ranges = allocs.map((a) => ({ min: Number(a.min_temp_c ?? 2), max: Number(a.max_temp_c ?? 8) }));
-            if (box && Number(box.active_item_count || 0) > 0) {
-              ranges.push({ min: Number(box.min_safe_temp_c ?? 2), max: Number(box.max_safe_temp_c ?? 8) });
-            }
-            const effMin = Math.max(...ranges.map((r) => r.min));
-            const effMax = Math.min(...ranges.map((r) => r.max));
-            if (effMin > effMax) {
-              conflicts.push(box ? box.box_code : `#${boxId}`);
-            }
-          }
+          const conflicts = findPackBoxTempConflicts(grouped, boxById);
 
           if (conflicts.length > 0) {
             compatBanner.className = 'inline-alert danger';
@@ -1110,6 +1171,98 @@ async function openPackDispatchWizard(orderId, refreshFn) {
     });
   } catch (err) {
     showToast('Stok Tidak Siap', err.message, 'bahaya');
+  }
+}
+
+async function createNativeBarcodeDetector() {
+  const Detector = window.BarcodeDetector;
+  if (typeof Detector !== 'function') return null;
+  const availableFormats =
+    typeof Detector.getSupportedFormats === 'function'
+      ? await Detector.getSupportedFormats()
+      : ['code_128', 'data_matrix', 'qr_code'];
+  const formats = availableFormats.filter((format) =>
+    ['code_128', 'data_matrix', 'qr_code', 'ean_13', 'ean_8'].includes(format)
+  );
+  return formats.length > 0 ? new Detector({ formats }) : null;
+}
+
+function installFallbackPlayAbortGuard() {
+  if (typeof HTMLMediaElement === 'undefined') return null;
+  const originalPlay = HTMLMediaElement.prototype.play;
+  const guardedPlay = function playWithAbortGuard(...args) {
+    const playPromise = originalPlay.apply(this, args);
+    if (this.closest?.('#inbBarcodeFallbackReader') && playPromise && typeof playPromise.catch === 'function') {
+      return playPromise.catch((playErr) => {
+        if (playErr?.name === 'AbortError') return undefined;
+        throw playErr;
+      });
+    }
+    return playPromise;
+  };
+  HTMLMediaElement.prototype.play = guardedPlay;
+  return () => {
+    if (HTMLMediaElement.prototype.play === guardedPlay) {
+      HTMLMediaElement.prototype.play = originalPlay;
+    }
+  };
+}
+
+function isFatalCameraError(err) {
+  const name = err?.name || '';
+  const msg = String(err?.message || err || '');
+  return (
+    name === 'NotAllowedError' ||
+    name === 'NotFoundError' ||
+    name === 'NotReadableError' ||
+    name === 'SecurityError' ||
+    /NotAllowedError|NotFoundError|NotReadableError|SecurityError/i.test(msg)
+  );
+}
+
+function getSupportedHtml5QrcodeFormats() {
+  const supportedEnum = window.Html5QrcodeSupportedFormats;
+  if (!supportedEnum) return undefined;
+  return ['QR_CODE', 'CODE_128', 'DATA_MATRIX', 'EAN_13', 'EAN_8']
+    .map((key) => supportedEnum[key])
+    .filter((val) => val !== undefined);
+}
+
+async function startHtml5FallbackScanner(Html5QrcodeCtor, { isSessionActive, onDecode }) {
+  const scanner = new Html5QrcodeCtor('inbBarcodeFallbackReader', {
+    verbose: false,
+    formatsToSupport: getSupportedHtml5QrcodeFormats(),
+    useBarCodeDetectorIfSupported: false
+  });
+  const scanConfig = { fps: 10 };
+  try {
+    await scanner.start({ facingMode: 'environment' }, scanConfig, onDecode, () => {});
+    return { scanner, started: true };
+  } catch (primaryErr) {
+    const errName = primaryErr?.name || '';
+    if (errName === 'NotAllowedError' || errName === 'SecurityError') {
+      throw primaryErr;
+    }
+  }
+
+  const cameras =
+    typeof Html5QrcodeCtor.getCameras === 'function'
+      ? await Html5QrcodeCtor.getCameras().catch(() => [])
+      : [];
+  if (!isSessionActive()) {
+    await Promise.resolve(scanner.stop()).catch(() => {});
+    return { scanner, started: false, cancelled: true };
+  }
+
+  try {
+    const target = cameras.length > 0 ? cameras[0].id : { facingMode: 'user' };
+    await scanner.start(target, scanConfig, onDecode, () => {});
+    return { scanner, started: true };
+  } catch (secondaryErr) {
+    if (isFatalCameraError(secondaryErr)) {
+      throw secondaryErr;
+    }
+    return { scanner, started: false };
   }
 }
 
@@ -1299,8 +1452,8 @@ function openInboundBatchModal(refreshFn) {
             .finally(() => {
               try {
                 activeFallback.clear();
-              } catch (_err) {
-                void _err;
+              } catch {
+                // Ignore fallback DOM cleanup errors when scanner is already torn down.
               }
               if (restorePlayGuard) {
                 restorePlayGuard();
@@ -1336,9 +1489,63 @@ function openInboundBatchModal(refreshFn) {
         }
       };
 
+      const isCameraSessionActive = (session) =>
+        session === cameraSession && Boolean(scanPanel?.isConnected) && !scanPanel.classList.contains('hidden');
+
+      const attachStreamToVideo = async (stream, session) => {
+        if (!isCameraSessionActive(session)) {
+          stream.getTracks().forEach((track) => track.stop());
+          return false;
+        }
+        scannerStream = stream;
+        scanVideo.playsInline = true;
+        scanVideo.muted = true;
+        scanVideo.srcObject = stream;
+        await scanVideo.play();
+        scanVideo.classList.remove('hidden');
+        return true;
+      };
+
+      const tryStartFallbackScanner = async (session) => {
+        let Html5QrcodeCtor = null;
+        try {
+          Html5QrcodeCtor = await loadHtml5QrcodeLibrary();
+        } catch {
+          // Fallback scanner library is optional; continue to plain video preview.
+          Html5QrcodeCtor = null;
+        }
+        if (!isCameraSessionActive(session)) return 'cancelled';
+        if (!Html5QrcodeCtor || !scanFallback) return 'unavailable';
+
+        if (!restorePlayGuard) {
+          restorePlayGuard = installFallbackPlayAbortGuard();
+        }
+        scanFallback.classList.remove('hidden');
+        const onDecode = (decodedText) => {
+          if (session !== cameraSession) return;
+          applyBarcode(decodedText);
+        };
+        const result = await startHtml5FallbackScanner(Html5QrcodeCtor, {
+          isSessionActive: () => isCameraSessionActive(session),
+          onDecode
+        });
+        html5Scanner = result.scanner;
+        if (result.cancelled || !isCameraSessionActive(session)) {
+          stopCamera();
+          return 'cancelled';
+        }
+        if (result.started) {
+          setScanStatus('Arahkan kamera ke barcode kemasan.');
+          return 'started';
+        }
+        html5Scanner = null;
+        scanFallback.classList.add('hidden');
+        scanFallback.innerHTML = '';
+        return 'unavailable';
+      };
+
       const startCamera = async () => {
         const session = ++cameraSession;
-        const Detector = window.BarcodeDetector;
         if (!window.isSecureContext) {
           setScanStatus('Gunakan localhost atau HTTPS.');
           barcodeInput?.focus();
@@ -1353,144 +1560,22 @@ function openInboundBatchModal(refreshFn) {
         setScanStatus('Mengaktifkan kamera...');
         barcodeDetector = null;
         try {
-          if (typeof Detector === 'function') {
-            const availableFormats =
-              typeof Detector.getSupportedFormats === 'function'
-                ? await Detector.getSupportedFormats()
-                : ['code_128', 'data_matrix', 'qr_code'];
-            const formats = availableFormats.filter((format) =>
-              ['code_128', 'data_matrix', 'qr_code', 'ean_13', 'ean_8'].includes(format)
-            );
-            barcodeDetector = formats.length > 0 ? new Detector({ formats }) : null;
-          }
+          barcodeDetector = await createNativeBarcodeDetector();
 
           if (barcodeDetector) {
             const stream = await getCameraStream();
-            if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
-              stream.getTracks().forEach((track) => track.stop());
-              return;
-            }
-
-            scannerStream = stream;
-            scanVideo.playsInline = true;
-            scanVideo.muted = true;
-            scanVideo.srcObject = stream;
-            await scanVideo.play();
-            scanVideo.classList.remove('hidden');
+            if (!(await attachStreamToVideo(stream, session))) return;
             scannerActive = true;
             setScanStatus('Arahkan kamera ke barcode kemasan.');
             scanCameraFrame();
             return;
           }
 
-          let Html5QrcodeCtor = null;
-          try {
-            Html5QrcodeCtor = await loadHtml5QrcodeLibrary();
-          } catch (_) {
-            Html5QrcodeCtor = null;
-          }
-          if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
-            return;
-          }
-
-          if (Html5QrcodeCtor && scanFallback) {
-            if (!restorePlayGuard && typeof HTMLMediaElement !== 'undefined') {
-              const originalPlay = HTMLMediaElement.prototype.play;
-              const guardedPlay = function playWithAbortGuard(...args) {
-                const playPromise = originalPlay.apply(this, args);
-                if (this.closest?.('#inbBarcodeFallbackReader') && playPromise && typeof playPromise.catch === 'function') {
-                  return playPromise.catch((playErr) => {
-                    if (playErr?.name === 'AbortError') return undefined;
-                    throw playErr;
-                  });
-                }
-                return playPromise;
-              };
-              HTMLMediaElement.prototype.play = guardedPlay;
-              restorePlayGuard = () => {
-                if (HTMLMediaElement.prototype.play === guardedPlay) {
-                  HTMLMediaElement.prototype.play = originalPlay;
-                }
-              };
-            }
-            const supportedEnum = window.Html5QrcodeSupportedFormats;
-            const formatsToSupport = supportedEnum
-              ? ['QR_CODE', 'CODE_128', 'DATA_MATRIX', 'EAN_13', 'EAN_8']
-                  .map((key) => supportedEnum[key])
-                  .filter((val) => val !== undefined)
-              : undefined;
-            const scanner = new Html5QrcodeCtor('inbBarcodeFallbackReader', {
-              verbose: false,
-              formatsToSupport,
-              useBarCodeDetectorIfSupported: false
-            });
-            html5Scanner = scanner;
-            scanFallback.classList.remove('hidden');
-            const scanConfig = { fps: 10 };
-            const onDecode = (decodedText) => {
-              if (session !== cameraSession) return;
-              applyBarcode(decodedText);
-            };
-            let fallbackStarted = false;
-            try {
-              await scanner.start({ facingMode: 'environment' }, scanConfig, onDecode, () => {});
-              fallbackStarted = true;
-            } catch (primaryErr) {
-              const errName = primaryErr?.name || '';
-              if (errName === 'NotAllowedError' || errName === 'SecurityError') {
-                throw primaryErr;
-              }
-              const cameras = typeof Html5QrcodeCtor.getCameras === 'function' ? await Html5QrcodeCtor.getCameras().catch(() => []) : [];
-              if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
-                await Promise.resolve(scanner.stop()).catch(() => {});
-                return;
-              }
-              try {
-                if (cameras.length > 0) {
-                  await scanner.start(cameras[0].id, scanConfig, onDecode, () => {});
-                } else {
-                  await scanner.start({ facingMode: 'user' }, scanConfig, onDecode, () => {});
-                }
-                fallbackStarted = true;
-              } catch (secondaryErr) {
-                const secName = secondaryErr?.name || '';
-                const secMsg = String(secondaryErr?.message || secondaryErr || '');
-                if (
-                  secName === 'NotAllowedError' ||
-                  secName === 'NotFoundError' ||
-                  secName === 'NotReadableError' ||
-                  secName === 'SecurityError' ||
-                  /NotAllowedError|NotFoundError|NotReadableError|SecurityError/i.test(secMsg)
-                ) {
-                  throw secondaryErr;
-                }
-              }
-            }
-            if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
-              stopCamera();
-              return;
-            }
-            if (fallbackStarted) {
-              setScanStatus('Arahkan kamera ke barcode kemasan.');
-              return;
-            }
-            html5Scanner = null;
-            scanFallback.classList.add('hidden');
-            scanFallback.innerHTML = '';
-          }
+          const fallbackOutcome = await tryStartFallbackScanner(session);
+          if (fallbackOutcome !== 'unavailable') return;
 
           const stream = await getCameraStream();
-          if (session !== cameraSession || !scanPanel?.isConnected || scanPanel.classList.contains('hidden')) {
-            stream.getTracks().forEach((track) => track.stop());
-            return;
-          }
-
-          scannerStream = stream;
-          scanVideo.playsInline = true;
-          scanVideo.muted = true;
-          scanVideo.srcObject = stream;
-          await scanVideo.play();
-          scanVideo.classList.remove('hidden');
+          if (!(await attachStreamToVideo(stream, session))) return;
           setScanStatus('Deteksi otomatis barcode tidak tersedia di browser ini. Gunakan input tempel.');
         } catch (err) {
           if (session !== cameraSession) return;
@@ -1509,7 +1594,8 @@ function openInboundBatchModal(refreshFn) {
             applyBarcode(value);
             return;
           }
-        } catch (_err) {
+        } catch {
+          // Stop camera and inform user when frame detection throws.
           stopCamera();
           setScanStatus('Pemindaian kamera gagal. Gunakan scanner USB atau tempel kode kemasan.');
           return;

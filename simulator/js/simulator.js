@@ -95,41 +95,49 @@ function populateRegionFilter() {
   if (current) els.regionFilter.value = current;
 }
 
+function matchesBoxFilterType(box, filterType) {
+  const isQuarantined = box.health_status === 'terkarantina';
+  const isDanger =
+    box.health_status === 'bahaya' ||
+    (!isQuarantined &&
+      (box.current_temp_c > box.max_safe_temp_c || box.current_temp_c < box.min_safe_temp_c));
+  const isSafeNormal =
+    box.health_status === 'normal' &&
+    box.current_temp_c >= box.min_safe_temp_c &&
+    box.current_temp_c <= box.max_safe_temp_c;
+
+  if (filterType === 'normal') return isSafeNormal;
+  if (filterType === 'bahaya') return isDanger;
+  if (filterType === 'terkarantina') return isQuarantined;
+  if (filterType === 'in_transit') return box.custody_type === 'in_transit';
+  return true;
+}
+
+function matchesBoxSearchQuery(box, q) {
+  if (!q) return true;
+  const searchableItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
+  const hay = [
+    box.box_code,
+    box.label,
+    box.route_label,
+    box.region_name,
+    ...searchableItems.map((i) => `${i.vaccine_name} ${i.batch_code}`)
+  ]
+    .join(' ')
+    .toLowerCase();
+  return hay.includes(q);
+}
+
 function getFilteredBoxes() {
   const q = state.searchQuery.trim().toLowerCase();
   return state.boxes.filter((box) => {
     if (state.regionFilter && String(box.region_id) !== state.regionFilter) {
       return false;
     }
-    const isQuarantined = box.health_status === 'terkarantina';
-    const isDanger =
-      box.health_status === 'bahaya' ||
-      (!isQuarantined &&
-        (box.current_temp_c > box.max_safe_temp_c || box.current_temp_c < box.min_safe_temp_c));
-    const isSafeNormal =
-      box.health_status === 'normal' &&
-      box.current_temp_c >= box.min_safe_temp_c &&
-      box.current_temp_c <= box.max_safe_temp_c;
-
-    if (state.filterType === 'normal' && !isSafeNormal) return false;
-    if (state.filterType === 'bahaya' && !isDanger) return false;
-    if (state.filterType === 'terkarantina' && !isQuarantined) return false;
-    if (state.filterType === 'in_transit' && box.custody_type !== 'in_transit') return false;
-
-    if (q) {
-      const searchableItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
-      const hay = [
-        box.box_code,
-        box.label,
-        box.route_label,
-        box.region_name,
-        ...searchableItems.map((i) => `${i.vaccine_name} ${i.batch_code}`)
-      ]
-        .join(' ')
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
+    if (!matchesBoxFilterType(box, state.filterType)) {
+      return false;
     }
-    return true;
+    return matchesBoxSearchQuery(box, q);
   });
 }
 
@@ -152,7 +160,10 @@ function renderBoxList() {
 
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = `box-card${isSelected ? ' selected' : ''}${isDanger ? ' danger' : isQuarantined ? ' quarantined' : ''}`;
+    let cardStateClass = '';
+    if (isDanger) cardStateClass = ' danger';
+    else if (isQuarantined) cardStateClass = ' quarantined';
+    card.className = `box-card${isSelected ? ' selected' : ''}${cardStateClass}`;
     card.dataset.boxId = String(box.id);
 
     const vaccinesHtml =
@@ -316,6 +327,31 @@ async function loadBoxes() {
   }
 }
 
+function resolveTransmissionSummary(payload, resMessage) {
+  const isQuar = payload.box?.health_status === 'terkarantina';
+  const isLogBreach = Boolean(payload.is_breach || payload.log?.is_breach === 1);
+
+  let statusText = 'Tersimpan Normal';
+  if (payload.alarm_triggered) {
+    statusText = 'Peringatan Suhu Berbahaya Terpicu!';
+  } else if (isLogBreach) {
+    statusText = 'Suhu Di Luar Batas Aman (Kotak Terkarantina)';
+  } else if (isQuar) {
+    statusText = 'Tercatat (Kotak Terkarantina)';
+  }
+
+  let recipientsSummary = 'Tercatat sebagai suhu aman tanpa peringatan bahaya.';
+  if (payload.alarm_triggered && payload.notified_recipients && payload.notified_recipients.length > 0) {
+    recipientsSummary = `Pemberitahuan dikirim ke ${payload.notified_recipients.map((r) => r.email).join(', ')}`;
+  } else if (payload.alarm_triggered) {
+    recipientsSummary = resMessage || 'Peringatan suhu berbahaya dipicu.';
+  } else if (isQuar) {
+    recipientsSummary = resMessage || 'Suhu dicatat untuk kotak terkarantina tanpa memicu peringatan baru.';
+  }
+
+  return { statusText, recipientsSummary, isLogBreach };
+}
+
 async function sendTemperatureReading(overrideTemp = null, overrideNote = null) {
   const box = state.boxes.find((b) => b.id === state.selectedBoxId);
   if (!box) return;
@@ -341,29 +377,7 @@ async function sendTemperatureReading(overrideTemp = null, overrideNote = null) 
       state.boxes[idx] = payload.box;
     }
 
-    const isQuar = payload.box?.health_status === 'terkarantina';
-    const isLogBreach = Boolean(payload.is_breach || payload.log?.is_breach === 1);
-    let statusText;
-    if (payload.alarm_triggered) {
-      statusText = 'Peringatan Suhu Berbahaya Terpicu!';
-    } else if (isLogBreach) {
-      statusText = 'Suhu Di Luar Batas Aman (Kotak Terkarantina)';
-    } else if (isQuar) {
-      statusText = 'Tercatat (Kotak Terkarantina)';
-    } else {
-      statusText = 'Tersimpan Normal';
-    }
-
-    let recipientsSummary;
-    if (payload.alarm_triggered && payload.notified_recipients && payload.notified_recipients.length > 0) {
-      recipientsSummary = `Pemberitahuan dikirim ke ${payload.notified_recipients.map((r) => r.email).join(', ')}`;
-    } else if (payload.alarm_triggered) {
-      recipientsSummary = res.message || 'Peringatan suhu berbahaya dipicu.';
-    } else if (isQuar) {
-      recipientsSummary = res.message || 'Suhu dicatat untuk kotak terkarantina tanpa memicu peringatan baru.';
-    } else {
-      recipientsSummary = 'Tercatat sebagai suhu aman tanpa peringatan bahaya.';
-    }
+    const { statusText, recipientsSummary, isLogBreach } = resolveTransmissionSummary(payload, res.message);
 
     appendTransmissionLog({
       boxCode: box.box_code,

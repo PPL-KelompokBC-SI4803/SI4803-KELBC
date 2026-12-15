@@ -180,65 +180,78 @@ function pointOnQuadratic(p0, pc, p1, t) {
   };
 }
 
-function computeShipmentTracking(s) {
-  const { originNode, destNode, ctrlX, ctrlY, midCheckpoint } = resolveRouteWaypoints(s);
-  const bonus = liveProgressBonus.get(s.id) || 0;
-
-  let basePct = 60;
-  if (s.status === 'siap_kirim') basePct = 5;
-  else if (s.status === 'dalam_perjalanan') basePct = Math.min(95, 62 + bonus);
-  else if (s.status === 'terlambat') basePct = Math.min(82, 42 + Math.floor(bonus / 2));
-  else if (s.status === 'tiba' || s.status === 'diterima_bast') basePct = 100;
-  else if (s.status === 'terkarantina') basePct = 52;
-
-  const t = basePct / 100;
-  const pos = pointOnQuadratic(originNode, { x: ctrlX, y: ctrlY }, destNode, t);
-  const lat = Number((originNode.lat + (destNode.lat - originNode.lat) * t).toFixed(4));
-  const lng = Number((originNode.lng + (destNode.lng - originNode.lng) * t).toFixed(4));
-
-  let speedKmh = 0;
-  let remainingText = 'Sudah Tiba';
-  let markerColor = '#0d9488';
-
-  if (s.status === 'siap_kirim') {
-    speedKmh = 0;
-    remainingText = 'Menunggu Berangkat';
-    markerColor = '#64748b';
-  } else if (s.status === 'dalam_perjalanan') {
-    speedKmh = 42 + ((s.id * 7 + bonus) % 9);
-    const minsLeft = Math.max(5, Math.round(((100 - basePct) / 100) * 65));
-    remainingText = `${minsLeft} menit lagi`;
-    markerColor = '#059669';
-  } else if (s.status === 'terlambat') {
-    speedKmh = 18 + ((s.id * 3) % 7);
-    const minsLeft = Math.max(20, Math.round(((100 - basePct) / 100) * 85) + 15);
-    remainingText = `${minsLeft} menit (+15 mnt)`;
-    markerColor = '#d97706';
-  } else if (s.status === 'tiba') {
-    speedKmh = 0;
-    remainingText = 'Sudah Tiba di Lokasi';
-    markerColor = '#0284c7';
-  } else if (s.status === 'diterima_bast') {
-    speedKmh = 0;
-    remainingText = 'Serah Terima Selesai';
-    markerColor = '#0d9488';
-  } else if (s.status === 'terkarantina') {
-    speedKmh = 0;
-    remainingText = 'Dihentikan (Karantina)';
-    markerColor = '#dc2626';
+function computeBaseProgressPct(status, bonus) {
+  switch (status) {
+    case 'siap_kirim':
+      return 5;
+    case 'dalam_perjalanan':
+      return Math.min(95, 62 + bonus);
+    case 'terlambat':
+      return Math.min(82, 42 + Math.floor(bonus / 2));
+    case 'tiba':
+    case 'diterima_bast':
+      return 100;
+    case 'terkarantina':
+      return 52;
+    default:
+      return 60;
   }
+}
 
-  const boxes = s.boxes || [];
-  const hasDangerBox = boxes.some(
+function resolveTrackingStatusMetrics(s, basePct, bonus) {
+  switch (s.status) {
+    case 'siap_kirim':
+      return { speedKmh: 0, remainingText: 'Menunggu Berangkat', markerColor: '#64748b' };
+    case 'dalam_perjalanan': {
+      const minsLeft = Math.max(5, Math.round(((100 - basePct) / 100) * 65));
+      return {
+        speedKmh: 42 + ((s.id * 7 + bonus) % 9),
+        remainingText: `${minsLeft} menit lagi`,
+        markerColor: '#059669'
+      };
+    }
+    case 'terlambat': {
+      const minsLeft = Math.max(20, Math.round(((100 - basePct) / 100) * 85) + 15);
+      return {
+        speedKmh: 18 + ((s.id * 3) % 7),
+        remainingText: `${minsLeft} menit (+15 mnt)`,
+        markerColor: '#d97706'
+      };
+    }
+    case 'tiba':
+      return { speedKmh: 0, remainingText: 'Sudah Tiba di Lokasi', markerColor: '#0284c7' };
+    case 'diterima_bast':
+      return { speedKmh: 0, remainingText: 'Serah Terima Selesai', markerColor: '#0d9488' };
+    case 'terkarantina':
+      return { speedKmh: 0, remainingText: 'Dihentikan (Karantina)', markerColor: '#dc2626' };
+    default:
+      return { speedKmh: 0, remainingText: 'Sudah Tiba', markerColor: '#0d9488' };
+  }
+}
+
+function hasAnyDangerBox(boxes) {
+  return (boxes || []).some(
     (b) =>
       b.health_status === 'bahaya' ||
       b.health_status === 'terkarantina' ||
       Number(b.current_temp_c) > Number(b.max_safe_temp_c) ||
       Number(b.current_temp_c) < Number(b.min_safe_temp_c)
   );
-  if (hasDangerBox && s.status !== 'diterima_bast') {
-    markerColor = '#dc2626';
-  }
+}
+
+function computeShipmentTracking(s) {
+  const { originNode, destNode, ctrlX, ctrlY, midCheckpoint } = resolveRouteWaypoints(s);
+  const bonus = liveProgressBonus.get(s.id) || 0;
+  const basePct = computeBaseProgressPct(s.status, bonus);
+
+  const t = basePct / 100;
+  const pos = pointOnQuadratic(originNode, { x: ctrlX, y: ctrlY }, destNode, t);
+  const lat = Number((originNode.lat + (destNode.lat - originNode.lat) * t).toFixed(4));
+  const lng = Number((originNode.lng + (destNode.lng - originNode.lng) * t).toFixed(4));
+
+  const metrics = resolveTrackingStatusMetrics(s, basePct, bonus);
+  const hasDangerBox = hasAnyDangerBox(s.boxes);
+  const markerColor = hasDangerBox && s.status !== 'diterima_bast' ? '#dc2626' : metrics.markerColor;
 
   const steps = 10;
   const donePts = [];
@@ -260,11 +273,103 @@ function computeShipmentTracking(s) {
     fullPath: `M ${originNode.x} ${originNode.y} Q ${ctrlX} ${ctrlY} ${destNode.x} ${destNode.y}`,
     lat,
     lng,
-    speedKmh,
-    remainingText,
+    speedKmh: metrics.speedKmh,
+    remainingText: metrics.remainingText,
     markerColor,
     hasDangerBox
   };
+}
+
+function buildInitialTimelineDesc(s, origin, boxesSummary) {
+  if (boxesSummary) {
+    return `Paket vaksin dikemas di ${origin} menggunakan kotak ${boxesSummary}.`;
+  }
+  const fleetSuffix = s.fleet_name ? ` (${s.fleet_name})` : '';
+  return `Jadwal armada disiapkan dari ${origin}${fleetSuffix}.`;
+}
+
+function formatBastTimelineTemps(bast) {
+  if (Array.isArray(bast?.box_temps) && bast.box_temps.length > 0) {
+    return bast.box_temps.map((bt) => `${bt.box_code}: ${formatTemp(bt.arrival_temp_c)}`).join(', ');
+  }
+  return formatTemp(bast?.arrival_temp_c);
+}
+
+function buildStatusTimelineEvents(s, tr, { dest, dispatchLabel, boxesSummary }) {
+  const nowLabel = lastPositionUpdateTime || 'Baru saja';
+  switch (s.status) {
+    case 'dalam_perjalanan':
+      return [
+        {
+          time: nowLabel,
+          title: `Dalam Perjalanan Menuju ${dest}`,
+          desc: `Melintas di sekitar ${tr.midCheckpoint} (${tr.speedKmh} km/jam). Perkiraan tiba: ${tr.remainingText}.`,
+          tone: 'normal'
+        }
+      ];
+    case 'terlambat':
+      return [
+        {
+          time: dispatchLabel,
+          title: `Armada Melintasi ${tr.midCheckpoint}`,
+          desc: `Perjalanan menuju ${dest} sedang dipantau.`,
+          tone: 'normal'
+        },
+        {
+          time: nowLabel,
+          title: 'Keterlambatan Terdeteksi di Rute Perjalanan',
+          desc: `Kecepatan melambat (${tr.speedKmh} km/jam) di koridor ${tr.midCheckpoint}. Perkiraan tiba: ${tr.remainingText}.`,
+          tone: 'warn'
+        }
+      ];
+    case 'terkarantina':
+      return [
+        {
+          time: lastPositionUpdateTime || formatDateTimeId(s.created_at),
+          title: 'Pengiriman Dihentikan — Kotak Dikarantina',
+          desc: `Terjadi penyimpangan suhu di luar batas aman pada kotak (${boxesSummary || 'kotak pendingin'}). Menunggu penanganan petugas.`,
+          tone: 'danger'
+        }
+      ];
+    case 'tiba':
+      return [
+        {
+          time: dispatchLabel,
+          title: `Melewati Pos ${tr.midCheckpoint}`,
+          desc: 'Suhu kotak pendingin tetap terpantau selama perjalanan.',
+          tone: 'normal'
+        },
+        {
+          time: s.arrived_at ? formatDateTimeId(s.arrived_at) : 'Baru saja',
+          title: `Armada Sudah Tiba di ${dest}`,
+          desc: 'Menunggu petugas penerima memeriksa suhu kedatangan dan menandatangani Bukti Serah Terima.',
+          tone: 'normal'
+        }
+      ];
+    case 'diterima_bast':
+      return [
+        {
+          time: dispatchLabel,
+          title: `Melewati Pos ${tr.midCheckpoint}`,
+          desc: 'Perjalanan berjalan lancar menuju lokasi tujuan.',
+          tone: 'normal'
+        },
+        {
+          time: s.arrived_at ? formatDateTimeId(s.arrived_at) : formatDateTimeId(s.bast?.signed_at),
+          title: `Armada Tiba di ${dest}`,
+          desc: 'Kendaraan pengantar tiba di halaman fasilitas tujuan.',
+          tone: 'normal'
+        },
+        {
+          time: s.bast?.signed_at ? formatDateTimeId(s.bast.signed_at) : 'Selesai',
+          title: `Diterima oleh ${s.bast?.receiver_name || 'Petugas Penerima'}`,
+          desc: `Bukti Terima ${s.bast?.bast_number || ''} selesai dicatat. Suhu tiba: ${formatBastTimelineTemps(s.bast)}.`,
+          tone: 'normal'
+        }
+      ];
+    default:
+      return [];
+  }
 }
 
 function buildTrackingTimeline(s, tr) {
@@ -275,16 +380,14 @@ function buildTrackingTimeline(s, tr) {
     .join(', ');
   const dispatchLabel = s.dispatched_at ? formatDateTimeId(s.dispatched_at) : formatDateTimeId(s.created_at);
 
-  const events = [];
-  events.push({
-    time: formatDateTimeId(s.created_at),
-    title: `Surat Jalan ${s.delivery_note_number} Diterbitkan`,
-    desc:
-      boxesSummary
-        ? `Paket vaksin dikemas di ${origin} menggunakan kotak ${boxesSummary}.`
-        : `Jadwal armada disiapkan dari ${origin}${s.fleet_name ? ` (${s.fleet_name})` : ''}.`,
-    tone: 'normal'
-  });
+  const events = [
+    {
+      time: formatDateTimeId(s.created_at),
+      title: `Surat Jalan ${s.delivery_note_number} Diterbitkan`,
+      desc: buildInitialTimelineDesc(s, origin, boxesSummary),
+      tone: 'normal'
+    }
+  ];
 
   if (['dalam_perjalanan', 'terlambat', 'tiba', 'diterima_bast', 'terkarantina'].includes(s.status)) {
     events.push({
@@ -295,71 +398,7 @@ function buildTrackingTimeline(s, tr) {
     });
   }
 
-  if (s.status === 'dalam_perjalanan') {
-    events.push({
-      time: lastPositionUpdateTime || 'Baru saja',
-      title: `Dalam Perjalanan Menuju ${dest}`,
-      desc: `Melintas di sekitar ${tr.midCheckpoint} (${tr.speedKmh} km/jam). Perkiraan tiba: ${tr.remainingText}.`,
-      tone: 'normal'
-    });
-  } else if (s.status === 'terlambat') {
-    events.push({
-      time: dispatchLabel,
-      title: `Armada Melintasi ${tr.midCheckpoint}`,
-      desc: `Perjalanan menuju ${dest} sedang dipantau.`,
-      tone: 'normal'
-    });
-    events.push({
-      time: lastPositionUpdateTime || 'Baru saja',
-      title: 'Keterlambatan Terdeteksi di Rute Perjalanan',
-      desc: `Kecepatan melambat (${tr.speedKmh} km/jam) di koridor ${tr.midCheckpoint}. Perkiraan tiba: ${tr.remainingText}.`,
-      tone: 'warn'
-    });
-  } else if (s.status === 'terkarantina') {
-    events.push({
-      time: lastPositionUpdateTime || formatDateTimeId(s.created_at),
-      title: 'Pengiriman Dihentikan — Kotak Dikarantina',
-      desc: `Terjadi penyimpangan suhu di luar batas aman pada kotak (${boxesSummary || 'kotak pendingin'}). Menunggu penanganan petugas.`,
-      tone: 'danger'
-    });
-  } else if (s.status === 'tiba') {
-    events.push({
-      time: dispatchLabel,
-      title: `Melewati Pos ${tr.midCheckpoint}`,
-      desc: 'Suhu kotak pendingin tetap terpantau selama perjalanan.',
-      tone: 'normal'
-    });
-    events.push({
-      time: s.arrived_at ? formatDateTimeId(s.arrived_at) : 'Baru saja',
-      title: `Armada Sudah Tiba di ${dest}`,
-      desc: 'Menunggu petugas penerima memeriksa suhu kedatangan dan menandatangani Bukti Serah Terima.',
-      tone: 'normal'
-    });
-  } else if (s.status === 'diterima_bast') {
-    events.push({
-      time: dispatchLabel,
-      title: `Melewati Pos ${tr.midCheckpoint}`,
-      desc: 'Perjalanan berjalan lancar menuju lokasi tujuan.',
-      tone: 'normal'
-    });
-    events.push({
-      time: s.arrived_at ? formatDateTimeId(s.arrived_at) : formatDateTimeId(s.bast?.signed_at),
-      title: `Armada Tiba di ${dest}`,
-      desc: 'Kendaraan pengantar tiba di halaman fasilitas tujuan.',
-      tone: 'normal'
-    });
-    const bastTempText =
-      Array.isArray(s.bast?.box_temps) && s.bast.box_temps.length > 0
-        ? s.bast.box_temps.map((bt) => `${bt.box_code}: ${formatTemp(bt.arrival_temp_c)}`).join(', ')
-        : formatTemp(s.bast?.arrival_temp_c);
-    events.push({
-      time: s.bast?.signed_at ? formatDateTimeId(s.bast.signed_at) : 'Selesai',
-      title: `Diterima oleh ${s.bast?.receiver_name || 'Petugas Penerima'}`,
-      desc: `Bukti Terima ${s.bast?.bast_number || ''} selesai dicatat. Suhu tiba: ${bastTempText}.`,
-      tone: 'normal'
-    });
-  }
-
+  events.push(...buildStatusTimelineEvents(s, tr, { dest, dispatchLabel, boxesSummary }));
   return events.reverse();
 }
 
@@ -498,6 +537,23 @@ function buildSelectedLocationPanelHtml(hubKey, allShipments, allRequisitions, u
   `;
 }
 
+function buildHubBadgeHtml(activityCount, relShipsCount) {
+  if (activityCount <= 0) return '';
+  const badgeFill = relShipsCount > 0 ? '#059669' : '#d97706';
+  return `<g transform="translate(11, -12)">
+    <circle r="8.5" fill="${badgeFill}" stroke="#ffffff" stroke-width="1.5" />
+    <text x="0" y="3" text-anchor="middle" font-size="9" font-weight="800" fill="#ffffff">${activityCount}</text>
+  </g>`;
+}
+
+function resolvePrimaryMarkerTemp(s) {
+  if (!s.boxes || s.boxes.length === 0) return '-';
+  if (s.bast) {
+    return formatTemp(s.bast.box_temps?.[0]?.arrival_temp_c ?? s.bast.arrival_temp_c);
+  }
+  return formatTemp(s.boxes[0].current_temp_c);
+}
+
 function buildDetailedEastJavaMapSvg(shipments, selectedId, activeHubKey, allRequisitions) {
   const staticHubs = Object.values(MAP_LOCATIONS);
 
@@ -531,14 +587,7 @@ function buildDetailedEastJavaMapSvg(shipments, selectedId, activeHubKey, allReq
       const pendingPackCount = relReqs.filter((r) => r.status === 'disetujui_dinkes').length;
       const activityCount = relShips.length + pendingPackCount;
       const isHubSelected = activeHubKey === h.key;
-
-      const badgeHtml =
-        activityCount > 0
-          ? `<g transform="translate(11, -12)">
-               <circle r="8.5" fill="${relShips.length > 0 ? '#059669' : '#d97706'}" stroke="#ffffff" stroke-width="1.5" />
-               <text x="0" y="3" text-anchor="middle" font-size="9" font-weight="800" fill="#ffffff">${activityCount}</text>
-             </g>`
-          : '';
+      const badgeHtml = buildHubBadgeHtml(activityCount, relShips.length);
 
       const selectedRing = isHubSelected
         ? '<circle r="21" fill="none" stroke="#0f766e" stroke-width="2.5" stroke-dasharray="4,3" />'
@@ -588,10 +637,7 @@ function buildDetailedEastJavaMapSvg(shipments, selectedId, activeHubKey, allReq
       const tr = computeShipmentTracking(s);
       const isFocused = selectedId === s.id;
       const offsetY = idx % 2 === 0 ? 0 : 14;
-      const primaryTemp =
-        s.boxes && s.boxes.length > 0
-          ? formatTemp(s.bast ? (s.bast.box_temps?.[0]?.arrival_temp_c ?? s.bast.arrival_temp_c) : s.boxes[0].current_temp_c)
-          : '-';
+      const primaryTemp = resolvePrimaryMarkerTemp(s);
 
       return `
         <g
@@ -674,52 +720,163 @@ function buildDetailedEastJavaMapSvg(shipments, selectedId, activeHubKey, allReq
   `;
 }
 
+function canRoleManageTransitStatus(role, shipmentType) {
+  if (role === 'dinkes') return true;
+  if (role === 'gudang' && shipmentType === 'gudang_ke_puskesmas') return true;
+  return role === 'produsen' && shipmentType === 'pabrik_ke_gudang';
+}
+
 function getShipmentPermissions(s, role) {
   const hasPackedBoxes = (s.boxes || []).length > 0;
+  const isWarehouseToFac = s.shipment_type === 'gudang_ke_puskesmas';
+  const isInTransit = ['dalam_perjalanan', 'terlambat'].includes(s.status);
+  const isReceivableStatus = ['dalam_perjalanan', 'terlambat', 'tiba'].includes(s.status);
+  const canManageTransit = isInTransit && canRoleManageTransitStatus(role, s.shipment_type);
+
   const canStartDispatch =
     s.status === 'siap_kirim' &&
-    (s.shipment_type !== 'gudang_ke_puskesmas' || hasPackedBoxes) &&
-    (role === 'dinkes' || (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas'));
-  const awaitingPacking =
-    s.status === 'siap_kirim' && s.shipment_type === 'gudang_ke_puskesmas' && !hasPackedBoxes;
+    (!isWarehouseToFac || hasPackedBoxes) &&
+    (role === 'dinkes' || (role === 'gudang' && isWarehouseToFac));
+  const awaitingPacking = s.status === 'siap_kirim' && isWarehouseToFac && !hasPackedBoxes;
   const canEditSchedule =
-    role === 'dinkes' &&
-    s.shipment_type === 'gudang_ke_puskesmas' &&
-    ['siap_kirim', 'dalam_perjalanan', 'terlambat'].includes(s.status);
-  const canToggleDelay =
-    ['dalam_perjalanan', 'terlambat'].includes(s.status) &&
-    (role === 'dinkes' ||
-      (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas') ||
-      (role === 'produsen' && s.shipment_type === 'pabrik_ke_gudang'));
-  const canMarkArrived =
-    ['dalam_perjalanan', 'terlambat'].includes(s.status) &&
-    (role === 'dinkes' ||
-      (role === 'gudang' && s.shipment_type === 'gudang_ke_puskesmas') ||
-      (role === 'produsen' && s.shipment_type === 'pabrik_ke_gudang'));
-  const isPrimaryPuskesmasStop =
-    role === 'puskesmas' &&
-    s.shipment_type === 'gudang_ke_puskesmas' &&
-    Number(s.facility_id) === Number(state.user?.facility_id);
-  const isSecondaryRouteStop =
-    role === 'puskesmas' &&
-    s.shipment_type === 'gudang_ke_puskesmas' &&
-    ['dalam_perjalanan', 'terlambat', 'tiba'].includes(s.status) &&
-    Number(s.facility_id) !== Number(state.user?.facility_id);
+    role === 'dinkes' && isWarehouseToFac && ['siap_kirim', 'dalam_perjalanan', 'terlambat'].includes(s.status);
+
+  const isSameFacility = Number(s.facility_id) === Number(state.user?.facility_id);
+  const isPrimaryPuskesmasStop = role === 'puskesmas' && isWarehouseToFac && isSameFacility;
+  const isSecondaryRouteStop = role === 'puskesmas' && isWarehouseToFac && isReceivableStatus && !isSameFacility;
   const canSignBast =
-    ['dalam_perjalanan', 'terlambat', 'tiba'].includes(s.status) &&
+    isReceivableStatus &&
     (isPrimaryPuskesmasStop || (role === 'gudang' && s.shipment_type === 'pabrik_ke_gudang'));
+
   const stops = Array.isArray(s.route_stops) ? s.route_stops : [];
   const hasScheduleDoc = Boolean(s.fleet_name || s.cooling_durability_hours || stops.length > 0);
   return {
     canStartDispatch,
     awaitingPacking,
     canEditSchedule,
-    canToggleDelay,
-    canMarkArrived,
+    canToggleDelay: canManageTransit,
+    canMarkArrived: canManageTransit,
     isSecondaryRouteStop,
     canSignBast,
     hasScheduleDoc
   };
+}
+
+function resolveTrackerBannerClass(s, hasDangerBox) {
+  if (s.status === 'terkarantina' || hasDangerBox) return 'quarantined';
+  if (s.status === 'terlambat') return 'delayed';
+  if (s.status === 'tiba') return 'arrived';
+  return '';
+}
+
+function resolveTrackerActiveStep(status) {
+  if (status === 'siap_kirim') return 0;
+  if (status === 'tiba') return 3;
+  if (status === 'diterima_bast') return 4;
+  return 2;
+}
+
+function resolveMilestoneStepState(m, idx, activeStep, status) {
+  if (idx < activeStep) return { cls: 'done', icon: '✓' };
+  if (idx !== activeStep) return { cls: '', icon: m.num };
+  if (status === 'terlambat') return { cls: 'warn', icon: m.num };
+  if (status === 'terkarantina') return { cls: 'danger', icon: m.num };
+  return { cls: 'current', icon: m.num };
+}
+
+function buildTrackerScheduleMetaHtml(s, retInfo) {
+  if (!s.departure_at && !s.target_arrival_at && !retInfo) return '';
+  const parts = [];
+  if (retInfo) {
+    parts.push(`<span class="badge ${retInfo.badge}">${escapeHtml(retInfo.label)}</span>`);
+  }
+  if (s.departure_at) {
+    parts.push(`<span class="stat-hint" style="margin-top:0;">Berangkat: ${formatDateTimeId(s.departure_at)}</span>`);
+  }
+  if (s.target_arrival_at) {
+    parts.push(`<span class="stat-hint" style="margin-top:0;">Target tiba: ${formatDateTimeId(s.target_arrival_at)}</span>`);
+  }
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;align-items:center;">${parts.join('')}</div>`;
+}
+
+function buildTrackerActionButtonsHtml(s, perms) {
+  const buttons = [
+    `<button type="button" class="btn btn-secondary btn-contact-driver" data-ship-id="${s.id}">Hubungi Pengantar</button>`
+  ];
+  if (perms.canEditSchedule) {
+    buttons.push(`<button type="button" class="btn btn-secondary btn-ship-edit-sched" data-ship-id="${s.id}">Atur Jadwal</button>`);
+  }
+  if (perms.canStartDispatch) {
+    buttons.push(`<button type="button" class="btn btn-primary btn-ship-depart" data-ship-id="${s.id}">Berangkatkan Armada</button>`);
+  }
+  if (perms.awaitingPacking) {
+    buttons.push('<span class="stat-hint">Menunggu pengemasan gudang</span>');
+  }
+  if (perms.canToggleDelay) {
+    const isDelayed = s.status === 'terlambat';
+    const btnClass = isDelayed ? 'btn-primary' : 'btn-warn';
+    const nextStatus = isDelayed ? 'dalam_perjalanan' : 'terlambat';
+    const btnLabel = isDelayed ? 'Kembali Lancar' : 'Tandai Terlambat';
+    buttons.push(
+      `<button type="button" class="btn ${btnClass} btn-toggle-delay" data-ship-id="${s.id}" data-next-status="${nextStatus}">${btnLabel}</button>`
+    );
+  }
+  if (perms.canMarkArrived) {
+    buttons.push(`<button type="button" class="btn btn-secondary btn-ship-arrived" data-ship-id="${s.id}">Tandai Sudah Tiba</button>`);
+  }
+  if (perms.canSignBast) {
+    buttons.push(`<button type="button" class="btn btn-primary btn-ship-bast" data-ship-id="${s.id}">Konfirmasi Terima</button>`);
+  }
+  if (perms.isSecondaryRouteStop) {
+    buttons.push('<span class="badge badge-neutral">Titik Rute Lanjutan</span>');
+  }
+  if (perms.hasScheduleDoc) {
+    buttons.push(`<button type="button" class="btn btn-secondary btn-ship-dispatch-doc" data-ship-id="${s.id}">Surat Tugas</button>`);
+  }
+  return buttons.join('');
+}
+
+function resolveBoxDisplayTemp(s, b) {
+  if (!s.bast) return b.current_temp_c;
+  const bt = s.bast.box_temps?.find((x) => Number(x.box_id) === Number(b.id));
+  return bt ? bt.arrival_temp_c : s.bast.arrival_temp_c;
+}
+
+function buildTrackerPackageBoxesHtml(s) {
+  const boxes = s.boxes || [];
+  if (boxes.length === 0) {
+    return '<div class="stat-hint">Kotak pendingin disiapkan oleh petugas gudang.</div>';
+  }
+  return boxes
+    .map((b) => {
+      const dispTemp = resolveBoxDisplayTemp(s, b);
+      const badge = getBoxHealthBadge(b);
+      const itemsHtml = (b.items || [])
+        .map(
+          (it) =>
+            `<li><strong>${escapeHtml(it.vaccine_name)}</strong> — ${formatDoses(it.quantity_doses)} (Batch ${escapeHtml(it.batch_code)})</li>`
+        )
+        .join('');
+      const arrivalPrefix = s.bast ? 'Tiba: ' : '';
+      return `
+        <div class="ship-package-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <div>
+              <strong>${escapeHtml(b.box_code)}</strong>
+              <span class="stat-hint">(${escapeHtml(b.label || 'Kotak Pendingin')})</span>
+            </div>
+            <span class="badge ${badge.badge}">
+              ${arrivalPrefix}${escapeHtml(formatTemp(dispTemp))} &bull; ${escapeHtml(badge.label)}
+            </span>
+          </div>
+          <div class="stat-hint">Batas aman: ${formatTemp(b.min_safe_temp_c)} s.d. ${formatTemp(b.max_safe_temp_c)}</div>
+          <ul style="padding-left:18px;margin-top:6px;font-size:13px;">
+            ${itemsHtml || '<li>Tidak ada rincian isi vaksin.</li>'}
+          </ul>
+        </div>
+      `;
+    })
+    .join('');
 }
 
 function buildSelectedShipmentTrackerHtml(s, role) {
@@ -745,21 +902,8 @@ function buildSelectedShipmentTrackerHtml(s, role) {
   const st = SHIPMENT_STATUS_MAP[s.status] || { label: s.status, badge: 'badge-neutral' };
   const origin = s.shipment_type === 'pabrik_ke_gudang' ? s.manufacturer_name : s.warehouse_name;
   const dest = s.shipment_type === 'pabrik_ke_gudang' ? s.warehouse_name : s.facility_name;
-
-  const bannerCls =
-    s.status === 'terkarantina' || tr.hasDangerBox
-      ? 'quarantined'
-      : s.status === 'terlambat'
-        ? 'delayed'
-        : s.status === 'tiba'
-          ? 'arrived'
-          : '';
-
-  let activeStep = 2;
-  if (s.status === 'siap_kirim') activeStep = 0;
-  else if (['dalam_perjalanan', 'terlambat', 'terkarantina'].includes(s.status)) activeStep = 2;
-  else if (s.status === 'tiba') activeStep = 3;
-  else if (s.status === 'diterima_bast') activeStep = 4;
+  const bannerCls = resolveTrackerBannerClass(s, tr.hasDangerBox);
+  const activeStep = resolveTrackerActiveStep(s.status);
 
   const milestones = [
     { label: 'Dikemas', num: '1' },
@@ -767,16 +911,34 @@ function buildSelectedShipmentTrackerHtml(s, role) {
     { label: 'Di Jalan', num: '3' },
     { label: 'Tiba & Terima', num: '4' }
   ];
+  const milestonesHtml = milestones
+    .map((m, idx) => {
+      const { cls, icon } = resolveMilestoneStepState(m, idx, activeStep, s.status);
+      return `
+        <div class="ship-step-item ${cls}">
+          <span class="ship-step-circle">${icon}</span>
+          <span>${m.label}</span>
+        </div>
+      `;
+    })
+    .join('');
 
   const timeline = buildTrackingTimeline(s, tr);
   const perms = getShipmentPermissions(s, role);
-  const routeStops = Array.isArray(s.route_stops) && s.route_stops.length > 0
-    ? s.route_stops
-    : [{ stop_order: 1, stop_name: dest }];
+  const routeStops =
+    Array.isArray(s.route_stops) && s.route_stops.length > 0
+      ? s.route_stops
+      : [{ stop_order: 1, stop_name: dest }];
   const routeChainText = routeStops
     .map((rs, idx) => `${rs.stop_order || idx + 1}. ${escapeHtml(rs.stop_name || rs.stop_label || dest)}`)
     .join(' &rarr; ');
   const retInfo = getRetentionBadgeInfo(s);
+  const fleetLabelHtml = s.fleet_name
+    ? `<span class="stat-hint" style="font-weight:600;"> &bull; ${escapeHtml(s.fleet_name)}</span>`
+    : '';
+  const scheduleMetaHtml = buildTrackerScheduleMetaHtml(s, retInfo);
+  const actionButtonsHtml = buildTrackerActionButtonsHtml(s, perms);
+  const packageBoxesHtml = buildTrackerPackageBoxesHtml(s);
 
   return `
     <div class="card ship-detail-panel" id="shipmentTrackerPanel">
@@ -791,24 +953,7 @@ function buildSelectedShipmentTrackerHtml(s, role) {
       </div>
 
       <div class="ship-step-track">
-        ${milestones
-          .map((m, idx) => {
-            let cls = '';
-            let icon = m.num;
-            if (idx < activeStep) {
-              cls = 'done';
-              icon = '✓';
-            } else if (idx === activeStep) {
-              cls = s.status === 'terlambat' ? 'warn' : s.status === 'terkarantina' ? 'danger' : 'current';
-            }
-            return `
-              <div class="ship-step-item ${cls}">
-                <span class="ship-step-circle">${icon}</span>
-                <span>${m.label}</span>
-              </div>
-            `;
-          })
-          .join('')}
+        ${milestonesHtml}
       </div>
 
       <div class="ship-courier-card">
@@ -817,7 +962,7 @@ function buildSelectedShipmentTrackerHtml(s, role) {
           <div>
             <div style="font-weight:700;font-size:15px;">
               ${escapeHtml(s.courier_name)}
-              ${s.fleet_name ? `<span class="stat-hint" style="font-weight:600;"> &bull; ${escapeHtml(s.fleet_name)}</span>` : ''}
+              ${fleetLabelHtml}
             </div>
             <div class="stat-hint" style="margin-top:0;">
               ${escapeHtml(s.vehicle_plate)} &bull; ${escapeHtml(s.driver_phone)} &bull; ${tr.speedKmh} km/jam
@@ -828,54 +973,11 @@ function buildSelectedShipmentTrackerHtml(s, role) {
             <div class="stat-hint" style="margin-top:2px;">
               Rute (${routeStops.length} titik): <strong>${routeChainText}</strong>
             </div>
-            ${s.departure_at || s.target_arrival_at || retInfo
-              ? `
-                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;align-items:center;">
-                  ${retInfo ? `<span class="badge ${retInfo.badge}">${escapeHtml(retInfo.label)}</span>` : ''}
-                  ${s.departure_at ? `<span class="stat-hint" style="margin-top:0;">Berangkat: ${formatDateTimeId(s.departure_at)}</span>` : ''}
-                  ${s.target_arrival_at ? `<span class="stat-hint" style="margin-top:0;">Target tiba: ${formatDateTimeId(s.target_arrival_at)}</span>` : ''}
-                </div>
-              `
-              : ''
-            }
+            ${scheduleMetaHtml}
           </div>
         </div>
         <div class="row-actions">
-          <button type="button" class="btn btn-secondary btn-contact-driver" data-ship-id="${s.id}">Hubungi Pengantar</button>
-          ${perms.canEditSchedule
-            ? `<button type="button" class="btn btn-secondary btn-ship-edit-sched" data-ship-id="${s.id}">Atur Jadwal</button>`
-            : ''
-          }
-          ${perms.canStartDispatch
-            ? `<button type="button" class="btn btn-primary btn-ship-depart" data-ship-id="${s.id}">Berangkatkan Armada</button>`
-            : ''
-          }
-          ${perms.awaitingPacking
-            ? '<span class="stat-hint">Menunggu pengemasan gudang</span>'
-            : ''
-          }
-          ${perms.canToggleDelay
-            ? `<button type="button" class="btn ${s.status === 'terlambat' ? 'btn-primary' : 'btn-warn'} btn-toggle-delay" data-ship-id="${s.id}" data-next-status="${s.status === 'terlambat' ? 'dalam_perjalanan' : 'terlambat'}">
-                ${s.status === 'terlambat' ? 'Kembali Lancar' : 'Tandai Terlambat'}
-              </button>`
-            : ''
-          }
-          ${perms.canMarkArrived
-            ? `<button type="button" class="btn btn-secondary btn-ship-arrived" data-ship-id="${s.id}">Tandai Sudah Tiba</button>`
-            : ''
-          }
-          ${perms.canSignBast
-            ? `<button type="button" class="btn btn-primary btn-ship-bast" data-ship-id="${s.id}">Konfirmasi Terima</button>`
-            : ''
-          }
-          ${perms.isSecondaryRouteStop
-            ? '<span class="badge badge-neutral">Titik Rute Lanjutan</span>'
-            : ''
-          }
-          ${perms.hasScheduleDoc
-            ? `<button type="button" class="btn btn-secondary btn-ship-dispatch-doc" data-ship-id="${s.id}">Surat Tugas</button>`
-            : ''
-          }
+          ${actionButtonsHtml}
         </div>
       </div>
 
@@ -908,42 +1010,135 @@ function buildSelectedShipmentTrackerHtml(s, role) {
         <div style="font-weight:800;font-size:14px;color:var(--text-main);">
           Rincian Isi Paket &amp; Suhu Kotak Pendingin (${(s.boxes || []).length} Kotak)
         </div>
-        ${(s.boxes || []).length === 0
-          ? '<div class="stat-hint">Kotak pendingin disiapkan oleh petugas gudang.</div>'
-          : (s.boxes || [])
-              .map((b) => {
-                const bt = s.bast?.box_temps?.find((x) => Number(x.box_id) === Number(b.id));
-                const dispTemp = s.bast ? (bt ? bt.arrival_temp_c : s.bast.arrival_temp_c) : b.current_temp_c;
-                const badge = getBoxHealthBadge(b);
-                const itemsHtml = (b.items || [])
-                  .map(
-                    (it) =>
-                      `<li><strong>${escapeHtml(it.vaccine_name)}</strong> — ${formatDoses(it.quantity_doses)} (Batch ${escapeHtml(it.batch_code)})</li>`
-                  )
-                  .join('');
-
-                return `
-                  <div class="ship-package-box">
-                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-                      <div>
-                        <strong>${escapeHtml(b.box_code)}</strong>
-                        <span class="stat-hint">(${escapeHtml(b.label || 'Kotak Pendingin')})</span>
-                      </div>
-                      <span class="badge ${badge.badge}">
-                        ${s.bast ? 'Tiba: ' : ''}${escapeHtml(formatTemp(dispTemp))} &bull; ${escapeHtml(badge.label)}
-                      </span>
-                    </div>
-                    <div class="stat-hint">Batas aman: ${formatTemp(b.min_safe_temp_c)} s.d. ${formatTemp(b.max_safe_temp_c)}</div>
-                    <ul style="padding-left:18px;margin-top:6px;font-size:13px;">
-                      ${itemsHtml || '<li>Tidak ada rincian isi vaksin.</li>'}
-                    </ul>
-                  </div>
-                `;
-              })
-              .join('')
-        }
+        ${packageBoxesHtml}
       </div>
     </div>
+  `;
+}
+
+function buildShipmentRowRouteHtml(s, dest) {
+  const stops = Array.isArray(s.route_stops) ? s.route_stops : [];
+  if (stops.length === 0) {
+    return `<div class="stat-hint">&rarr; ${escapeHtml(dest || '-')}</div>`;
+  }
+  return stops
+    .map((stItem, i) => {
+      const prefix = stops.length > 1 ? `${i + 1}. ` : '&rarr; ';
+      return `<div class="stat-hint">${prefix}${escapeHtml(stItem.stop_name || stItem.stop_label || dest)}</div>`;
+    })
+    .join('');
+}
+
+function buildShipmentRowBoxesHtml(s) {
+  return (s.boxes || [])
+    .map((b) => {
+      const vaxCount = (b.items || []).length;
+      const displayTemp = resolveBoxDisplayTemp(s, b);
+      const tempText = s.bast ? `Tiba: ${formatTemp(displayTemp)}` : formatTemp(displayTemp);
+      return `<strong>${escapeHtml(b.box_code)}</strong> (${tempText}, ${vaxCount} jenis vaksin)`;
+    })
+    .join('<br/>');
+}
+
+function buildShipmentRowRetentionHtml(s) {
+  const retInfo = getRetentionBadgeInfo(s);
+  if (!retInfo) return '';
+  const coolingLabel = s.cooling_type || `${s.cooling_durability_hours} jam`;
+  const liveRemHtml = retInfo.liveRemainingText
+    ? `<div class="stat-hint">${escapeHtml(retInfo.liveRemainingText)}</div>`
+    : '';
+  return `
+    <div style="margin-top:6px;">
+      <span class="badge ${retInfo.badge}">${escapeHtml(retInfo.label)}</span>
+      <div class="stat-hint">${escapeHtml(coolingLabel)} &bull; ${escapeHtml(retInfo.marginText)}</div>
+      ${liveRemHtml}
+    </div>
+  `;
+}
+
+function buildShipmentRowEtaHtml(s, tr) {
+  if (s.target_arrival_at) {
+    return `<div class="stat-hint">Target tiba: ${formatDateTimeId(s.target_arrival_at)} &bull; ${escapeHtml(tr.remainingText)}</div>`;
+  }
+  const etaTimeSuffix = s.eta_time ? ` • ${escapeHtml(s.eta_time)} WIB` : '';
+  return `<div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)}${etaTimeSuffix} &bull; ${escapeHtml(tr.remainingText)}</div>`;
+}
+
+function buildShipmentRowActionsHtml(s, perms) {
+  const actions = [
+    `<button type="button" class="btn btn-secondary btn-focus-map" data-ship-id="${s.id}">Lacak</button>`,
+    `<button type="button" class="btn btn-secondary btn-ship-detail" data-ship-id="${s.id}">Detail</button>`
+  ];
+  if (perms.canEditSchedule) {
+    actions.push(`<button type="button" class="btn btn-secondary btn-ship-edit-sched" data-ship-id="${s.id}">Atur Jadwal</button>`);
+  }
+  if (perms.canStartDispatch) {
+    actions.push(`<button type="button" class="btn btn-primary btn-ship-depart" data-ship-id="${s.id}">Berangkatkan Armada</button>`);
+  }
+  if (perms.awaitingPacking) {
+    actions.push('<span class="stat-hint">Menunggu pengemasan gudang</span>');
+  }
+  if (perms.canMarkArrived) {
+    actions.push(`<button type="button" class="btn btn-secondary btn-ship-arrived" data-ship-id="${s.id}">Tandai Sudah Tiba</button>`);
+  }
+  if (perms.canSignBast) {
+    actions.push(`<button type="button" class="btn btn-primary btn-ship-bast" data-ship-id="${s.id}">Konfirmasi Terima &amp; Cetak Bukti</button>`);
+  }
+  if (perms.isSecondaryRouteStop) {
+    actions.push('<span class="badge badge-neutral">Titik Rute Lanjutan</span>');
+  }
+  if (perms.hasScheduleDoc) {
+    actions.push(`<button type="button" class="btn btn-secondary btn-ship-dispatch-doc" data-ship-id="${s.id}">Surat Tugas</button>`);
+  }
+  if (s.bast) {
+    actions.push(`<button type="button" class="btn btn-secondary btn-ship-reprint" data-ship-id="${s.id}">Cetak Bukti</button>`);
+  }
+  return actions.join('');
+}
+
+function buildShipmentTableRowHtml(s, role) {
+  const st = SHIPMENT_STATUS_MAP[s.status] || { label: s.status, badge: 'badge-neutral' };
+  const tr = computeShipmentTracking(s);
+  const origin = s.shipment_type === 'pabrik_ke_gudang' ? s.manufacturer_name : s.warehouse_name;
+  const dest = s.shipment_type === 'pabrik_ke_gudang' ? s.warehouse_name : s.facility_name;
+  const isRowSelected = s.id === focusedShipmentId;
+  const routeHtml = buildShipmentRowRouteHtml(s, dest);
+  const boxesText = buildShipmentRowBoxesHtml(s);
+  const retentionHtml = buildShipmentRowRetentionHtml(s);
+  const etaHtml = buildShipmentRowEtaHtml(s, tr);
+  const perms = getShipmentPermissions(s, role);
+  const actionsHtml = buildShipmentRowActionsHtml(s, perms);
+
+  return `
+    <tr class="${isRowSelected ? 'ship-row-selected' : ''}" data-ship-row-id="${s.id}">
+      <td>
+        <strong>${escapeHtml(s.shipment_code)}</strong>
+        <div class="stat-hint">Surat Jalan: ${escapeHtml(s.delivery_note_number)}</div>
+        ${s.order_number ? `<div class="stat-hint">Pesanan: ${escapeHtml(s.order_number)}</div>` : ''}
+        ${s.bast ? `<div class="stat-hint">BAST: <strong>${escapeHtml(s.bast.bast_number)}</strong></div>` : ''}
+      </td>
+      <td>
+        <div><strong>${escapeHtml(origin)}</strong></div>
+        ${routeHtml}
+        ${s.route_distance_km ? `<div class="stat-hint">Jarak total: ${Number(s.route_distance_km).toFixed(1)} km</div>` : ''}
+      </td>
+      <td>
+        ${boxesText || '<span class="stat-hint">Kotak disiapkan gudang</span>'}
+        ${retentionHtml}
+      </td>
+      <td>
+        ${s.fleet_name ? `<div><strong>${escapeHtml(s.fleet_name)}</strong></div>` : ''}
+        <div>${escapeHtml(s.courier_name)} (${escapeHtml(s.vehicle_plate)})</div>
+        ${s.departure_at ? `<div class="stat-hint">Berangkat: ${formatDateTimeId(s.departure_at)}</div>` : ''}
+        ${etaHtml}
+      </td>
+      <td><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></td>
+      <td>
+        <div class="row-actions">
+          ${actionsHtml}
+        </div>
+      </td>
+    </tr>
   `;
 }
 
@@ -1124,115 +1319,7 @@ export async function renderShipmentsView(container) {
                   </tr>
                 </thead>
                 <tbody>
-                  ${filtered
-                    .map((s) => {
-                      const st = SHIPMENT_STATUS_MAP[s.status] || { label: s.status, badge: 'badge-neutral' };
-                      const tr = computeShipmentTracking(s);
-                      const origin = s.shipment_type === 'pabrik_ke_gudang' ? s.manufacturer_name : s.warehouse_name;
-                      const dest = s.shipment_type === 'pabrik_ke_gudang' ? s.warehouse_name : s.facility_name;
-                      const isRowSelected = s.id === focusedShipmentId;
-                      const stops = Array.isArray(s.route_stops) ? s.route_stops : [];
-                      const routeHtml =
-                        stops.length > 0
-                          ? stops
-                              .map((stItem, i) => `<div class="stat-hint">${stops.length > 1 ? `${i + 1}. ` : '&rarr; '}${escapeHtml(stItem.stop_name || stItem.stop_label || dest)}</div>`)
-                              .join('')
-                          : `<div class="stat-hint">&rarr; ${escapeHtml(dest || '-')}</div>`;
-
-                      const boxesText = (s.boxes || [])
-                        .map((b) => {
-                          const vaxCount = (b.items || []).length;
-                          const bt = s.bast?.box_temps?.find((x) => Number(x.box_id) === Number(b.id));
-                          const displayTemp = s.bast
-                            ? (bt ? bt.arrival_temp_c : s.bast.arrival_temp_c)
-                            : b.current_temp_c;
-                          const tempText = s.bast ? `Tiba: ${formatTemp(displayTemp)}` : formatTemp(displayTemp);
-                          return `<strong>${escapeHtml(b.box_code)}</strong> (${tempText}, ${vaxCount} jenis vaksin)`;
-                        })
-                        .join('<br/>');
-
-                      const retInfo = getRetentionBadgeInfo(s);
-                      const retentionHtml = retInfo
-                        ? `
-                          <div style="margin-top:6px;">
-                            <span class="badge ${retInfo.badge}">${escapeHtml(retInfo.label)}</span>
-                            <div class="stat-hint">${escapeHtml(s.cooling_type || `${s.cooling_durability_hours} jam`)} &bull; ${escapeHtml(retInfo.marginText)}</div>
-                            ${retInfo.liveRemainingText ? `<div class="stat-hint">${escapeHtml(retInfo.liveRemainingText)}</div>` : ''}
-                          </div>
-                        `
-                        : '';
-
-                      const perms = getShipmentPermissions(s, role);
-
-                      return `
-                        <tr class="${isRowSelected ? 'ship-row-selected' : ''}" data-ship-row-id="${s.id}">
-                          <td>
-                            <strong>${escapeHtml(s.shipment_code)}</strong>
-                            <div class="stat-hint">Surat Jalan: ${escapeHtml(s.delivery_note_number)}</div>
-                            ${s.order_number ? `<div class="stat-hint">Pesanan: ${escapeHtml(s.order_number)}</div>` : ''}
-                            ${s.bast ? `<div class="stat-hint">BAST: <strong>${escapeHtml(s.bast.bast_number)}</strong></div>` : ''}
-                          </td>
-                          <td>
-                            <div><strong>${escapeHtml(origin)}</strong></div>
-                            ${routeHtml}
-                            ${s.route_distance_km ? `<div class="stat-hint">Jarak total: ${Number(s.route_distance_km).toFixed(1)} km</div>` : ''}
-                          </td>
-                          <td>
-                            ${boxesText || '<span class="stat-hint">Kotak disiapkan gudang</span>'}
-                            ${retentionHtml}
-                          </td>
-                          <td>
-                            ${s.fleet_name ? `<div><strong>${escapeHtml(s.fleet_name)}</strong></div>` : ''}
-                            <div>${escapeHtml(s.courier_name)} (${escapeHtml(s.vehicle_plate)})</div>
-                            ${s.departure_at ? `<div class="stat-hint">Berangkat: ${formatDateTimeId(s.departure_at)}</div>` : ''}
-                            ${s.target_arrival_at
-                              ? `<div class="stat-hint">Target tiba: ${formatDateTimeId(s.target_arrival_at)} &bull; ${escapeHtml(tr.remainingText)}</div>`
-                              : `<div class="stat-hint">Perkiraan tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` • ${escapeHtml(s.eta_time)} WIB` : ''} &bull; ${escapeHtml(tr.remainingText)}</div>`
-                            }
-                          </td>
-                          <td><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></td>
-                          <td>
-                            <div class="row-actions">
-                              <button type="button" class="btn btn-secondary btn-focus-map" data-ship-id="${s.id}">Lacak</button>
-                              <button type="button" class="btn btn-secondary btn-ship-detail" data-ship-id="${s.id}">Detail</button>
-                              ${perms.canEditSchedule
-                                ? `<button type="button" class="btn btn-secondary btn-ship-edit-sched" data-ship-id="${s.id}">Atur Jadwal</button>`
-                                : ''
-                              }
-                              ${perms.canStartDispatch
-                                ? `<button type="button" class="btn btn-primary btn-ship-depart" data-ship-id="${s.id}">Berangkatkan Armada</button>`
-                                : ''
-                              }
-                              ${perms.awaitingPacking
-                                ? '<span class="stat-hint">Menunggu pengemasan gudang</span>'
-                                : ''
-                              }
-                              ${perms.canMarkArrived
-                                ? `<button type="button" class="btn btn-secondary btn-ship-arrived" data-ship-id="${s.id}">Tandai Sudah Tiba</button>`
-                                : ''
-                              }
-                              ${perms.canSignBast
-                                ? `<button type="button" class="btn btn-primary btn-ship-bast" data-ship-id="${s.id}">Konfirmasi Terima &amp; Cetak Bukti</button>`
-                                : ''
-                              }
-                              ${perms.isSecondaryRouteStop
-                                ? '<span class="badge badge-neutral">Titik Rute Lanjutan</span>'
-                                : ''
-                              }
-                              ${perms.hasScheduleDoc
-                                ? `<button type="button" class="btn btn-secondary btn-ship-dispatch-doc" data-ship-id="${s.id}">Surat Tugas</button>`
-                                : ''
-                              }
-                              ${s.bast
-                                ? `<button type="button" class="btn btn-secondary btn-ship-reprint" data-ship-id="${s.id}">Cetak Bukti</button>`
-                                : ''
-                              }
-                            </div>
-                          </td>
-                        </tr>
-                      `;
-                    })
-                    .join('')}
+                  ${filtered.map((s) => buildShipmentTableRowHtml(s, role)).join('')}
                 </tbody>
               </table>
             </div>
@@ -1303,8 +1390,8 @@ export async function renderShipmentsView(container) {
             mapSvg.classList.add('is-dragging');
             try {
               mapWrap.setPointerCapture(e.pointerId);
-            } catch (_err) {
-              void _err;
+            } catch (err) {
+              console.debug('setPointerCapture skipped:', err?.message || err);
             }
           }
           mapPanX = origPanX + dx;
@@ -1321,8 +1408,8 @@ export async function renderShipmentsView(container) {
         if (hasCapturedPointer) {
           try {
             if (e?.pointerId !== undefined) mapWrap.releasePointerCapture(e.pointerId);
-          } catch (_err) {
-            void _err;
+          } catch (err) {
+            console.debug('releasePointerCapture skipped:', err?.message || err);
           }
         }
         hasCapturedPointer = false;
@@ -1632,6 +1719,122 @@ function openDriverContactModal(s) {
   });
 }
 
+function buildDetailRouteStopsHtml(s, stops) {
+  if (stops.length > 0) {
+    return stops
+      .map((stItem) => {
+        const dotCls = stItem.status === 'selesai' || stItem.status === 'tiba' ? 'done' : '';
+        const addrHtml = stItem.stop_address ? `<div class="stat-hint">${escapeHtml(stItem.stop_address)}</div>` : '';
+        const etaHtml = stItem.estimated_arrival_at
+          ? ` &bull; Perkiraan tiba: ${formatDateTimeId(stItem.estimated_arrival_at)}`
+          : '';
+        return `
+          <div class="route-stop-item">
+            <span class="route-stop-dot ${dotCls}"></span>
+            <div><strong>Titik ${Number(stItem.stop_order)}: ${escapeHtml(stItem.stop_name)}</strong></div>
+            ${addrHtml}
+            <div class="stat-hint">Jarak: ${Number(stItem.distance_km || 0).toFixed(1)} km${etaHtml}</div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+  const doneCls = ['tiba', 'diterima_bast'].includes(s.status) ? 'done' : '';
+  const etaText = s.target_arrival_at ? formatDateTimeId(s.target_arrival_at) : formatDateId(s.eta_date);
+  return `
+    <div class="route-stop-item">
+      <span class="route-stop-dot ${doneCls}"></span>
+      <div><strong>Tujuan: ${escapeHtml(s.facility_name || s.warehouse_name)}</strong></div>
+      <div class="stat-hint">Perkiraan tiba: ${etaText}</div>
+    </div>
+  `;
+}
+
+function buildDetailRouteTimelineHtml(s, stops) {
+  const originName = s.shipment_type === 'pabrik_ke_gudang' ? s.manufacturer_name : s.warehouse_name;
+  const originSub = s.departure_at ? `Keberangkatan: ${formatDateTimeId(s.departure_at)}` : 'Gudang Pengirim';
+  const stopsHtml = buildDetailRouteStopsHtml(s, stops);
+  return `
+    <div class="card" style="margin-bottom:0;">
+      <h3 class="card-title" style="margin-bottom:10px;">Rute Logistik &amp; Urutan Titik Pemberhentian</h3>
+      <div class="route-timeline">
+        <div class="route-stop-item">
+          <span class="route-stop-dot origin"></span>
+          <div><strong>Titik Asal: ${escapeHtml(originName)}</strong></div>
+          <div class="stat-hint">${originSub}</div>
+        </div>
+        ${stopsHtml}
+      </div>
+    </div>
+  `;
+}
+
+function resolveRetentionBoxTone(badge) {
+  if (badge === 'badge-danger') return { boxTone: 'bahaya', fillTone: 'bahaya' };
+  if (badge === 'badge-warn') return { boxTone: 'waspada', fillTone: 'waspada' };
+  return { boxTone: 'aman', fillTone: '' };
+}
+
+function buildDetailRetentionHtml(s) {
+  const retInfo = getRetentionBadgeInfo(s);
+  if (!retInfo) return '';
+  const { boxTone, fillTone } = resolveRetentionBoxTone(retInfo.badge);
+  const coolingLabel = s.cooling_type || `${s.cooling_durability_hours} jam`;
+  const liveRemHtml = retInfo.liveRemainingText
+    ? `<div style="font-size:14px;font-weight:700;">${escapeHtml(retInfo.liveRemainingText)}</div>`
+    : '';
+  return `
+    <div class="retention-box ${boxTone}">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <strong>Status Ketahanan Pendingin (${escapeHtml(coolingLabel)})</strong>
+        <span class="badge ${retInfo.badge}">${escapeHtml(retInfo.label)}</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:14px;">
+        <span>Waktu Tempuh: <strong>${formatDurationMinutes(retInfo.travelMin)}</strong></span>
+        <span>Ketahanan Maksimal: <strong>${s.cooling_durability_hours} jam</strong></span>
+        <span>Selisih: <strong>${escapeHtml(retInfo.marginText)}</strong></span>
+      </div>
+      <div class="retention-meter-track">
+        <div class="retention-meter-fill ${fillTone}" style="width:${retInfo.usedPercent}%;"></div>
+      </div>
+      ${liveRemHtml}
+    </div>
+  `;
+}
+
+function buildDetailBastSummaryHtml(s) {
+  if (!s.bast) return '';
+  const conditionLabels = {
+    baik_lengkap: 'Baik dan Lengkap',
+    suhu_bermasalah: 'Suhu Bermasalah (Dikarantina)',
+    jumlah_kurang: 'Jumlah Tidak Lengkap'
+  };
+  const bastBoxTempsText =
+    Array.isArray(s.bast.box_temps) && s.bast.box_temps.length > 0
+      ? s.bast.box_temps.map((bt) => `${escapeHtml(bt.box_code)}: ${formatTemp(bt.arrival_temp_c)}`).join(' • ')
+      : formatTemp(s.bast.arrival_temp_c);
+  return `
+    <div class="card" style="margin-bottom:0;background:#f8fafc;">
+      <h3 class="card-title" style="margin-bottom:8px;">Ringkasan Bukti Serah Terima (${escapeHtml(s.bast.bast_number)})</h3>
+      <div class="stat-hint" style="color:#0f172a;margin-top:0;">
+        Penerima: <strong>${escapeHtml(s.bast.receiver_name)}</strong><br/>
+        Waktu Serah Terima: ${formatDateTimeId(s.bast.signed_at)}<br/>
+        Kondisi Barang: <strong>${escapeHtml(conditionLabels[s.bast.condition_status] || s.bast.condition_status)}</strong><br/>
+        Suhu Saat Diterima: <strong>${bastBoxTempsText}</strong><br/>
+        Catatan: ${escapeHtml(s.bast.notes || '-')}
+      </div>
+    </div>
+  `;
+}
+
+function buildDetailEtaLineHtml(s) {
+  if (s.target_arrival_at) {
+    return `Target Tiba: ${formatDateTimeId(s.target_arrival_at)}`;
+  }
+  const etaTimeSuffix = s.eta_time ? ` pukul ${escapeHtml(s.eta_time)} WIB` : '';
+  return `Perkiraan Tiba: ${formatDateId(s.eta_date)}${etaTimeSuffix}`;
+}
+
 function openShipmentDetailModal(s) {
   const rows = (s.boxes || [])
     .flatMap((b) =>
@@ -1649,91 +1852,10 @@ function openShipmentDetailModal(s) {
     .join('');
 
   const stops = Array.isArray(s.route_stops) ? s.route_stops : [];
-  const originName = s.shipment_type === 'pabrik_ke_gudang' ? s.manufacturer_name : s.warehouse_name;
-  const routeTimelineHtml = `
-    <div class="card" style="margin-bottom:0;">
-      <h3 class="card-title" style="margin-bottom:10px;">Rute Logistik &amp; Urutan Titik Pemberhentian</h3>
-      <div class="route-timeline">
-        <div class="route-stop-item">
-          <span class="route-stop-dot origin"></span>
-          <div><strong>Titik Asal: ${escapeHtml(originName)}</strong></div>
-          <div class="stat-hint">${s.departure_at ? `Keberangkatan: ${formatDateTimeId(s.departure_at)}` : 'Gudang Pengirim'}</div>
-        </div>
-        ${stops.length > 0
-          ? stops
-              .map(
-                (stItem) => `
-                <div class="route-stop-item">
-                  <span class="route-stop-dot ${stItem.status === 'selesai' || stItem.status === 'tiba' ? 'done' : ''}"></span>
-                  <div><strong>Titik ${Number(stItem.stop_order)}: ${escapeHtml(stItem.stop_name)}</strong></div>
-                  ${stItem.stop_address ? `<div class="stat-hint">${escapeHtml(stItem.stop_address)}</div>` : ''}
-                  <div class="stat-hint">
-                    Jarak: ${Number(stItem.distance_km || 0).toFixed(1)} km
-                    ${stItem.estimated_arrival_at ? ` &bull; Perkiraan tiba: ${formatDateTimeId(stItem.estimated_arrival_at)}` : ''}
-                  </div>
-                </div>
-              `
-              )
-              .join('')
-          : `
-            <div class="route-stop-item">
-              <span class="route-stop-dot ${['tiba', 'diterima_bast'].includes(s.status) ? 'done' : ''}"></span>
-              <div><strong>Tujuan: ${escapeHtml(s.facility_name || s.warehouse_name)}</strong></div>
-              <div class="stat-hint">Perkiraan tiba: ${s.target_arrival_at ? formatDateTimeId(s.target_arrival_at) : formatDateId(s.eta_date)}</div>
-            </div>
-          `
-        }
-      </div>
-    </div>
-  `;
-
-  const retInfo = getRetentionBadgeInfo(s);
-  const retentionHtml = retInfo
-    ? `
-      <div class="retention-box ${retInfo.badge === 'badge-danger' ? 'bahaya' : retInfo.badge === 'badge-warn' ? 'waspada' : 'aman'}">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <strong>Status Ketahanan Pendingin (${escapeHtml(s.cooling_type || `${s.cooling_durability_hours} jam`)})</strong>
-          <span class="badge ${retInfo.badge}">${escapeHtml(retInfo.label)}</span>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:14px;">
-          <span>Waktu Tempuh: <strong>${formatDurationMinutes(retInfo.travelMin)}</strong></span>
-          <span>Ketahanan Maksimal: <strong>${s.cooling_durability_hours} jam</strong></span>
-          <span>Selisih: <strong>${escapeHtml(retInfo.marginText)}</strong></span>
-        </div>
-        <div class="retention-meter-track">
-          <div class="retention-meter-fill ${retInfo.badge === 'badge-danger' ? 'bahaya' : retInfo.badge === 'badge-warn' ? 'waspada' : ''}" style="width:${retInfo.usedPercent}%;"></div>
-        </div>
-        ${retInfo.liveRemainingText ? `<div style="font-size:14px;font-weight:700;">${escapeHtml(retInfo.liveRemainingText)}</div>` : ''}
-      </div>
-    `
-    : '';
-
-  const conditionLabels = {
-    baik_lengkap: 'Baik dan Lengkap',
-    suhu_bermasalah: 'Suhu Bermasalah (Dikarantina)',
-    jumlah_kurang: 'Jumlah Tidak Lengkap'
-  };
-
-  let bastSummaryHtml = '';
-  if (s.bast) {
-    const bastBoxTempsText =
-      Array.isArray(s.bast.box_temps) && s.bast.box_temps.length > 0
-        ? s.bast.box_temps.map((bt) => `${escapeHtml(bt.box_code)}: ${formatTemp(bt.arrival_temp_c)}`).join(' • ')
-        : formatTemp(s.bast.arrival_temp_c);
-    bastSummaryHtml = `
-      <div class="card" style="margin-bottom:0;background:#f8fafc;">
-        <h3 class="card-title" style="margin-bottom:8px;">Ringkasan Bukti Serah Terima (${escapeHtml(s.bast.bast_number)})</h3>
-        <div class="stat-hint" style="color:#0f172a;margin-top:0;">
-          Penerima: <strong>${escapeHtml(s.bast.receiver_name)}</strong><br/>
-          Waktu Serah Terima: ${formatDateTimeId(s.bast.signed_at)}<br/>
-          Kondisi Barang: <strong>${escapeHtml(conditionLabels[s.bast.condition_status] || s.bast.condition_status)}</strong><br/>
-          Suhu Saat Diterima: <strong>${bastBoxTempsText}</strong><br/>
-          Catatan: ${escapeHtml(s.bast.notes || '-')}
-        </div>
-      </div>
-    `;
-  }
-
+  const routeTimelineHtml = buildDetailRouteTimelineHtml(s, stops);
+  const retentionHtml = buildDetailRetentionHtml(s);
+  const bastSummaryHtml = buildDetailBastSummaryHtml(s);
+  const etaLineHtml = buildDetailEtaLineHtml(s);
   const hasScheduleDoc = Boolean(s.fleet_name || s.cooling_durability_hours || stops.length > 0);
 
   openModal({
@@ -1744,10 +1866,7 @@ function openShipmentDetailModal(s) {
         ${s.fleet_name ? `Armada: <strong>${escapeHtml(s.fleet_name)}</strong><br/>` : ''}
         Pengemudi: ${escapeHtml(s.courier_name)} • ${escapeHtml(s.vehicle_plate)} • ${escapeHtml(s.driver_phone)}<br/>
         ${s.departure_at ? `Keberangkatan: ${formatDateTimeId(s.departure_at)}<br/>` : ''}
-        ${s.target_arrival_at
-          ? `Target Tiba: ${formatDateTimeId(s.target_arrival_at)}`
-          : `Perkiraan Tiba: ${formatDateId(s.eta_date)}${s.eta_time ? ` pukul ${escapeHtml(s.eta_time)} WIB` : ''}`
-        }
+        ${etaLineHtml}
         ${s.schedule_notes ? `<br/>Catatan Rute: ${escapeHtml(s.schedule_notes)}` : ''}
       </div>
       ${retentionHtml}
@@ -1788,52 +1907,89 @@ function openShipmentDetailModal(s) {
   });
 }
 
-function openBastSignModal(s, refreshFn) {
-  const isFactoryReceipt = s.shipment_type === 'pabrik_ke_gudang';
-  const boxes = s.boxes || [];
+function formatBoxItemsDesc(items) {
+  return (items || [])
+    .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
+    .join(', ');
+}
 
-  const boxTempFieldsHtml =
-    boxes.length > 1
-      ? `
-        <div class="card" style="margin-bottom:0;background:#f8fafc;padding:12px;">
-          <div class="form-label" style="margin-bottom:8px;">Pemeriksaan Suhu per Kotak Pendingin (${boxes.length} Kotak)</div>
-          <div style="display:flex;flex-direction:column;gap:10px;">
-            ${boxes
-              .map((b, idx) => {
-                const minS = Number(b.min_safe_temp_c ?? 2.0);
-                const maxS = Number(b.max_safe_temp_c ?? 8.0);
-                const defVal = resolveInitialBoxTemp(b);
-                const itemsDesc = (b.items || [])
-                  .map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`)
-                  .join(', ');
-                const inputId = idx === 0 ? 'sBastTemp' : `sBastTemp-${b.id}`;
-                return `
-                  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;">
-                    <div style="flex:1;min-width:200px;">
-                      <div><strong>${escapeHtml(b.box_code)}</strong> — ${escapeHtml(b.label || 'Kotak Pendingin')}</div>
-                      ${itemsDesc ? `<div class="stat-hint">Isi: ${itemsDesc}</div>` : ''}
-                      <div class="stat-hint">Batas aman kotak: <strong>${formatTemp(minS)} s.d. ${formatTemp(maxS)}</strong></div>
-                    </div>
-                    <div style="width:160px;">
-                      <label for="${inputId}" class="form-label">Suhu Tiba (°C)</label>
-                      <input
-                        type="number"
-                        id="${inputId}"
-                        class="form-control s-bast-box-temp"
-                        data-box-id="${b.id}"
-                        data-box-code="${escapeHtml(b.box_code)}"
-                        data-min-temp="${minS}"
-                        data-max-temp="${maxS}"
-                        step="0.1"
-                        value="${defVal}"
-                        required
-                      />
-                    </div>
-                  </div>
-                `;
-              })
-              .join('')}
+function buildBastBoxTempFieldsHtml(boxes) {
+  if (boxes.length > 1) {
+    const multiBoxRows = boxes
+      .map((b, idx) => {
+        const minS = Number(b.min_safe_temp_c ?? 2.0);
+        const maxS = Number(b.max_safe_temp_c ?? 8.0);
+        const defVal = resolveInitialBoxTemp(b);
+        const itemsDesc = formatBoxItemsDesc(b.items);
+        const inputId = idx === 0 ? 'sBastTemp' : `sBastTemp-${b.id}`;
+        const itemsDescHtml = itemsDesc ? `<div class="stat-hint">Isi: ${itemsDesc}</div>` : '';
+        return `
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;">
+            <div style="flex:1;min-width:200px;">
+              <div><strong>${escapeHtml(b.box_code)}</strong> — ${escapeHtml(b.label || 'Kotak Pendingin')}</div>
+              ${itemsDescHtml}
+              <div class="stat-hint">Batas aman kotak: <strong>${formatTemp(minS)} s.d. ${formatTemp(maxS)}</strong></div>
+            </div>
+            <div style="width:160px;">
+              <label for="${inputId}" class="form-label">Suhu Tiba (°C)</label>
+              <input
+                type="number"
+                id="${inputId}"
+                class="form-control s-bast-box-temp"
+                data-box-id="${b.id}"
+                data-box-code="${escapeHtml(b.box_code)}"
+                data-min-temp="${minS}"
+                data-max-temp="${maxS}"
+                step="0.1"
+                value="${defVal}"
+                required
+              />
+            </div>
           </div>
+        `;
+      })
+      .join('');
+
+    return `
+      <div class="card" style="margin-bottom:0;background:#f8fafc;padding:12px;">
+        <div class="form-label" style="margin-bottom:8px;">Pemeriksaan Suhu per Kotak Pendingin (${boxes.length} Kotak)</div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${multiBoxRows}
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="sBastCond" class="form-label">Kondisi Barang Saat Tiba</label>
+        <select id="sBastCond" class="form-control">
+          <option value="baik_lengkap">Baik dan Lengkap</option>
+          <option value="jumlah_kurang">Jumlah Kurang</option>
+          <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+        </select>
+      </div>
+    `;
+  }
+
+  if (boxes.length === 1) {
+    const b0 = boxes[0];
+    const itemsDesc = formatBoxItemsDesc(b0.items);
+    const itemsDescHtml = itemsDesc ? `<div class="stat-hint">Isi: ${itemsDesc}</div>` : '';
+    return `
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="sBastTemp" class="form-label">Suhu Kotak ${escapeHtml(b0.box_code)} Saat Tiba (°C)</label>
+          <input
+            type="number"
+            id="sBastTemp"
+            class="form-control s-bast-box-temp"
+            data-box-id="${b0.id}"
+            data-box-code="${escapeHtml(b0.box_code)}"
+            data-min-temp="${Number(b0.min_safe_temp_c ?? 2.0)}"
+            data-max-temp="${Number(b0.max_safe_temp_c ?? 8.0)}"
+            step="0.1"
+            value="${resolveInitialBoxTemp(b0)}"
+            required
+          />
+          ${itemsDescHtml}
+          <div class="stat-hint">Batas aman: <strong>${formatTemp(b0.min_safe_temp_c)} s.d. ${formatTemp(b0.max_safe_temp_c)}</strong></div>
         </div>
         <div class="form-group">
           <label for="sBastCond" class="form-label">Kondisi Barang Saat Tiba</label>
@@ -1843,56 +1999,32 @@ function openBastSignModal(s, refreshFn) {
             <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
           </select>
         </div>
-      `
-      : boxes.length === 1
-        ? `
-          <div class="form-row-2">
-            <div class="form-group">
-              <label for="sBastTemp" class="form-label">Suhu Kotak ${escapeHtml(boxes[0].box_code)} Saat Tiba (°C)</label>
-              <input
-                type="number"
-                id="sBastTemp"
-                class="form-control s-bast-box-temp"
-                data-box-id="${boxes[0].id}"
-                data-box-code="${escapeHtml(boxes[0].box_code)}"
-                data-min-temp="${Number(boxes[0].min_safe_temp_c ?? 2.0)}"
-                data-max-temp="${Number(boxes[0].max_safe_temp_c ?? 8.0)}"
-                step="0.1"
-                value="${resolveInitialBoxTemp(boxes[0])}"
-                required
-              />
-              ${(boxes[0].items || []).length > 0
-                ? `<div class="stat-hint">Isi: ${(boxes[0].items || []).map((it) => `${escapeHtml(it.vaccine_name)} (${formatDoses(it.quantity_doses)})`).join(', ')}</div>`
-                : ''
-              }
-              <div class="stat-hint">Batas aman: <strong>${formatTemp(boxes[0].min_safe_temp_c)} s.d. ${formatTemp(boxes[0].max_safe_temp_c)}</strong></div>
-            </div>
-            <div class="form-group">
-              <label for="sBastCond" class="form-label">Kondisi Barang Saat Tiba</label>
-              <select id="sBastCond" class="form-control">
-                <option value="baik_lengkap">Baik dan Lengkap</option>
-                <option value="jumlah_kurang">Jumlah Kurang</option>
-                <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
-              </select>
-            </div>
-          </div>
-        `
-        : `
-          <div class="form-row-2">
-            <div class="form-group">
-              <label for="sBastTemp" class="form-label">Suhu Kotak Saat Tiba (°C)</label>
-              <input type="number" id="sBastTemp" class="form-control" step="0.1" value="4.5" required />
-            </div>
-            <div class="form-group">
-              <label for="sBastCond" class="form-label">Kondisi Barang Saat Tiba</label>
-              <select id="sBastCond" class="form-control">
-                <option value="baik_lengkap">Baik dan Lengkap</option>
-                <option value="jumlah_kurang">Jumlah Kurang</option>
-                <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
-              </select>
-            </div>
-          </div>
-        `;
+      </div>
+    `;
+  }
+
+  return `
+    <div class="form-row-2">
+      <div class="form-group">
+        <label for="sBastTemp" class="form-label">Suhu Kotak Saat Tiba (°C)</label>
+        <input type="number" id="sBastTemp" class="form-control" step="0.1" value="4.5" required />
+      </div>
+      <div class="form-group">
+        <label for="sBastCond" class="form-label">Kondisi Barang Saat Tiba</label>
+        <select id="sBastCond" class="form-control">
+          <option value="baik_lengkap">Baik dan Lengkap</option>
+          <option value="jumlah_kurang">Jumlah Kurang</option>
+          <option value="suhu_bermasalah">Suhu Bermasalah (Karantina)</option>
+        </select>
+      </div>
+    </div>
+  `;
+}
+
+function openBastSignModal(s, refreshFn) {
+  const isFactoryReceipt = s.shipment_type === 'pabrik_ke_gudang';
+  const boxes = s.boxes || [];
+  const boxTempFieldsHtml = buildBastBoxTempFieldsHtml(boxes);
 
   openModal({
     title: `Konfirmasi Terima & Cetak Bukti (${s.shipment_code})`,

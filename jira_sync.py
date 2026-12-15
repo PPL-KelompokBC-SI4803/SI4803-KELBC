@@ -17,17 +17,23 @@ import urllib.request
 import urllib.error
 import openpyxl
 
+UTF8_ENCODING = "utf-8"
+MIME_JSON = "application/json"
+EXCEL_PATH = "Product Backlog.xlsx"
+SHEET_SPRINT_1 = "Sprint 1"
+
+
 def get_auth_header(email, token):
-    raw_auth = f"{email}:{token}".encode("utf-8")
-    encoded = base64.b64encode(raw_auth).decode("utf-8")
-    return {"Authorization": f"Basic {encoded}", "Content-Type": "application/json", "Accept": "application/json"}
+    raw_auth = f"{email}:{token}".encode(UTF8_ENCODING)
+    encoded = base64.b64encode(raw_auth).decode(UTF8_ENCODING)
+    return {"Authorization": f"Basic {encoded}", "Content-Type": MIME_JSON, "Accept": MIME_JSON}
 
 def test_connection(base_url, headers):
     url = f"{base_url.rstrip('/')}/rest/api/3/myself"
     req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
+            data = json.loads(resp.read().decode(UTF8_ENCODING))
             print(f"[OK] Terhubung ke Jira sebagai: {data.get('displayName')} ({data.get('emailAddress')})")
             return True
     except urllib.error.HTTPError as e:
@@ -42,7 +48,7 @@ def get_project(base_url, headers, project_key):
     req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req) as resp:
-            return json.loads(resp.read().decode('utf-8'))
+            return json.loads(resp.read().decode(UTF8_ENCODING))
     except Exception as e:
         print(f"[WARN] Tidak dapat membaca project {project_key}: {e}")
         return None
@@ -66,32 +72,31 @@ def create_issue(base_url, headers, project_key, summary, description, priority=
             "issuetype": {"name": "Story"}
         }
     }
-    data_bytes = json.dumps(payload).encode('utf-8')
+    data_bytes = json.dumps(payload).encode(UTF8_ENCODING)
     req = urllib.request.Request(url, data=data_bytes, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req) as resp:
-            res = json.loads(resp.read().decode('utf-8'))
+            res = json.loads(resp.read().decode(UTF8_ENCODING))
             print(f"  [+] Berhasil dibuat: {res.get('key')} - {summary[:50]}...")
             return res.get('key')
     except urllib.error.HTTPError as e:
-        err_msg = e.read().decode('utf-8')
+        err_msg = e.read().decode(UTF8_ENCODING)
         print(f"  [-] Gagal membuat '{summary[:30]}': {e.code} - {err_msg}")
         return None
 
 def sync_sprint_1(base_url, headers, project_key):
-    excel_path = "Product Backlog.xlsx"
-    if not os.path.exists(excel_path):
-        print(f"[ERROR] File {excel_path} tidak ditemukan!")
+    if not os.path.exists(EXCEL_PATH):
+        print(f"[ERROR] File {EXCEL_PATH} tidak ditemukan!")
         return
-    
-    wb = openpyxl.load_workbook(excel_path)
-    if 'Sprint 1' not in wb.sheetnames:
-        print("[ERROR] Sheet 'Sprint 1' belum ada!")
+
+    wb = openpyxl.load_workbook(EXCEL_PATH)
+    if SHEET_SPRINT_1 not in wb.sheetnames:
+        print(f"[ERROR] Sheet '{SHEET_SPRINT_1}' belum ada!")
         return
-    
-    ws = wb['Sprint 1']
-    print(f"\n[INFO] Mulai mengunggah Sprint 1 ke Jira Project: {project_key}")
-    
+
+    ws = wb[SHEET_SPRINT_1]
+    print(f"\n[INFO] Mulai mengunggah {SHEET_SPRINT_1} ke Jira Project: {project_key}")
+
     created_keys = {}
     for r in range(12, 19):
         item_id = ws.cell(r, 2).value      # S1-01
@@ -99,14 +104,14 @@ def sync_sprint_1(base_url, headers, project_key):
         summary = f"[{item_id}] {ws.cell(r, 5).value} - {ws.cell(r, 6).value[:60]}..."
         story_desc = f"{ws.cell(r, 6).value}\n\nAcceptance Criteria:\n{ws.cell(r, 7).value}\n\nPIC: {ws.cell(r, 10).value}"
         pic = ws.cell(r, 10).value
-        
+
         key = create_issue(base_url, headers, project_key, summary, story_desc)
         if key:
             ws.cell(r, 4, key) # Update Jira Key in column D
             created_keys[item_id] = key
-    
-    wb.save(excel_path)
-    print(f"[SUKSES] Seluruh item Sprint 1 terdaftar di Jira dan key tersimpan kembali di {excel_path}!")
+
+    wb.save(EXCEL_PATH)
+    print(f"[SUKSES] Seluruh item {SHEET_SPRINT_1} terdaftar di Jira dan key tersimpan kembali di {EXCEL_PATH}!")
 
 def main():
     parser = argparse.ArgumentParser(description="VaxChain Jira Sync CLI")

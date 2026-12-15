@@ -75,7 +75,7 @@ function syncUserStream(userId, updatedUser) {
         try {
           client.res.end();
         } catch (_err) {
-          void _err;
+          // Stream already closed by client
         }
         clients.delete(client);
       } else {
@@ -90,7 +90,7 @@ function closeAllClients() {
     try {
       client.res.end();
     } catch (_err) {
-      void _err;
+      // Stream already closed during shutdown
     }
     clients.delete(client);
   }

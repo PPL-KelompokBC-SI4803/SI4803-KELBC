@@ -59,6 +59,95 @@ function getUsers(req, res) {
   });
 }
 
+function parseOptionalInt(value, fallback) {
+  return value !== undefined && value !== null && value !== '' ? Number(value) : fallback;
+}
+
+function lookupPlacementEntity(entityId, sql, missingIdMessage, notFoundMessage, res) {
+  if (!Number.isInteger(entityId) || entityId <= 0) {
+    sendError(res, 422, 'ERR_DOMAIN_VALIDATION', missingIdMessage);
+    return null;
+  }
+  const row = db.prepare(sql).get(entityId);
+  if (!row) {
+    sendError(res, 422, 'ERR_DOMAIN_VALIDATION', notFoundMessage);
+    return null;
+  }
+  return row;
+}
+
+function resolveRolePlacement(role, regionId, ids, res) {
+  const { warehouseId, facilityId, manufacturerId } = ids;
+
+  if (role === 'gudang') {
+    const wh = lookupPlacementEntity(
+      warehouseId,
+      'SELECT id, region_id FROM warehouses WHERE id = ?',
+      'Gudang Farmasi penempatan wajib dipilih untuk akun Petugas Gudang.',
+      'Gudang Farmasi yang dipilih tidak ditemukan.',
+      res
+    );
+    return wh ? { regionId: wh.region_id, warehouseId, facilityId: null, manufacturerId: null } : null;
+  }
+
+  if (role === 'puskesmas') {
+    const fac = lookupPlacementEntity(
+      facilityId,
+      'SELECT id, region_id FROM facilities WHERE id = ?',
+      'Puskesmas penempatan wajib dipilih untuk akun Petugas Puskesmas.',
+      'Puskesmas yang dipilih tidak ditemukan.',
+      res
+    );
+    return fac ? { regionId: fac.region_id, warehouseId: null, facilityId, manufacturerId: null } : null;
+  }
+
+  if (role === 'produsen') {
+    const mfg = lookupPlacementEntity(
+      manufacturerId,
+      'SELECT id FROM manufacturers WHERE id = ?',
+      'Perusahaan Produsen Vaksin wajib dipilih untuk akun Produsen.',
+      'Produsen yang dipilih tidak ditemukan.',
+      res
+    );
+    return mfg ? { regionId, warehouseId: null, facilityId: null, manufacturerId } : null;
+  }
+
+  if (role === 'dinkes') {
+    return { regionId, warehouseId: null, facilityId: null, manufacturerId: null };
+  }
+
+  return { regionId, warehouseId, facilityId, manufacturerId };
+}
+
+function resolveApprovedUserScope(target, body, res) {
+  const regionId = parseOptionalInt(body.region_id, target.region_id);
+  const warehouseId = parseOptionalInt(body.warehouse_id, target.warehouse_id);
+  const facilityId = parseOptionalInt(body.facility_id, target.facility_id);
+  const manufacturerId = parseOptionalInt(body.manufacturer_id, target.manufacturer_id);
+
+  if (!Number.isInteger(regionId) || regionId <= 0) {
+    sendError(
+      res,
+      422,
+      'ERR_DOMAIN_VALIDATION',
+      'Wilayah tugas wajib ditentukan sebelum menyetujui akun.'
+    );
+    return null;
+  }
+  const regionExists = db.prepare('SELECT id FROM regions WHERE id = ?').get(regionId);
+  if (!regionExists) {
+    sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Wilayah yang dipilih tidak ditemukan.');
+    return null;
+  }
+
+  return resolveRolePlacement(
+    target.role,
+    regionId,
+    { warehouseId, facilityId, manufacturerId },
+    res
+  );
+}
+
 function approveUser(req, res) {
   const targetId = Number(req.params.id);
   if (!Number.isInteger(targetId) || targetId <= 0) {
@@ -99,85 +188,9 @@ function approveUser(req, res) {
     );
   }
 
-  let regionId = body.region_id !== undefined && body.region_id !== null && body.region_id !== ''
-    ? Number(body.region_id)
-    : target.region_id;
-  let warehouseId = body.warehouse_id !== undefined && body.warehouse_id !== null && body.warehouse_id !== ''
-    ? Number(body.warehouse_id)
-    : target.warehouse_id;
-  let facilityId = body.facility_id !== undefined && body.facility_id !== null && body.facility_id !== ''
-    ? Number(body.facility_id)
-    : target.facility_id;
-  let manufacturerId = body.manufacturer_id !== undefined && body.manufacturer_id !== null && body.manufacturer_id !== ''
-    ? Number(body.manufacturer_id)
-    : target.manufacturer_id;
-
   if (nextStatus === 'approved') {
-    if (!Number.isInteger(regionId) || regionId <= 0) {
-      return sendError(
-        res,
-        422,
-        'ERR_DOMAIN_VALIDATION',
-        'Wilayah tugas wajib ditentukan sebelum menyetujui akun.'
-      );
-    }
-    const regionExists = db.prepare('SELECT id FROM regions WHERE id = ?').get(regionId);
-    if (!regionExists) {
-      return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Wilayah yang dipilih tidak ditemukan.');
-    }
-
-    if (target.role === 'gudang') {
-      if (!Number.isInteger(warehouseId) || warehouseId <= 0) {
-        return sendError(
-          res,
-          422,
-          'ERR_DOMAIN_VALIDATION',
-          'Gudang Farmasi penempatan wajib dipilih untuk akun Petugas Gudang.'
-        );
-      }
-      const wh = db.prepare('SELECT id, region_id FROM warehouses WHERE id = ?').get(warehouseId);
-      if (!wh) {
-        return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Gudang Farmasi yang dipilih tidak ditemukan.');
-      }
-      regionId = wh.region_id;
-      facilityId = null;
-      manufacturerId = null;
-    } else if (target.role === 'puskesmas') {
-      if (!Number.isInteger(facilityId) || facilityId <= 0) {
-        return sendError(
-          res,
-          422,
-          'ERR_DOMAIN_VALIDATION',
-          'Puskesmas penempatan wajib dipilih untuk akun Petugas Puskesmas.'
-        );
-      }
-      const fac = db.prepare('SELECT id, region_id FROM facilities WHERE id = ?').get(facilityId);
-      if (!fac) {
-        return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Puskesmas yang dipilih tidak ditemukan.');
-      }
-      regionId = fac.region_id;
-      warehouseId = null;
-      manufacturerId = null;
-    } else if (target.role === 'produsen') {
-      if (!Number.isInteger(manufacturerId) || manufacturerId <= 0) {
-        return sendError(
-          res,
-          422,
-          'ERR_DOMAIN_VALIDATION',
-          'Perusahaan Produsen Vaksin wajib dipilih untuk akun Produsen.'
-        );
-      }
-      const mfg = db.prepare('SELECT id FROM manufacturers WHERE id = ?').get(manufacturerId);
-      if (!mfg) {
-        return sendError(res, 422, 'ERR_DOMAIN_VALIDATION', 'Produsen yang dipilih tidak ditemukan.');
-      }
-      warehouseId = null;
-      facilityId = null;
-    } else if (target.role === 'dinkes') {
-      warehouseId = null;
-      facilityId = null;
-      manufacturerId = null;
-    }
+    const scope = resolveApprovedUserScope(target, body, res);
+    if (!scope) return;
 
     db.prepare(`
       UPDATE users
@@ -189,7 +202,7 @@ function approveUser(req, res) {
           approved_by = ?,
           approved_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(regionId, warehouseId, facilityId, manufacturerId, req.user.id, targetId);
+    `).run(scope.regionId, scope.warehouseId, scope.facilityId, scope.manufacturerId, req.user.id, targetId);
   } else {
     db.prepare(`
       UPDATE users

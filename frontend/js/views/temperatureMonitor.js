@@ -20,6 +20,316 @@ const mitigationActionLabels = {
   'Hubungi Pengemudi': 'Menghubungi Pengemudi'
 };
 
+function renderTestExcursionButton(selectedBox) {
+  if (!['dinkes', 'gudang'].includes(state.user?.role)) return '';
+  const disabledAttr = selectedBox ? '' : 'disabled';
+  return `
+    <button type="button" class="btn btn-danger" id="testTemperatureExcursionBtn" ${disabledAttr}>
+      Uji Penyimpangan Suhu (+9.4°C)
+    </button>
+  `;
+}
+
+function renderTelemetryChartBody(telemetryBox, telemetryLogs) {
+  if (!telemetryBox) {
+    return '<div class="empty-state">Belum ada kotak pendingin yang tersedia untuk dipantau.</div>';
+  }
+  const healthBadge = getBoxHealthBadge(telemetryBox);
+  const captionText = telemetryLogs.length > 0
+    ? `${telemetryLogs.length} pembacaan terakhir · Data diperbarui saat pembacaan sensor diterima.`
+    : 'Belum ada catatan suhu untuk kotak ini.';
+  return `
+    <div class="telemetry-chart-summary">
+      <div>
+        <strong>${escapeHtml(telemetryBox.box_code)}</strong>
+        <span class="stat-hint">${escapeHtml(telemetryBox.label)}</span>
+      </div>
+      <div class="telemetry-latest-value">
+        <span class="stat-hint">Suhu terkini</span>
+        <strong>${formatTemp(telemetryBox.current_temp_c)}</strong>
+      </div>
+      <span class="badge ${healthBadge.badge}">${escapeHtml(healthBadge.label)}</span>
+    </div>
+    ${renderSensorTelemetryStatus(telemetryBox)}
+    <div class="telemetry-chart-wrap" id="temperatureTelemetryChart">
+      ${buildTemperatureChartSvg(telemetryLogs, telemetryBox.min_safe_temp_c, telemetryBox.max_safe_temp_c)}
+    </div>
+    <p class="telemetry-chart-caption">
+      ${captionText}
+    </p>
+  `;
+}
+
+function getColdBoxCardStateClass(isDanger, isQuar) {
+  if (isDanger) return 'danger';
+  if (isQuar) return 'quarantined';
+  return '';
+}
+
+function renderColdBoxCard(box) {
+  const badge = getBoxHealthBadge(box);
+  const isDanger = badge.badge === 'badge-danger';
+  const isQuar = box.health_status === 'terkarantina';
+  const cardStateClass = getColdBoxCardStateClass(isDanger, isQuar);
+  const displayItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
+  const itemsHtml =
+    displayItems.length > 0
+      ? displayItems
+          .map(
+            (i) =>
+              `<li><strong>${escapeHtml(i.vaccine_name)}</strong> (${formatDoses(i.quantity_doses)}, Batch ${escapeHtml(i.batch_code)})${i.status === 'terkarantina' ? ' <span class="badge badge-warn">Terkarantina</span>' : ''}</li>`
+          )
+          .join('')
+      : '<li>Kotak belum berisi vaksin</li>';
+  const canReleaseQuar =
+    isQuar &&
+    ['dinkes', 'gudang'].includes(state.user?.role) &&
+    (state.user.role === 'dinkes' || (box.warehouse_id != null && box.warehouse_id === state.user.warehouse_id));
+
+  return `
+    <div class="cold-box-card ${cardStateClass}" data-box-code="${escapeHtml(box.box_code)}">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div>
+          <div style="font-size:17px;font-weight:800;">${escapeHtml(box.box_code)}</div>
+          <div class="stat-hint">${escapeHtml(box.label)}</div>
+        </div>
+        <div class="box-temp-big">${formatTemp(box.current_temp_c)}</div>
+      </div>
+
+      <div class="stat-hint" style="color:#1e293b;">${escapeHtml(box.route_label || box.region_name || '')}</div>
+      <div class="stat-hint">Batas aman: <strong>${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}</strong></div>
+      ${renderSensorTelemetryStatus(box)}
+
+      <div>
+        <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Vaksin di Dalam Kotak:</div>
+        <ul style="padding-left:18px;font-size:14px;">${itemsHtml}</ul>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;padding-top:8px;border-top:1px solid #e2e8f0;">
+        <span class="badge ${badge.badge}">${escapeHtml(badge.label)}</span>
+        <div class="row-actions">
+          ${canReleaseQuar
+            ? `<button type="button" class="btn btn-warn btn-release-box-quar" data-box-id="${box.id}">Selesaikan Karantina</button>`
+            : ''
+          }
+          <button type="button" class="btn btn-secondary btn-box-history" data-box-id="${box.id}">
+            Riwayat Suhu &amp; Kejadian
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAlarmHistoryRow(a) {
+  const vaxText = (a.contained_vaccines || [])
+    .map((v) => `${v.vaccine_name} (${formatDoses(v.quantity_doses)})`)
+    .join(', ') || 'Kosong';
+  const statusMap = {
+    aktif: { label: 'Bahaya Aktif', cls: 'badge-danger' },
+    diketahui: { label: 'Sudah Diketahui', cls: 'badge-warn' },
+    dikarantina: { label: 'Dikarantina', cls: 'badge-warn' },
+    selesai_normal: { label: 'Kembali Aman', cls: 'badge-safe' }
+  };
+  const st = statusMap[a.status] || { label: a.status, cls: 'badge-neutral' };
+  const canQuar = ['dinkes', 'gudang', 'puskesmas'].includes(state.user?.role);
+
+  return `
+    <tr>
+      <td><strong>${escapeHtml(a.box_code)}</strong></td>
+      <td>${formatDateTimeId(a.triggered_at)}</td>
+      <td>
+        <strong style="color:#dc2626;">${formatTemp(a.extreme_temp_c)}</strong>
+        <div class="stat-hint">Batas: ${formatTemp(a.threshold_min_c)} s.d. ${formatTemp(a.threshold_max_c)}</div>
+      </td>
+      <td>${escapeHtml(vaxText)}</td>
+      <td>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <span class="badge ${st.cls}">${st.label}</span>
+          ${a.status === 'aktif'
+            ? `<button type="button" class="btn btn-secondary btn-alarm-ack" data-alarm-id="${a.id}">Tandai Sudah Diketahui</button>`
+            : ''
+          }
+          ${['aktif', 'diketahui'].includes(a.status) && canQuar
+            ? `<button type="button" class="btn btn-danger btn-alarm-quar" data-alarm-id="${a.id}">Karantina Isi Kotak</button>`
+            : ''
+          }
+          ${['aktif', 'diketahui'].includes(a.status) && ['dinkes', 'gudang'].includes(state.user?.role)
+            ? `<button type="button" class="btn btn-secondary btn-alarm-mitigate" data-alarm-id="${a.id}">Catat Tindakan Darurat</button>`
+            : ''
+          }
+          ${a.resolution_action
+            ? `<span class="stat-hint">Tindakan: ${escapeHtml(mitigationActionLabels[a.resolution_action] || a.resolution_action)}</span>`
+            : ''
+          }
+        </div>
+      </td>
+    </tr>
+  `;
+}
+
+function bindTemperatureMonitorEvents(container, boxes, alarms, telemetryBox, telemetryLogs) {
+  container.querySelector('#temperatureSensorSelect')?.addEventListener('change', (event) => {
+    selectedTelemetryBoxId = Number(event.currentTarget.value);
+    renderTemperatureMonitorView(container);
+  });
+
+  container.querySelector('#exportTemperatureCsvBtn')?.addEventListener('click', () => {
+    if (telemetryBox && telemetryLogs.length > 0) {
+      exportTemperatureCsv(telemetryBox, telemetryLogs);
+    }
+  });
+
+  container.querySelector('#testTemperatureExcursionBtn')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const res = await apiRequest('/alarms/simulate-excursion', {
+        method: 'POST',
+        body: JSON.stringify({ box_id: selectedTelemetryBoxId })
+      });
+      showToast('Uji Suhu Berhasil', res.message, 'bahaya');
+      await renderTemperatureMonitorView(container);
+    } catch (err) {
+      showToast('Uji Suhu Gagal', err.message, 'bahaya');
+      button.disabled = false;
+    }
+  });
+
+  container.querySelectorAll('.btn-box-history').forEach((btn) => {
+    btn.addEventListener('click', () => openBoxHistoryModal(Number(btn.dataset.boxId)));
+  });
+
+  container.querySelectorAll('.btn-release-box-quar').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const box = boxes.find((b) => b.id === Number(btn.dataset.boxId));
+      if (box) openReleaseBoxQuarantineModal(box, () => renderTemperatureMonitorView(container));
+    });
+  });
+
+  container.querySelectorAll('.btn-alarm-ack').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await handleAcknowledgeAlarm(Number(btn.dataset.alarmId));
+      renderTemperatureMonitorView(container);
+    });
+  });
+
+  container.querySelectorAll('.btn-alarm-quar').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const alarm = alarms.find((a) => a.id === Number(btn.dataset.alarmId));
+      if (alarm) openQuarantineModal(alarm);
+    });
+  });
+
+  container.querySelectorAll('.btn-alarm-mitigate').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const alarm = alarms.find((a) => a.id === Number(btn.dataset.alarmId));
+      if (alarm) openMitigationDrawer(alarm);
+    });
+  });
+}
+
+function filterMonitoredBoxes(boxes, q) {
+  return boxes.filter((b) => {
+    if (!q) return true;
+    const itemsArr = (b.items && b.items.length > 0) ? b.items : (b.all_items || []);
+    const itemsText = itemsArr.map((i) => `${i.vaccine_name} ${i.batch_code}`).join(' ');
+    return `${b.box_code} ${b.label} ${b.route_label} ${itemsText}`.toLowerCase().includes(q);
+  });
+}
+
+function countTroubledBoxes(boxes) {
+  return boxes.filter(
+    (b) =>
+      b.health_status === 'bahaya' ||
+      b.health_status === 'terkarantina' ||
+      b.current_temp_c > b.max_safe_temp_c ||
+      b.current_temp_c < b.min_safe_temp_c
+  ).length;
+}
+
+function renderTemperatureMonitorHtml({
+  boxes,
+  filteredBoxes,
+  alarms,
+  selectedBox,
+  telemetryBox,
+  telemetryLogs,
+  troubledCount
+}) {
+  const statusBadgeClass = troubledCount > 0 ? 'badge-danger' : 'badge-safe';
+  const statusBadgeText = troubledCount > 0 ? `Ada ${troubledCount} Kotak Bermasalah` : 'Semua Kotak Aman';
+  const boxesGridHtml = filteredBoxes.length === 0
+    ? '<div class="card"><div class="empty-state">Belum ada kotak pendingin yang berada dalam pantauan Anda.</div></div>'
+    : `<div class="box-cards-grid">${filteredBoxes.map(renderColdBoxCard).join('')}</div>`;
+  const alarmsTableHtml = alarms.length === 0
+    ? '<div class="empty-state">Belum ada kejadian suhu bermasalah pada kotak yang Anda pantau.</div>'
+    : `
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Kotak</th>
+              <th>Waktu Kejadian</th>
+              <th>Suhu Tercatat</th>
+              <th>Isi Vaksin Terdampak</th>
+              <th>Status &amp; Tindakan</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${alarms.map(renderAlarmHistoryRow).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+  return `
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">Pantau Suhu Kotak Pendingin</h2>
+        <p class="section-subtitle">Kondisi suhu terkini, isi vaksin di setiap kotak, dan riwayat kejadian suhu</p>
+      </div>
+      <div>
+        <span class="badge ${statusBadgeClass}" style="font-size:15px;padding:8px 16px;">
+          ${statusBadgeText}
+        </span>
+        ${renderTestExcursionButton(selectedBox)}
+      </div>
+    </div>
+
+    <section class="card telemetry-chart-card" aria-labelledby="temperatureTelemetryTitle" aria-label="Grafik Telemetri Suhu Real-Time">
+      <div class="telemetry-chart-header">
+        <div>
+          <h3 class="card-title" id="temperatureTelemetryTitle">Grafik Suhu Real-Time</h3>
+          <p class="stat-hint">Pantau perubahan suhu kotak pendingin dan batas aman +2°C hingga +8°C.</p>
+        </div>
+        <div class="telemetry-chart-controls">
+          <label class="telemetry-sensor-label" for="temperatureSensorSelect">Pilih kotak</label>
+          <select id="temperatureSensorSelect" class="form-control" ${boxes.length === 0 ? 'disabled' : ''}>
+            ${boxes
+              .map(
+                (box) =>
+                  `<option value="${Number(box.id)}" ${Number(box.id) === Number(selectedTelemetryBoxId) ? 'selected' : ''}>${escapeHtml(box.box_code)} — ${escapeHtml(box.label)}</option>`
+              )
+              .join('')}
+          </select>
+          <button type="button" class="btn btn-secondary" id="exportTemperatureCsvBtn" ${telemetryLogs.length === 0 ? 'disabled' : ''} aria-label="Ekspor Data CSV">
+            Ekspor Data
+          </button>
+        </div>
+      </div>
+      ${renderTelemetryChartBody(telemetryBox, telemetryLogs)}
+    </section>
+
+    ${boxesGridHtml}
+
+    <div class="card" style="margin-top:20px;">
+      <h3 class="card-title">Catatan Kejadian Suhu di Luar Batas Aman (${alarms.length})</h3>
+      ${alarmsTableHtml}
+    </div>
+  `;
+}
+
 export async function renderTemperatureMonitorView(container) {
   const currentRender = ++renderSequence;
   container.innerHTML = '<div class="empty-state">Memuat data suhu kotak pendingin...</div>';
@@ -47,282 +357,20 @@ export async function renderTemperatureMonitorView(container) {
     const telemetryBox = selectedBoxRes?.data || null;
     const telemetryLogs = (telemetryBox?.temperature_logs || []).slice().reverse();
 
-    const filteredBoxes = boxes.filter((b) => {
-      if (!q) return true;
-      const itemsArr = (b.items && b.items.length > 0) ? b.items : (b.all_items || []);
-      const itemsText = itemsArr.map((i) => `${i.vaccine_name} ${i.batch_code}`).join(' ');
-      return `${b.box_code} ${b.label} ${b.route_label} ${itemsText}`.toLowerCase().includes(q);
+    const filteredBoxes = filterMonitoredBoxes(boxes, q);
+    const troubledCount = countTroubledBoxes(boxes);
+
+    container.innerHTML = renderTemperatureMonitorHtml({
+      boxes,
+      filteredBoxes,
+      alarms,
+      selectedBox,
+      telemetryBox,
+      telemetryLogs,
+      troubledCount
     });
 
-    const troubledCount = boxes.filter(
-      (b) =>
-        b.health_status === 'bahaya' ||
-        b.health_status === 'terkarantina' ||
-        b.current_temp_c > b.max_safe_temp_c ||
-        b.current_temp_c < b.min_safe_temp_c
-    ).length;
-
-    container.innerHTML = `
-      <div class="section-header">
-        <div>
-          <h2 class="section-title">Pantau Suhu Kotak Pendingin</h2>
-          <p class="section-subtitle">Kondisi suhu terkini, isi vaksin di setiap kotak, dan riwayat kejadian suhu</p>
-        </div>
-        <div>
-          <span class="badge ${troubledCount > 0 ? 'badge-danger' : 'badge-safe'}" style="font-size:15px;padding:8px 16px;">
-            ${troubledCount > 0 ? `Ada ${troubledCount} Kotak Bermasalah` : 'Semua Kotak Aman'}
-          </span>
-          ${['dinkes', 'gudang'].includes(state.user?.role)
-            ? `<button type="button" class="btn btn-danger" id="testTemperatureExcursionBtn" ${selectedBox ? '' : 'disabled'}>
-                Uji Penyimpangan Suhu (+9.4°C)
-              </button>`
-            : ''
-          }
-        </div>
-      </div>
-
-      <section class="card telemetry-chart-card" aria-labelledby="temperatureTelemetryTitle" aria-label="Grafik Telemetri Suhu Real-Time">
-        <div class="telemetry-chart-header">
-          <div>
-            <h3 class="card-title" id="temperatureTelemetryTitle">Grafik Suhu Real-Time</h3>
-            <p class="stat-hint">Pantau perubahan suhu kotak pendingin dan batas aman +2°C hingga +8°C.</p>
-          </div>
-          <div class="telemetry-chart-controls">
-            <label class="telemetry-sensor-label" for="temperatureSensorSelect">Pilih kotak</label>
-            <select id="temperatureSensorSelect" class="form-control" ${boxes.length === 0 ? 'disabled' : ''}>
-              ${boxes
-                .map(
-                  (box) =>
-                    `<option value="${Number(box.id)}" ${Number(box.id) === Number(selectedTelemetryBoxId) ? 'selected' : ''}>${escapeHtml(box.box_code)} — ${escapeHtml(box.label)}</option>`
-                )
-                .join('')}
-            </select>
-            <button type="button" class="btn btn-secondary" id="exportTemperatureCsvBtn" ${telemetryLogs.length === 0 ? 'disabled' : ''} aria-label="Ekspor Data CSV">
-              Ekspor Data
-            </button>
-          </div>
-        </div>
-        ${telemetryBox
-          ? `
-            <div class="telemetry-chart-summary">
-              <div>
-                <strong>${escapeHtml(telemetryBox.box_code)}</strong>
-                <span class="stat-hint">${escapeHtml(telemetryBox.label)}</span>
-              </div>
-              <div class="telemetry-latest-value">
-                <span class="stat-hint">Suhu terkini</span>
-                <strong>${formatTemp(telemetryBox.current_temp_c)}</strong>
-              </div>
-              <span class="badge ${getBoxHealthBadge(telemetryBox).badge}">${escapeHtml(getBoxHealthBadge(telemetryBox).label)}</span>
-            </div>
-            ${renderSensorTelemetryStatus(telemetryBox)}
-            <div class="telemetry-chart-wrap" id="temperatureTelemetryChart">
-              ${buildTemperatureChartSvg(telemetryLogs, telemetryBox.min_safe_temp_c, telemetryBox.max_safe_temp_c)}
-            </div>
-            <p class="telemetry-chart-caption">
-              ${telemetryLogs.length > 0
-                ? `${telemetryLogs.length} pembacaan terakhir · Data diperbarui saat pembacaan sensor diterima.`
-                : 'Belum ada catatan suhu untuk kotak ini.'}
-            </p>
-          `
-          : '<div class="empty-state">Belum ada kotak pendingin yang tersedia untuk dipantau.</div>'
-        }
-      </section>
-
-      ${filteredBoxes.length === 0
-        ? '<div class="card"><div class="empty-state">Belum ada kotak pendingin yang berada dalam pantauan Anda.</div></div>'
-        : `
-          <div class="box-cards-grid">
-            ${filteredBoxes
-              .map((box) => {
-                const badge = getBoxHealthBadge(box);
-                const isDanger = badge.badge === 'badge-danger';
-                const isQuar = box.health_status === 'terkarantina';
-                const displayItems = (box.items && box.items.length > 0) ? box.items : (box.all_items || []);
-                const itemsHtml =
-                  displayItems.length > 0
-                    ? displayItems
-                        .map(
-                          (i) =>
-                            `<li><strong>${escapeHtml(i.vaccine_name)}</strong> (${formatDoses(i.quantity_doses)}, Batch ${escapeHtml(i.batch_code)})${i.status === 'terkarantina' ? ' <span class="badge badge-warn">Terkarantina</span>' : ''}</li>`
-                        )
-                        .join('')
-                    : '<li>Kotak belum berisi vaksin</li>';
-                const canReleaseQuar =
-                  isQuar &&
-                  ['dinkes', 'gudang'].includes(state.user?.role) &&
-                  (state.user.role === 'dinkes' || (box.warehouse_id != null && box.warehouse_id === state.user.warehouse_id));
-
-                return `
-                  <div class="cold-box-card ${isDanger ? 'danger' : isQuar ? 'quarantined' : ''}" data-box-code="${escapeHtml(box.box_code)}">
-                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-                      <div>
-                        <div style="font-size:17px;font-weight:800;">${escapeHtml(box.box_code)}</div>
-                        <div class="stat-hint">${escapeHtml(box.label)}</div>
-                      </div>
-                      <div class="box-temp-big">${formatTemp(box.current_temp_c)}</div>
-                    </div>
-
-                    <div class="stat-hint" style="color:#1e293b;">${escapeHtml(box.route_label || box.region_name || '')}</div>
-                    <div class="stat-hint">Batas aman: <strong>${formatTemp(box.min_safe_temp_c)} s.d. ${formatTemp(box.max_safe_temp_c)}</strong></div>
-                    ${renderSensorTelemetryStatus(box)}
-
-                    <div>
-                      <div style="font-size:13px;font-weight:700;margin-bottom:4px;">Vaksin di Dalam Kotak:</div>
-                      <ul style="padding-left:18px;font-size:14px;">${itemsHtml}</ul>
-                    </div>
-
-                    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;padding-top:8px;border-top:1px solid #e2e8f0;">
-                      <span class="badge ${badge.badge}">${escapeHtml(badge.label)}</span>
-                      <div class="row-actions">
-                        ${canReleaseQuar
-                          ? `<button type="button" class="btn btn-warn btn-release-box-quar" data-box-id="${box.id}">Selesaikan Karantina</button>`
-                          : ''
-                        }
-                        <button type="button" class="btn btn-secondary btn-box-history" data-box-id="${box.id}">
-                          Riwayat Suhu &amp; Kejadian
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
-        `
-      }
-
-      <div class="card" style="margin-top:20px;">
-        <h3 class="card-title">Catatan Kejadian Suhu di Luar Batas Aman (${alarms.length})</h3>
-        ${alarms.length === 0
-          ? '<div class="empty-state">Belum ada kejadian suhu bermasalah pada kotak yang Anda pantau.</div>'
-          : `
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Kotak</th>
-                    <th>Waktu Kejadian</th>
-                    <th>Suhu Tercatat</th>
-                    <th>Isi Vaksin Terdampak</th>
-                    <th>Status &amp; Tindakan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${alarms
-                    .map((a) => {
-                      const vaxText = (a.contained_vaccines || [])
-                        .map((v) => `${v.vaccine_name} (${formatDoses(v.quantity_doses)})`)
-                        .join(', ') || 'Kosong';
-                      const statusMap = {
-                        aktif: { label: 'Bahaya Aktif', cls: 'badge-danger' },
-                        diketahui: { label: 'Sudah Diketahui', cls: 'badge-warn' },
-                        dikarantina: { label: 'Dikarantina', cls: 'badge-warn' },
-                        selesai_normal: { label: 'Kembali Aman', cls: 'badge-safe' }
-                      };
-                      const st = statusMap[a.status] || { label: a.status, cls: 'badge-neutral' };
-                      const canQuar = ['dinkes', 'gudang', 'puskesmas'].includes(state.user?.role);
-
-                      return `
-                        <tr>
-                          <td><strong>${escapeHtml(a.box_code)}</strong></td>
-                          <td>${formatDateTimeId(a.triggered_at)}</td>
-                          <td>
-                            <strong style="color:#dc2626;">${formatTemp(a.extreme_temp_c)}</strong>
-                            <div class="stat-hint">Batas: ${formatTemp(a.threshold_min_c)} s.d. ${formatTemp(a.threshold_max_c)}</div>
-                          </td>
-                          <td>${escapeHtml(vaxText)}</td>
-                          <td>
-                            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                              <span class="badge ${st.cls}">${st.label}</span>
-                              ${a.status === 'aktif'
-                                ? `<button type="button" class="btn btn-secondary btn-alarm-ack" data-alarm-id="${a.id}">Tandai Sudah Diketahui</button>`
-                                : ''
-                              }
-                              ${['aktif', 'diketahui'].includes(a.status) && canQuar
-                                ? `<button type="button" class="btn btn-danger btn-alarm-quar" data-alarm-id="${a.id}">Karantina Isi Kotak</button>`
-                                : ''
-                              }
-                              ${['aktif', 'diketahui'].includes(a.status) && ['dinkes', 'gudang'].includes(state.user?.role)
-                                ? `<button type="button" class="btn btn-secondary btn-alarm-mitigate" data-alarm-id="${a.id}">Catat Tindakan Darurat</button>`
-                                : ''
-                              }
-                              ${a.resolution_action
-                                ? `<span class="stat-hint">Tindakan: ${escapeHtml(mitigationActionLabels[a.resolution_action] || a.resolution_action)}</span>`
-                                : ''
-                              }
-                            </div>
-                          </td>
-                        </tr>
-                      `;
-                    })
-                    .join('')}
-                </tbody>
-              </table>
-            </div>
-          `
-        }
-      </div>
-    `;
-
-    container.querySelector('#temperatureSensorSelect')?.addEventListener('change', (event) => {
-      selectedTelemetryBoxId = Number(event.currentTarget.value);
-      renderTemperatureMonitorView(container);
-    });
-
-    container.querySelector('#exportTemperatureCsvBtn')?.addEventListener('click', () => {
-      if (telemetryBox && telemetryLogs.length > 0) {
-        exportTemperatureCsv(telemetryBox, telemetryLogs);
-      }
-    });
-
-    container.querySelector('#testTemperatureExcursionBtn')?.addEventListener('click', async (event) => {
-      const button = event.currentTarget;
-      button.disabled = true;
-      try {
-        const res = await apiRequest('/alarms/simulate-excursion', {
-          method: 'POST',
-          body: JSON.stringify({ box_id: selectedTelemetryBoxId })
-        });
-        showToast('Uji Suhu Berhasil', res.message, 'bahaya');
-        await renderTemperatureMonitorView(container);
-      } catch (err) {
-        showToast('Uji Suhu Gagal', err.message, 'bahaya');
-        button.disabled = false;
-      }
-    });
-
-    container.querySelectorAll('.btn-box-history').forEach((btn) => {
-      btn.addEventListener('click', () => openBoxHistoryModal(Number(btn.dataset.boxId)));
-    });
-
-    container.querySelectorAll('.btn-release-box-quar').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const box = boxes.find((b) => b.id === Number(btn.dataset.boxId));
-        if (box) openReleaseBoxQuarantineModal(box, () => renderTemperatureMonitorView(container));
-      });
-    });
-
-    container.querySelectorAll('.btn-alarm-ack').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await handleAcknowledgeAlarm(Number(btn.dataset.alarmId));
-        renderTemperatureMonitorView(container);
-      });
-    });
-
-    container.querySelectorAll('.btn-alarm-quar').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const alarm = alarms.find((a) => a.id === Number(btn.dataset.alarmId));
-        if (alarm) openQuarantineModal(alarm);
-      });
-    });
-
-    container.querySelectorAll('.btn-alarm-mitigate').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const alarm = alarms.find((a) => a.id === Number(btn.dataset.alarmId));
-        if (alarm) openMitigationDrawer(alarm);
-      });
-    });
+    bindTemperatureMonitorEvents(container, boxes, alarms, telemetryBox, telemetryLogs);
 
     if (state.selectedMonitorBoxId) {
       const targetId = state.selectedMonitorBoxId;
@@ -335,15 +383,21 @@ export async function renderTemperatureMonitorView(container) {
   }
 }
 
+function resolveSignalBars(signalDbm) {
+  if (!Number.isFinite(signalDbm)) return 0;
+  if (signalDbm >= -60) return 4;
+  if (signalDbm >= -70) return 3;
+  if (signalDbm >= -80) return 2;
+  return 1;
+}
+
 function renderSensorTelemetryStatus(box) {
   if (!box.sensor_id) {
     return '<div class="telemetry-sensor-status is-unpaired"><span class="telemetry-sensor-dot"></span>Belum terhubung ke sensor</div>';
   }
 
   const signalDbm = Number(box.signal_dbm);
-  const signalBars = Number.isFinite(signalDbm)
-    ? signalDbm >= -60 ? 4 : signalDbm >= -70 ? 3 : signalDbm >= -80 ? 2 : 1
-    : 0;
+  const signalBars = resolveSignalBars(signalDbm);
   const barsSvg = `
     <svg class="sensor-signal-bars" viewBox="0 0 32 20" role="img" aria-label="Kekuatan sinyal ${signalBars} dari 4">
       ${[0, 1, 2, 3].map((index) => `<rect x="${index * 8}" y="${16 - (index + 1) * 4}" width="5" height="${(index + 1) * 4}" rx="1" class="${index < signalBars ? 'is-active' : ''}"></rect>`).join('')}
@@ -359,6 +413,12 @@ function renderSensorTelemetryStatus(box) {
       <span class="sensor-signal">${barsSvg}<span>${Number.isFinite(signalDbm) ? `${signalDbm} dBm` : 'Sinyal tidak diketahui'}</span></span>
     </div>
   `;
+}
+
+function getBreachStatusLabel(breachType) {
+  if (breachType === 'terlalu_panas') return 'Terlalu Panas';
+  if (breachType === 'terlalu_dingin') return 'Terlalu Dingin';
+  return 'Suhu Aman';
 }
 
 async function openBoxHistoryModal(boxId) {
@@ -401,7 +461,7 @@ async function openBoxHistoryModal(boxId) {
                       <td><strong>${formatTemp(l.temperature_c)}</strong></td>
                       <td>
                         <span class="badge ${l.is_breach ? 'badge-danger' : 'badge-safe'}">
-                          ${l.breach_type === 'terlalu_panas' ? 'Terlalu Panas' : l.breach_type === 'terlalu_dingin' ? 'Terlalu Dingin' : 'Suhu Aman'}
+                          ${getBreachStatusLabel(l.breach_type)}
                         </span>
                       </td>
                       <td>${escapeHtml(l.note || l.recorded_by || '-')}</td>
