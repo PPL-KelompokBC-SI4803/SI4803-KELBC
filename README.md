@@ -71,6 +71,12 @@ npm run dev:all
 
 Perintah ini menjalankan `node scripts/dev-all.js` dan secara otomatis menginisialisasi serta mengisi (*seed*) database SQLite jika database belum ada atau masih kosong.
 
+Untuk menghentikan seluruh service sekaligus (baik dari terminal yang sama dengan `Ctrl + C` maupun dari terminal lain tanpa perlu mencari PID):
+
+```bash
+npm run stop:all
+```
+
 ### Opsi B — Menjalankan Per Service di Terminal Terpisah
 
 Jika ingin menjalankan secara terpisah:
@@ -266,6 +272,7 @@ npm run test:pbi-zafir
 │   └── server.js        # Server SQLite Web Viewer (:5175)
 ├── scripts/
 │   ├── dev-all.js       # Runner paralel Backend + Frontend + Simulator + DB Viewer
+│   ├── stop-all.js      # Menghentikan seluruh service VaxChain ID sekaligus
 │   └── serverLifecycle.js
 ├── tests/               # Pengujian E2E, UI audit, dan pengujian per PBI
 ├── .env.example         # Contoh konfigurasi environment
