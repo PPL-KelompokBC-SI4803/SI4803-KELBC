@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pengelola Database SQLite — VaxChain ID</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/viewer.css">
+</head>
+<body>
+  <header class="top-header">
+    <div class="brand-group">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <ellipse cx="12" cy="5" rx="9" ry="3" />
+          <path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
+          <path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3" />
+        </svg>
+      </div>
+      <div>
+        <h1>Pengelola Database SQLite — VaxChain ID</h1>
+        <p id="dbPathLabel" class="subtitle">Memuat lokasi file database...</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <a href="http://localhost:5173" target="_blank" rel="noopener noreferrer" class="btn btn-link">Buka Aplikasi (:5173)</a>
+      <a href="http://localhost:5174" target="_blank" rel="noopener noreferrer" class="btn btn-link">Simulator Suhu (:5174)</a>
+      <button type="button" id="refreshAllBtn" class="btn btn-secondary">Muat Ulang</button>
+    </div>
+  </header>
+
+  <div class="workspace-grid">
+    <aside class="sidebar" aria-label="Daftar Tabel SQLite">
+      <div class="sidebar-top">
+        <div class="sidebar-title-row">
+          <h2>Tabel Database</h2>
+          <span id="tableCountBadge" class="badge-dark">0</span>
+        </div>
+        <input
+          type="search"
+          id="tableSearchInput"
+          class="input-dark"
+          placeholder="Cari nama tabel..."
+          aria-label="Cari nama tabel"
+        >
+      </div>
+      <nav id="tableList" class="table-nav" aria-label="Pilih tabel"></nav>
+    </aside>
+
+    <main class="main-panel">
+      <div id="globalAlert" class="alert hidden" role="alert"></div>
+
+      <div class="panel-topbar">
+        <div class="table-heading">
+          <h2 id="activeTableTitle">Pilih Tabel</h2>
+          <span id="activeTableStats" class="stats-pill">0 baris</span>
+        </div>
+        <div class="tab-bar" role="tablist" aria-label="Mode tampilan tabel">
+          <button type="button" class="tab-btn active" data-tab="browse" role="tab" aria-selected="true">Jelajahi Data</button>
+          <button type="button" class="tab-btn" data-tab="structure" role="tab" aria-selected="false">Struktur Tabel</button>
+          <button type="button" class="tab-btn" data-tab="sql" role="tab" aria-selected="false">Konsol SQL (SQLite)</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: JELAJAHI DATA -->
+      <section id="tabBrowse" class="tab-panel" aria-label="Jelajahi data tabel">
+        <div class="toolbar">
+          <div class="search-group">
+            <input
+              type="search"
+              id="rowSearchInput"
+              class="input-control"
+              placeholder="Cari isi baris pada tabel aktif..."
+              aria-label="Cari isi baris"
+            >
+            <button type="button" id="rowSearchBtn" class="btn btn-secondary">Cari</button>
+            <button type="button" id="rowClearSearchBtn" class="btn btn-ghost">Reset</button>
+          </div>
+          <div class="toolbar-actions">
+            <label for="pageSizeSelect" class="sr-only">Jumlah baris per halaman</label>
+            <select id="pageSizeSelect" class="input-control">
+              <option value="25">25 baris</option>
+              <option value="50" selected>50 baris</option>
+              <option value="100">100 baris</option>
+            </select>
+            <button type="button" id="addRowBtn" class="btn btn-primary">+ Tambah Baris</button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table id="dataGrid" class="data-table">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="pagination-bar">
+          <span id="paginationInfo" class="pagination-info">Menampilkan 0–0 dari 0 baris</span>
+          <div class="pagination-btns">
+            <button type="button" id="prevPageBtn" class="btn btn-secondary">Sebelumnya</button>
+            <span id="pageIndicator" class="page-indicator">Hal 1 / 1</span>
+            <button type="button" id="nextPageBtn" class="btn btn-secondary">Berikutnya</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: STRUKTUR TABEL -->
+      <section id="tabStructure" class="tab-panel hidden" aria-label="Struktur kolom tabel">
+        <div class="structure-section">
+          <h3>Definisi Kolom (<code>PRAGMA table_info</code>)</h3>
+          <div class="table-scroll">
+            <table id="structureTable" class="data-table">
+              <thead>
+                <tr>
+                  <th>CID</th>
+                  <th>Nama Kolom</th>
+                  <th>Tipe</th>
+                  <th>Wajib (NOT NULL)</th>
+                  <th>Nilai Default</th>
+                  <th>Primary Key</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="structure-grid-2">
+          <div class="structure-section">
+            <h3>Foreign Keys</h3>
+            <div class="table-scroll">
+              <table id="fkTable" class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kolom</th>
+                    <th>Tabel Referensi</th>
+                    <th>Kolom Referensi</th>
+                    <th>On Update / Delete</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="structure-section">
+            <h3>Indexes</h3>
+            <div class="table-scroll">
+              <table id="indexTable" class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nama Index</th>
+                    <th>Unik</th>
+                    <th>Asal</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: KONSOL SQL (SQLITE) -->
+      <section id="tabSql" class="tab-panel hidden" aria-label="Konsol query SQLite">
+        <div class="sql-hint-box">
+          <strong>Dialek SQLite:</strong> Gunakan sintaks SQLite (mirip MySQL untuk <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>).
+          Untuk cek struktur gunakan <code>PRAGMA table_info(nama_tabel);</code> dan daftar tabel gunakan <code>SELECT name FROM sqlite_master WHERE type='table';</code>.
+        </div>
+
+        <div class="sql-presets">
+          <span>Contoh Cepat:</span>
+          <button type="button" class="chip-btn" data-sql-preset="select">SELECT Tabel Aktif</button>
+          <button type="button" class="chip-btn" data-sql-preset="tables">Daftar Semua Tabel</button>
+          <button type="button" class="chip-btn" data-sql-preset="pragma">Struktur Tabel (PRAGMA)</button>
+          <button type="button" class="chip-btn" data-sql-preset="update">Template UPDATE</button>
+        </div>
+
+        <label for="sqlEditor" class="sr-only">Editor Query SQLite</label>
+        <textarea
+          id="sqlEditor"
+          class="sql-editor"
+          rows="6"
+          spellcheck="false"
+          placeholder="Tulis query SQLite di sini... (Tekan Ctrl + Enter untuk menjalankan)"
+        ></textarea>
+
+        <div class="sql-actions">
+          <button type="button" id="runSqlBtn" class="btn btn-primary">Jalankan Query (Ctrl + Enter)</button>
+          <button type="button" id="clearSqlBtn" class="btn btn-secondary">Bersihkan</button>
+          <span id="sqlMetaInfo" class="sql-meta"></span>
+        </div>
+
+        <div id="sqlResultWrap" class="sql-result-wrap hidden">
+          <div id="sqlResultMessage" class="alert alert-success hidden"></div>
+          <div class="table-scroll">
+            <table id="sqlResultTable" class="data-table">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="rowEditorModal" class="modal-dialog" aria-labelledby="rowModalTitle">
+    <form id="rowEditorForm" class="modal-card" method="dialog">
+      <div class="modal-header">
+        <h3 id="rowModalTitle">Edit Baris</h3>
+        <button type="button" id="closeModalBtn" class="btn btn-ghost" aria-label="Tutup modal">Tutup</button>
+      </div>
+      <div id="modalAlert" class="alert hidden" role="alert"></div>
+      <div id="modalFields" class="modal-fields"></div>
+      <div class="modal-footer">
+        <button type="button" id="cancelModalBtn" class="btn btn-secondary">Batal</button>
+        <button type="submit" id="saveRowBtn" class="btn btn-primary">Simpan Perubahan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/js/viewer.js"></script>
+</body>
+</html>
