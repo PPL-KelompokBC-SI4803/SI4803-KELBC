@@ -6,13 +6,14 @@ Sistem pengelolaan rantai pendingin vaksin (*cold-chain*), distribusi berbasis *
 
 ## 1. Arsitektur & Daftar Service
 
-Proyek ini terdiri dari **3 service Node.js** dan **1 database SQLite lokal**:
+Proyek ini terdiri dari **4 service Node.js** (3 service inti + 1 SQLite Web Viewer untuk development) dan **1 database SQLite lokal**:
 
 | Komponen | Direktori / Entry Point | Port Default | URL Akses |
 | :--- | :--- | :--- | :--- |
 | **Backend API & SSE Hub** | `backend/server.js` | `3000` | `http://localhost:3000` (`GET /api/health`) |
 | **Frontend Web App** | `frontend/server.js` | `5173` | `http://localhost:5173` |
 | **Simulator Suhu IoT** | `simulator/server.js` | `5174` | `http://localhost:5174` |
+| **SQLite Web Viewer (Dev)** | `db-viewer/server.js` | `5175` | `http://localhost:5175` |
 | **Database SQLite** | `backend/db/vaxchain.sqlite` | — | File lokal (`node:sqlite`, 24 tabel) |
 
 ---
@@ -62,7 +63,7 @@ npm -v
 
 ### Opsi A — Satu Perintah untuk Semua Service (Disarankan)
 
-Menjalankan **Backend (`:3000`)**, **Frontend (`:5173`)**, dan **Simulator (`:5174`)** sekaligus dalam satu terminal:
+Menjalankan **Backend (`:3000`)**, **Frontend (`:5173`)**, **Simulator (`:5174`)**, dan **SQLite Web Viewer (`:5175`)** sekaligus dalam satu terminal:
 
 ```bash
 npm run dev:all
@@ -72,7 +73,7 @@ Perintah ini menjalankan `node scripts/dev-all.js` dan secara otomatis menginisi
 
 ### Opsi B — Menjalankan Per Service di Terminal Terpisah
 
-Jika ingin menjalankan secara terpisah (buka 3 terminal):
+Jika ingin menjalankan secara terpisah:
 
 ```bash
 # Terminal 1 - Backend API
@@ -83,12 +84,16 @@ npm run frontend
 
 # Terminal 3 - Simulator Suhu Kotak Pendingin
 npm run simulator
+
+# Terminal 4 - SQLite Web Viewer (opsional)
+npm run db:ui
 ```
 
 ### URL Setelah Berjalan
 
 - **Aplikasi Utama (Frontend):** `http://localhost:5173`
 - **Simulator Suhu Kotak Pendingin:** `http://localhost:5174`
+- **SQLite Web Viewer (ala phpMyAdmin):** `http://localhost:5175`
 - **Healthcheck Backend API:** `http://localhost:3000/api/health`
 
 ---
@@ -135,7 +140,24 @@ Untuk mengembalikan isi database ke data awal yang bersih:
 npm run seed
 ```
 
-### Cara 1 — Langsung via Terminal dengan `node:sqlite` (Tanpa Install Tool Tambahan)
+### Cara 1 — SQLite Web Viewer Bawaan (ala phpMyAdmin) — Paling Mudah
+
+Saat Anda menjalankan `npm run dev:all` (atau `npm run db:ui` secara terpisah), buka browser ke:
+
+```text
+http://localhost:5175
+```
+
+Fitur yang tersedia:
+- **Sidebar 24 tabel** beserta jumlah baris dan pencarian nama tabel.
+- **Jelajahi Data, Tambah, Edit, & Hapus Baris** langsung dari UI (dengan pencarian & pagination).
+- **Struktur Tabel** (`PRAGMA table_info`, Foreign Keys, dan Indexes).
+- **Konsol SQL** untuk menjalankan query baca/tulis secara langsung (`Ctrl + Enter`).
+- *Catatan dialek:* Database menggunakan **SQLite** (bukan MySQL). Query standar (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) sama dengan MySQL, namun untuk cek daftar tabel/struktur gunakan `SELECT name FROM sqlite_master WHERE type='table';` atau `PRAGMA table_info(nama_tabel);` (bukan `SHOW TABLES` / `DESCRIBE`), dan untuk waktu saat ini gunakan `CURRENT_TIMESTAMP` / `datetime('now')` (bukan `NOW()`).
+
+> **Keamanan:** SQLite Web Viewer otomatis nonaktif pada `NODE_ENV=production` kecuali `ALLOW_DB_VIEWER=1` disetel eksplisit.
+
+### Cara 2 — Langsung via Terminal dengan `node:sqlite` (Tanpa Install Tool Tambahan)
 
 Perintah berikut bekerja di **PowerShell (Windows)** maupun **Bash (macOS/Linux)** menggunakan Node.js yang sudah terpasang:
 
@@ -163,7 +185,7 @@ Perintah berikut bekerja di **PowerShell (Windows)** maupun **Bash (macOS/Linux)
   node --no-warnings -e "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync('backend/db/vaxchain.sqlite'); console.table(db.prepare('SELECT id, batch_code, vaccine_id, warehouse_id, available_quantity, expiry_date, status FROM batches').all());"
   ```
 
-### Cara 2 — Tampilan GUI Visual (Recommended untuk Inspeksi Tabel)
+### Cara 3 — Tampilan GUI Eksternal (Alternatif)
 
 1. **VS Code Extension (*SQLite Viewer* / *SQLite*):**
    - Install extension **SQLite Viewer** (Florian Klampfer) di VS Code.
@@ -174,7 +196,7 @@ Perintah berikut bekerja di **PowerShell (Windows)** maupun **Bash (macOS/Linux)
 3. **DBeaver / DataGrip:**
    - Buat koneksi baru dengan driver **SQLite** dan arahkan ke `backend/db/vaxchain.sqlite`.
 
-### Cara 3 — SQLite CLI (`sqlite3`)
+### Cara 4 — SQLite CLI (`sqlite3`)
 
 Jika `sqlite3` sudah terpasang di sistem Anda:
 
@@ -237,8 +259,13 @@ npm run test:pbi-zafir
 ├── simulator/
 │   ├── index.html       # Antarmuka simulator suhu kotak pendingin
 │   └── server.js        # Server simulator (:5174)
+├── db-viewer/
+│   ├── index.html       # Antarmuka SQLite Web Viewer ala phpMyAdmin
+│   ├── css/viewer.css
+│   ├── js/viewer.js
+│   └── server.js        # Server SQLite Web Viewer (:5175)
 ├── scripts/
-│   ├── dev-all.js       # Runner paralel Backend + Frontend + Simulator
+│   ├── dev-all.js       # Runner paralel Backend + Frontend + Simulator + DB Viewer
 │   └── serverLifecycle.js
 ├── tests/               # Pengujian E2E, UI audit, dan pengujian per PBI
 ├── .env.example         # Contoh konfigurasi environment

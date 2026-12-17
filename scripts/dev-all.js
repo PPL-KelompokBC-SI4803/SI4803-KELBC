@@ -15,6 +15,14 @@ const services = [
   { name: 'SIMULATOR', script: path.join(ROOT, 'simulator', 'server.js'), color: '\x1b[33m' }
 ];
 
+const enableDbViewer =
+  process.env.ENABLE_DB_VIEWER === '1' ||
+  (process.env.NODE_ENV !== 'test' && process.env.NODE_ENV !== 'production' && process.env.DISABLE_DB_VIEWER !== '1');
+
+if (enableDbViewer) {
+  services.push({ name: 'DB-VIEWER', script: path.join(ROOT, 'db-viewer', 'server.js'), color: '\x1b[35m' });
+}
+
 const resetColor = '\x1b[0m';
 const children = [];
 let isShuttingDown = false;
